@@ -401,12 +401,18 @@ function ChangePasswordContent() {
             </form>
           )}
 
-          <div className="text-center pt-2">
+          <div className="text-center pt-2 flex items-center justify-between text-xs text-muted-foreground">
             <Link
               href="/login"
-              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+              className="hover:text-foreground transition-colors"
             >
               ← Return to Login
+            </Link>
+            <Link
+              href="/dashboard"
+              className="hover:text-accent font-medium transition-colors"
+            >
+              Skip to Dashboard →
             </Link>
           </div>
         </div>
