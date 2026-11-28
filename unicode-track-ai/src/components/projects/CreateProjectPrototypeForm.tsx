@@ -104,7 +104,7 @@ export function CreateProjectPrototypeForm({
         }
       } else {
         setExtractionError(
-          json.error || "No groups could be identified in this PDF. Please ensure the PDF has a selectable table of group allocations."
+          json.error || "No groups could be identified in this file. Please ensure the PDF or image clearly displays the group allocations and student index numbers."
         );
       }
     } catch (err: any) {
@@ -306,7 +306,7 @@ export function CreateProjectPrototypeForm({
         githubRequired: Boolean(d.repo.on),
         finalReportRequired: Boolean(d.report.on),
         assignmentFileName: descPdfName || pdfName || undefined,
-        assignmentSourceType: descPdfName || pdfName ? "pdf" : "text",
+        assignmentSourceType: descPdfName ? "pdf" : (pdfName ? (/\.(png|jpe?g|webp|bmp)$/i.test(pdfName) ? "image" : "pdf") : "text"),
         databaseDesignConfig: d.er.on
           ? {
               enabled: true,
@@ -675,7 +675,7 @@ export function CreateProjectPrototypeForm({
           <label className="proj-card proj-tile block border-dashed text-center p-6 cursor-pointer hover:border-accent rounded-[16px]">
             <input
               type="file"
-              accept=".pdf"
+              accept=".pdf,.png,.jpg,.jpeg,.webp,image/*"
               hidden
               disabled={isExtractingPdf}
               onChange={(e) => {
@@ -684,14 +684,14 @@ export function CreateProjectPrototypeForm({
                 }
               }}
             />
-            <b className="text-foreground">{pdfName || "Upload group list (PDF)"}</b>
+            <b className="text-foreground">{pdfName || "Upload group list (PDF or Image)"}</b>
             <br />
             <span className="text-muted-foreground text-xs">
               {isExtractingPdf
-                ? "Extracting groups with Gemini AI..."
+                ? "Scanning and extracting groups with Gemini AI..."
                 : pdfName
-                ? "Click to replace PDF"
-                : "Click to choose a file"}
+                ? "Click to replace PDF or Image"
+                : "Click to choose a PDF or Image file (PNG, JPG, WEBP)"}
             </span>
           </label>
 
@@ -699,8 +699,8 @@ export function CreateProjectPrototypeForm({
             <div className="p-4 rounded-[12px] bg-accent/10 border border-accent/30 text-accent flex items-center gap-3 animate-pulse">
               <span className="w-2.5 h-2.5 rounded-full bg-accent animate-ping" />
               <div className="text-xs">
-                <p className="font-semibold">Gemini AI is reading and parsing the PDF table...</p>
-                <p className="text-muted-foreground text-[11px]">Extracting student groups, IDs, and members.</p>
+                <p className="font-semibold">Gemini AI is reading and scanning the group roster / image table...</p>
+                <p className="text-muted-foreground text-[11px]">Extracting student groups, IDs, and team members.</p>
               </div>
             </div>
           )}

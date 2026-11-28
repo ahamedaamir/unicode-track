@@ -71,7 +71,7 @@ export interface Project {
   githubRequired?: boolean;
   finalReportRequired?: boolean;
   additionalRequirements?: string;
-  assignmentSourceType?: "pdf" | "text" | "none";
+  assignmentSourceType?: "pdf" | "image" | "text" | "none";
   assignmentFilePath?: string;
   assignmentFileName?: string;
   assignmentFileSize?: string;

@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   extractTextFromPdfBuffer,
   extractGroupsWithGemini,
+  extractGroupsFromDocumentVisionWithGemini,
   matchExtractedGroupsToDatabase,
   OcrRequiredError,
+  GeminiGroupExtractionResponse,
 } from "@/services/ai/extract-groups";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
@@ -14,9 +16,9 @@ import { Student } from "@/types/admin";
  * POST /api/ai/extract-groups
  *
  * Workflow:
- * 1. Accepts uploaded PDF or raw assignment text
- * 2. Extracts document text (throws OcrRequiredError for scanned/image PDFs)
- * 3. Gemini 2.5 Flash analyzes the text and extracts structured groups
+ * 1. Accepts uploaded PDF, Image (PNG, JPG, WEBP), or raw assignment text
+ * 2. Processes document text or uses Gemini Vision for visual rosters/photos/scans
+ * 3. Gemini 2.5 Flash analyzes and extracts structured groups with student IDs
  * 4. Zod validates the schema
  * 5. Matches students against university database
  * 6. Returns reviewable preview to the lecturer (NO database modifications)
@@ -26,11 +28,12 @@ export async function POST(req: NextRequest) {
     const contentType = req.headers.get("content-type") || "";
 
     let rawText = "";
-    let sourceType: "pdf" | "text" = "text";
+    let sourceType: "pdf" | "image" | "text" = "text";
     let clientStudents: Student[] = [];
+    let geminiResult: GeminiGroupExtractionResponse | null = null;
 
     // =========================================================================
-    // 1. INPUT PROCESSING: MULTIPART (Direct PDF Upload) vs JSON (Pasted Text or Storage Ref)
+    // 1. INPUT PROCESSING: MULTIPART (Direct PDF/Image Upload) vs JSON (Pasted Text or Storage Ref)
     // =========================================================================
     if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
@@ -47,17 +50,39 @@ export async function POST(req: NextRequest) {
       }
 
       if (file) {
-        sourceType = "pdf";
+        const isImage =
+          file.type.startsWith("image/") || /\.(png|jpe?g|webp|bmp|tiff)$/i.test(file.name);
         const arrayBuffer = await file.arrayBuffer();
         const buffer = Buffer.from(arrayBuffer);
-        const { text } = await extractTextFromPdfBuffer(buffer);
-        rawText = text;
+
+        if (isImage) {
+          sourceType = "image";
+          rawText = `[Image Document: ${file.name}]`;
+          geminiResult = await extractGroupsFromDocumentVisionWithGemini(
+            buffer,
+            file.type || "image/png"
+          );
+        } else {
+          sourceType = "pdf";
+          try {
+            const { text } = await extractTextFromPdfBuffer(buffer);
+            rawText = text;
+          } catch (pdfErr) {
+            // If OCR is required or text is sparse, seamlessly fall back to Gemini Multimodal Vision
+            console.log("[Extract Groups] PDF text layer sparse or scanned. Falling back to Gemini Multimodal Vision...");
+            geminiResult = await extractGroupsFromDocumentVisionWithGemini(
+              buffer,
+              "application/pdf"
+            );
+            rawText = `[Scanned PDF Document: ${file.name}]`;
+          }
+        }
       } else if (textParam && textParam.trim()) {
         sourceType = "text";
         rawText = textParam.trim();
       } else {
         return NextResponse.json(
-          { success: false, error: "Please provide either a PDF file or assignment text." },
+          { success: false, error: "Please provide either a PDF or Image file, or assignment text." },
           { status: 400 }
         );
       }
@@ -70,8 +95,8 @@ export async function POST(req: NextRequest) {
       }
 
       if (filePath) {
-        // Download PDF from private Supabase Storage bucket
-        sourceType = "pdf";
+        const isImage = /\.(png|jpe?g|webp|bmp|tiff)$/i.test(filePath);
+        sourceType = isImage ? "image" : "pdf";
         if (isSupabaseConfigured()) {
           const supabase = createAdminClient() || createClient();
           const { data: fileData, error: downloadError } = await supabase.storage
@@ -90,8 +115,25 @@ export async function POST(req: NextRequest) {
 
           const arrayBuffer = await fileData.arrayBuffer();
           const buffer = Buffer.from(arrayBuffer);
-          const { text } = await extractTextFromPdfBuffer(buffer);
-          rawText = text;
+
+          if (isImage) {
+            rawText = `[Stored Image: ${filePath}]`;
+            geminiResult = await extractGroupsFromDocumentVisionWithGemini(
+              buffer,
+              fileData.type || "image/png"
+            );
+          } else {
+            try {
+              const { text } = await extractTextFromPdfBuffer(buffer);
+              rawText = text;
+            } catch {
+              geminiResult = await extractGroupsFromDocumentVisionWithGemini(
+                buffer,
+                "application/pdf"
+              );
+              rawText = `[Stored Scanned Document: ${filePath}]`;
+            }
+          }
         } else {
           return NextResponse.json(
             {
@@ -115,11 +157,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (!rawText || !rawText.trim()) {
+    if (!geminiResult && (!rawText || !rawText.trim())) {
       return NextResponse.json(
         {
           success: false,
-          error: "Extracted document text is empty. Please verify the document or paste text directly.",
+          error: "Extracted document content is empty. Please verify the document or paste text directly.",
         },
         { status: 400 }
       );
@@ -170,7 +212,9 @@ export async function POST(req: NextRequest) {
     // =========================================================================
     // 3. GEMINI AI EXTRACTION WITH ZOD VALIDATION
     // =========================================================================
-    const geminiResult = await extractGroupsWithGemini(rawText);
+    if (!geminiResult) {
+      geminiResult = await extractGroupsWithGemini(rawText);
+    }
 
     // =========================================================================
     // 4. CROSS-REFERENCE WITH DATABASE (Match students without DB changes)
