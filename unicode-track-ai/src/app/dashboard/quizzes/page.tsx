@@ -15,6 +15,7 @@ import {
   UploadCloud,
   Check,
   Eye,
+  ExternalLink,
   Terminal,
   Code2,
   Sparkles,
@@ -162,7 +163,17 @@ export default function QuizzesPage() {
   const [formError, setFormError] = useState<string>("");
   const [uploadedPdfFile, setUploadedPdfFile] = useState<File | null>(null);
   const [uploadedPdfName, setUploadedPdfName] = useState<string>("");
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  const [showPdfPreview, setShowPdfPreview] = useState<boolean>(true);
   const [isScanningPdf, setIsScanningPdf] = useState<boolean>(false);
+
+  useEffect(() => {
+    return () => {
+      if (pdfPreviewUrl) {
+        URL.revokeObjectURL(pdfPreviewUrl);
+      }
+    };
+  }, [pdfPreviewUrl]);
 
   // Student Quiz Taking State
   const [activeQuestionIdx, setActiveQuestionIdx] = useState<number>(0);
@@ -716,6 +727,13 @@ export default function QuizzesPage() {
       return;
     }
 
+    if (pdfPreviewUrl) {
+      URL.revokeObjectURL(pdfPreviewUrl);
+    }
+    const previewUrl = URL.createObjectURL(file);
+    setPdfPreviewUrl(previewUrl);
+    setShowPdfPreview(true);
+
     setUploadedPdfFile(file);
     setUploadedPdfName(file.name);
     handleScanQuestionsPdf(file, formLanguage);
@@ -870,16 +888,14 @@ export default function QuizzesPage() {
               <Button
                 onClick={() => {
                   setFormTopic("");
-                  setFormQuestions([
-                    {
-                      id: "q-1",
-                      questionNumber: 1,
-                      prompt: "",
-                      language: "c",
-                      maxMarks: 10,
-                      starterCode: DEFAULT_STARTER_CODES.c,
-                    },
-                  ]);
+                  setFormError("");
+                  setUploadedPdfFile(null);
+                  setUploadedPdfName("");
+                  if (pdfPreviewUrl) {
+                    URL.revokeObjectURL(pdfPreviewUrl);
+                    setPdfPreviewUrl(null);
+                  }
+                  setFormQuestions([]);
                   setView("create");
                 }}
                 variant="primary"
@@ -1263,22 +1279,74 @@ export default function QuizzesPage() {
             </div>
 
             {uploadedPdfFile && !isScanningPdf && (
-              <div className="flex items-center justify-between text-xs p-3 bg-muted rounded-[10px] border border-border">
-                <div className="flex items-center gap-2 truncate">
-                  <FileText className="w-4 h-4 text-accent shrink-0" />
-                  <span className="font-mono truncate">{uploadedPdfName}</span>
-                  <span className="text-[10px] text-muted-foreground font-mono">
-                    ({(uploadedPdfFile.size / 1024).toFixed(1)} KB)
-                  </span>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2 text-xs p-3.5 bg-muted rounded-[12px] border border-border">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="p-2 rounded-lg bg-accent/10 border border-accent/20 text-accent shrink-0">
+                      <FileText className="w-4 h-4 text-accent" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-bold text-foreground truncate">{uploadedPdfName}</p>
+                      <p className="text-[10px] text-muted-foreground font-mono">
+                        {(uploadedPdfFile.size / 1024).toFixed(1)} KB · Document Loaded
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {pdfPreviewUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setShowPdfPreview(!showPdfPreview)}
+                        className="px-3 py-1.5 rounded-[8px] border border-border bg-card hover:bg-muted text-foreground font-medium flex items-center gap-1.5 transition-colors cursor-pointer text-xs"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-accent" />
+                        <span>{showPdfPreview ? "Hide Document" : "View Document"}</span>
+                      </button>
+                    )}
+                    {pdfPreviewUrl && (
+                      <a
+                        href={pdfPreviewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1.5 rounded-[8px] border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                        title="Open PDF in new tab"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleScanQuestionsPdf(uploadedPdfFile, formLanguage)}
+                      className="px-3 py-1.5 rounded-[8px] bg-accent text-background font-semibold flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer text-xs"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Re-scan with AI</span>
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleScanQuestionsPdf(uploadedPdfFile, formLanguage)}
-                  className="px-3 py-1 rounded-[8px] bg-accent-soft hover:bg-accent/20 text-accent border border-accent-border font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Re-scan with AI</span>
-                </button>
+
+                {/* Embedded PDF Viewer so the lecturer can see the uploaded document before publishing */}
+                {showPdfPreview && pdfPreviewUrl && (
+                  <div className="rounded-[14px] border border-border overflow-hidden bg-[#0d0d0f] shadow-inner space-y-2">
+                    <div className="px-4 py-2.5 bg-muted/80 border-b border-border flex items-center justify-between text-xs">
+                      <span className="font-bold text-foreground flex items-center gap-2">
+                        <FileText className="w-3.5 h-3.5 text-accent" />
+                        <span>Uploaded PDF Question Paper Document</span>
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        Reviewing original document
+                      </span>
+                    </div>
+                    <div className="p-2">
+                      <iframe
+                        src={`${pdfPreviewUrl}#toolbar=1&navpanes=0`}
+                        title="Uploaded Questions PDF Preview"
+                        className="w-full h-96 sm:h-[450px] rounded-[10px] border border-border bg-neutral-900"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
