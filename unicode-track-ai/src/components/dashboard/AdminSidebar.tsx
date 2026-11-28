@@ -20,7 +20,6 @@ import {
   FolderGit2,
   User,
   CheckSquare,
-  Inbox,
   Terminal,
   FileQuestion,
   Trophy
@@ -98,12 +97,6 @@ export function AdminSidebar({
       name: "My Courses",
       href: "/dashboard/courses",
       icon: BookOpen,
-      count: undefined,
-    },
-    {
-      name: "Submissions",
-      href: "/dashboard/submissions",
-      icon: Inbox,
       count: undefined,
     },
     {

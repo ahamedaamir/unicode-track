@@ -61,6 +61,21 @@ export default function SubmissionsPage() {
     setMounted(true);
   }, []);
 
+  if (mounted && activeRole === "student") {
+    return (
+      <div className="bg-card border border-border rounded-[16px] p-8 text-center space-y-4 max-w-lg mx-auto my-12 shadow-sm">
+        <AlertCircle className="w-10 h-10 text-amber-500 mx-auto" />
+        <h3 className="text-lg font-bold text-foreground">Access Restricted</h3>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          Students do not have access to the Submissions evaluation directory. This area is reserved for lecturers and university administrators.
+        </p>
+        <Link href="/dashboard" className="proj-btn p text-xs inline-block">
+          Back to Dashboard
+        </Link>
+      </div>
+    );
+  }
+
   const [typeFilter, setTypeFilter] = useState<SubmissionTypeFilter>("all");
   const [statusFilter, setStatusFilter] = useState<SubmissionStatusFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
