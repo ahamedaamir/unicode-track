@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
+import { ThemeProvider } from "@/context/ThemeContext";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -43,11 +44,37 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       data-scroll-behavior="smooth"
-      className={`${inter.variable} ${fontMono.variable} dark h-full antialiased scroll-smooth`}
+      className={`${inter.variable} ${fontMono.variable} h-full antialiased scroll-smooth`}
     >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function() {
+              try {
+                var mode = localStorage.getItem("unicodetrack_theme_mode") || "system";
+                var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+                var isDark = mode === "dark" || (mode === "system" && prefersDark);
+                var root = document.documentElement;
+                if (isDark) {
+                  root.classList.add("dark");
+                  root.classList.remove("light");
+                  root.setAttribute("data-theme", "dark");
+                  root.style.colorScheme = "dark";
+                } else {
+                  root.classList.add("light");
+                  root.classList.remove("dark");
+                  root.setAttribute("data-theme", "light");
+                  root.style.colorScheme = "light";
+                }
+              } catch (e) {}
+            })();`,
+          }}
+        />
+      </head>
       <body className="min-h-full flex flex-col bg-background text-foreground font-sans selection:bg-accent selection:text-background">
-        {children}
+        <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
   );

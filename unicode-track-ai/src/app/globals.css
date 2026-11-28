@@ -38,6 +38,58 @@
   --destructive-foreground: var(--foreground);
 }
 
+/* Light Theme Variables */
+html.light,
+[data-theme="light"] {
+  --background: #ffffff;
+  --card: #f8fafc;
+  --muted: #f1f5f9;
+  --border: #e2e8f0;
+  --foreground: #0f172a;
+  --muted-foreground: #64748b;
+
+  --accent: #0d9488;
+  --accent-hover: #0f766e;
+  --accent-soft: #f0fdfa;
+  --accent-border: #99f6e4;
+  --accent-deep: #115e59;
+
+  --success: #059669;
+  --success-soft: #ecfdf5;
+  --warning: #d97706;
+  --warning-soft: #fffbeb;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+
+  color-scheme: light;
+}
+
+/* Dark Theme Variables */
+html.dark,
+[data-theme="dark"] {
+  --background: #09090b;
+  --card: #111113;
+  --muted: #1a1a1c;
+  --border: #242426;
+  --foreground: #fafafa;
+  --muted-foreground: #909092;
+
+  --accent: #2dd4bf;
+  --accent-hover: #5eead4;
+  --accent-soft: #0e2322;
+  --accent-border: #144641;
+  --accent-deep: #1d796e;
+
+  --success: #2dd4bf;
+  --success-soft: #0e2322;
+  --warning: #fbbf24;
+  --warning-soft: #2a2008;
+  --danger: #f87171;
+  --danger-soft: #2b1213;
+
+  color-scheme: dark;
+}
+
 @theme {
   --color-background: var(--background);
   --color-card: var(--card);
@@ -103,6 +155,13 @@ body {
     linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
 }
 
+html.light .bg-grid-dark,
+[data-theme="light"] .bg-grid-dark {
+  background-image: 
+    linear-gradient(to right, rgba(0, 0, 0, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.04) 1px, transparent 1px);
+}
+
 /* Scrollbars using dark design tokens */
 ::-webkit-scrollbar {
   width: 6px;
@@ -159,6 +218,22 @@ body {
 .proj-btn.p, .btn.p { background: var(--foreground) !important; border-color: var(--foreground) !important; color: var(--background) !important; font-weight: 600 !important; }
 .proj-btn.p:hover, .btn.p:hover { background: #e4e4e7 !important; color: #09090b !important; }
 
+html.light .proj-btn:hover,
+html.light .btn:hover,
+[data-theme="light"] .proj-btn:hover,
+[data-theme="light"] .btn:hover {
+  background: #e2e8f0 !important;
+  border-color: #cbd5e1 !important;
+}
+
+html.light .proj-btn.p:hover,
+html.light .btn.p:hover,
+[data-theme="light"] .proj-btn.p:hover,
+[data-theme="light"] .btn.p:hover {
+  background: #1e293b !important;
+  color: #ffffff !important;
+}
+
 .proj-row, .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .proj-sp, .sp { flex: 1; }
 
@@ -182,6 +257,17 @@ body {
 
 /* Code Viewer & Terminal (background #0d0d0f, border-colour border, monospace) */
 .proj-pre, pre, .code-terminal { margin: 0; background: #0d0d0f !important; border: 1px solid var(--border) !important; color: #d4d4d8 !important; padding: 14px 16px; overflow: auto; font: 12.5px/1.6 var(--font-mono) !important; min-height: 210px; border-radius: 12px; }
+
+html.light .proj-pre,
+html.light pre,
+html.light .code-terminal,
+[data-theme="light"] .proj-pre,
+[data-theme="light"] pre,
+[data-theme="light"] .code-terminal {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
 
 /* Progress Bars (8px high, fully rounded, muted track, fill gradient from accent-deep to accent) */
 .proj-bar, .bar { height: 8px; background: var(--muted); border-radius: var(--radius-pill); overflow: hidden; margin-top: 5px; }

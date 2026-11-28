@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { ModeToggle } from "@/components/layout/ModeToggle";
 
 export default function UniversityAdminRegisterPage() {
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
@@ -270,7 +271,8 @@ export default function UniversityAdminRegisterPage() {
             </div>
           </Link>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-2.5 text-xs">
+            <ModeToggle compact />
             <span className="text-muted-foreground hidden sm:inline">Already registered?</span>
             <Link
               href="/login"

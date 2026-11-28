@@ -6,6 +6,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { AdminDataProvider, useAdminData } from "@/context/AdminDataContext";
 import { AdminSidebar } from "@/components/dashboard/AdminSidebar";
 import { AdminTopNavbar } from "@/components/dashboard/AdminTopNavbar";
+import { ModeToggle } from "@/components/layout/ModeToggle";
 import { CheckCircle2, AlertCircle, Info, X, Menu, Code2 } from "lucide-react";
 
 function ToastBanner() {
@@ -122,6 +123,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
+            <ModeToggle compact />
             <span
               suppressHydrationWarning
               className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border"

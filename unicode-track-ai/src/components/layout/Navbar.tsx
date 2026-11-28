@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
+import { ModeToggle } from "@/components/layout/ModeToggle";
 import { 
   Sparkles, 
   Menu, 
@@ -85,6 +86,7 @@ export function Navbar() {
 
           {/* Right: Auth & Action CTAs */}
           <div className="hidden md:flex items-center gap-3">
+            <ModeToggle />
             <Link
               href="/login"
               className="text-sm font-medium text-foreground hover:text-accent px-3.5 py-2 rounded-[10px] hover:bg-muted transition-colors border border-border"
@@ -136,6 +138,10 @@ export function Navbar() {
             ))}
           </nav>
           <div className="pt-4 border-t border-border flex flex-col gap-2.5">
+            <div className="flex items-center justify-between py-1.5 px-3 rounded-[10px] bg-muted/40 border border-border">
+              <span className="text-xs font-semibold text-muted-foreground">Mode</span>
+              <ModeToggle />
+            </div>
             <Link
               href="/login"
               onClick={() => setMobileMenuOpen(false)}

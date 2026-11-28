@@ -14,6 +14,7 @@ import {
   AlertCircle
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { ModeToggle } from "@/components/layout/ModeToggle";
 import { useAdminData, AdminDataProvider } from "@/context/AdminDataContext";
 import { authenticateStudent } from "@/lib/auth/student-auth";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
@@ -296,7 +297,10 @@ function LoginContent() {
   };
 
   return (
-    <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans text-foreground">
+    <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans text-foreground relative">
+      <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+        <ModeToggle compact />
+      </div>
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
         <Link href="/" className="inline-flex items-center gap-2.5">
           <div className="relative flex items-center justify-center w-10 h-10 rounded-[10px] bg-card border border-border text-foreground shadow-xs">

@@ -16,8 +16,6 @@ import {
   Bell,
   User,
   Search,
-  Sun,
-  Moon,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -28,6 +26,8 @@ import {
   Code2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ModeToggle } from "@/components/layout/ModeToggle";
+import { useTheme } from "@/context/ThemeContext";
 import { STUDENT_NOTIFICATIONS } from "./studentData";
 
 const STUDENT_NAV_ITEMS = [
@@ -46,31 +46,12 @@ const STUDENT_NAV_ITEMS = [
 
 export function StudentShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { resolvedTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [darkMode, setDarkMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("unicodetrack_student_theme");
-      if (saved === "dark") setDarkMode(true);
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
-
-  const toggleTheme = () => {
-    const next = !darkMode;
-    setDarkMode(next);
-    try {
-      localStorage.setItem("unicodetrack_student_theme", next ? "dark" : "light");
-    } catch {
-      // Ignore storage errors
-    }
-  };
 
   const unreadCount = STUDENT_NOTIFICATIONS.filter((n) => n.unread).length;
 
@@ -85,7 +66,7 @@ export function StudentShell({ children }: { children: React.ReactNode }) {
     <div
       className={cn(
         "student-theme min-h-screen flex bg-[var(--neutral-bg)] text-[var(--neutral-text)] font-sans antialiased transition-colors duration-200",
-        darkMode && "dark"
+        resolvedTheme === "dark" && "dark"
       )}
     >
       {/* Desktop Collapsible Left Sidebar */}
@@ -271,15 +252,8 @@ export function StudentShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Light/Dark Toggle */}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
-              className="p-2 rounded-xl border border-[var(--neutral-border)] bg-[var(--neutral-card)] text-[var(--neutral-muted)] hover:text-[var(--neutral-text)] hover:bg-[var(--neutral-surface)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] cursor-pointer"
-            >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
+            {/* Mode Toggle (System / Light / Dark) */}
+            <ModeToggle compact />
 
             {/* Notification Bell */}
             <div className="relative">

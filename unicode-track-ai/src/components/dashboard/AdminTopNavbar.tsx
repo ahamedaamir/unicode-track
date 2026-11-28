@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAdminData } from "@/context/AdminDataContext";
+import { ModeToggle } from "@/components/layout/ModeToggle";
 import { 
   Menu, 
   Search, 
@@ -129,6 +130,9 @@ export function AdminTopNavbar({ onToggleMobileMenu }: AdminTopNavbarProps) {
 
       {/* Right: Search, Notifications, Admin Profile */}
       <div className="flex items-center gap-2.5 sm:gap-4">
+        {/* Mode Selector */}
+        <ModeToggle />
+
         {/* Quick Search */}
         <div className="relative hidden md:block w-56 lg:w-72">
           <input
