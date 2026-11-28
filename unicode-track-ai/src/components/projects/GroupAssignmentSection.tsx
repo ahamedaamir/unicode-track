@@ -35,7 +35,7 @@ import { LecturerGroupReviewWorkspace } from "@/components/groups/LecturerGroupR
 import { ProjectGroup } from "@/types/project";
 
 export interface GroupAssignmentData {
-  sourceType: "pdf" | "text" | "none";
+  sourceType: "pdf" | "image" | "text" | "none";
   filePath?: string;
   fileName?: string;
   fileSize?: string;
@@ -47,7 +47,7 @@ interface GroupAssignmentSectionProps {
   projectId?: string;
   projectTitle?: string;
   targetDepartmentId?: string;
-  initialSourceType?: "pdf" | "text" | "none";
+  initialSourceType?: "pdf" | "image" | "text" | "none";
   initialFilePath?: string;
   initialFileName?: string;
   initialFileSize?: string;
@@ -150,11 +150,13 @@ export function GroupAssignmentSection({
     setIsOcrRequired(false);
     setExtractionResult(null);
 
-    // 1. Accept PDF files only
+    // 1. Accept PDF or Image files
     const isPdf =
       file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-    if (!isPdf) {
-      setFileError("Invalid file type. Only official PDF (.pdf) documents are accepted.");
+    const isImage =
+      file.type.startsWith("image/") || /\.(png|jpe?g|webp|bmp|tiff)$/i.test(file.name);
+    if (!isPdf && !isImage) {
+      setFileError("Invalid file type. Only official PDF (.pdf) or image documents (.png, .jpg, .jpeg, .webp) are accepted.");
       return;
     }
 
@@ -198,7 +200,7 @@ export function GroupAssignmentSection({
         setProcessingStatus("pending");
 
         notifyChange({
-          sourceType: "pdf",
+          sourceType: isImage ? "image" : "pdf",
           filePath: data.filePath || `assignments/temp/${file.name}`,
           fileName: file.name,
           fileSize: formattedSize,
@@ -360,10 +362,14 @@ export function GroupAssignmentSection({
 
       if (activeMethod === "pdf") {
         if (!pdfFile && !uploadedFilePath) {
-          throw new Error("Please upload a PDF file first before extracting groups.");
+          throw new Error("Please upload a PDF or Image file first before extracting groups.");
         }
 
-        setExtractionStep("Extracting text layers from PDF document...");
+        const isImage = pdfFile
+          ? (pdfFile.type.startsWith("image/") || /\.(png|jpe?g|webp|bmp|tiff)$/i.test(pdfFile.name))
+          : /\.(png|jpe?g|webp|bmp|tiff)$/i.test(uploadedFilePath);
+
+        setExtractionStep(isImage ? "Scanning image & extracting groups with Gemini Vision..." : "Extracting text layers from document...");
 
         if (pdfFile) {
           // Direct file upload to extractor
@@ -373,14 +379,14 @@ export function GroupAssignmentSection({
             formData.append("registeredStudents", JSON.stringify(students));
           }
 
-          setExtractionStep("Analyzing document text with Google Gemini 2.5 Flash...");
+          setExtractionStep(isImage ? "Analyzing group image roster with Google Gemini AI..." : "Analyzing document text with Google Gemini AI...");
           res = await fetch("/api/ai/extract-groups", {
             method: "POST",
             body: formData,
           });
         } else {
           // Send stored filePath
-          setExtractionStep("Downloading stored PDF from storage & analyzing with Gemini AI...");
+          setExtractionStep(isImage ? "Retrieving image from storage & scanning with Gemini AI..." : "Downloading stored document & analyzing with Gemini AI...");
           res = await fetch("/api/ai/extract-groups", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -537,14 +543,14 @@ export function GroupAssignmentSection({
                     activeMethod === "pdf" ? "text-foreground" : "text-foreground"
                   }`}
                 >
-                  OPTION 1: Upload Group Assignment PDF
+                  OPTION 1: Upload Group Assignment PDF or Image
                 </h4>
                 {activeMethod === "pdf" && (
                   <span className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
                 )}
               </div>
               <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
-                Upload official timetable or group allocation document in PDF format.
+                Upload official timetable, group roster, or allocation document in PDF or Image format (PNG, JPG, WEBP).
               </p>
             </div>
           </button>
@@ -590,14 +596,14 @@ export function GroupAssignmentSection({
       </div>
 
       {/* ======================================================================= */}
-      {/* OPTION 1 CONTENT: PDF UPLOAD                                            */}
+      {/* OPTION 1 CONTENT: PDF / IMAGE UPLOAD                                  */}
       {/* ======================================================================= */}
       {activeMethod === "pdf" && (
         <div className="space-y-4 pt-1 animate-in fade-in-50">
           <input
             type="file"
             ref={fileInputRef}
-            accept=".pdf,application/pdf"
+            accept=".pdf,application/pdf,.png,.jpg,.jpeg,.webp,image/*"
             className="hidden"
             onChange={(e) => {
               if (e.target.files && e.target.files[0]) {
@@ -620,24 +626,24 @@ export function GroupAssignmentSection({
 
               <div>
                 <h4 className="font-extrabold text-sm text-foreground group-hover:text-accent transition-colors">
-                  Choose Group Assignment PDF or Drag & Drop
+                  Choose Group Assignment PDF / Image or Drag & Drop
                 </h4>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Accepts official PDF documents up to <strong>15 MB</strong>
+                  Accepts official PDF documents and image files (PNG, JPG, WEBP) up to <strong>15 MB</strong>
                 </p>
               </div>
 
               <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-card border border-border rounded-lg text-xs font-semibold text-foreground shadow-2xs">
                 <FileText className="w-3.5 h-3.5 text-teal-600" />
-                <span>Select PDF Document</span>
+                <span>Select PDF or Image Document</span>
               </div>
             </div>
           ) : (
-            /* Uploaded PDF Document Card */
+            /* Uploaded PDF / Image Document Card */
             <div className="p-5 rounded-[16px] bg-muted border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-12 h-12 rounded-[16px] bg-teal-600 text-white font-bold flex items-center justify-center text-xs shrink-0 shadow-2xs font-mono">
-                  PDF
+                <div className="w-12 h-12 rounded-[16px] bg-teal-600 text-white font-bold flex items-center justify-center text-xs shrink-0 shadow-2xs font-mono uppercase">
+                  {/\.(png|jpe?g|webp|bmp|tiff)$/i.test(uploadedFileName) ? "IMG" : "PDF"}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">

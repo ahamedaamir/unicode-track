@@ -26,19 +26,21 @@ export async function POST(req: NextRequest) {
 
       if (!file) {
         return NextResponse.json(
-          { success: false, error: "No PDF file was provided in the upload request." },
+          { success: false, error: "No PDF or Image file was provided in the upload request." },
           { status: 400 }
         );
       }
 
-      // 1. Server-side file type validation (PDF files only)
+      // 1. Server-side file type validation (PDF and Image files)
       const isPdfType =
         file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-      if (!isPdfType) {
+      const isImageType =
+        file.type.startsWith("image/") || /\.(png|jpe?g|webp|bmp|tiff)$/i.test(file.name);
+      if (!isPdfType && !isImageType) {
         return NextResponse.json(
           {
             success: false,
-            error: "Invalid file type. Only official PDF (.pdf) documents are accepted for group assignments.",
+            error: "Invalid file type. Only official PDF (.pdf) or image documents (.png, .jpg, .jpeg, .webp) are accepted for group assignments.",
           },
           { status: 400 }
         );
@@ -123,7 +125,7 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json({
         success: true,
-        sourceType: "pdf",
+        sourceType: isImageType ? "image" : "pdf",
         filePath: storagePath,
         fileName: file.name,
         fileSize: formattedSize,
@@ -131,8 +133,8 @@ export async function POST(req: NextRequest) {
         savedToSupabase,
         warning: storageWarning || undefined,
         message: savedToSupabase
-          ? "PDF file uploaded and saved to secure private storage successfully!"
-          : "PDF file processed (local store reference).",
+          ? `${isImageType ? "Image" : "PDF"} file uploaded and saved to secure private storage successfully!`
+          : `${isImageType ? "Image" : "PDF"} file processed (local store reference).`,
       });
     }
 
