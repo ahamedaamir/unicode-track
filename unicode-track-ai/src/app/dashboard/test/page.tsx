@@ -17,7 +17,16 @@ import {
   FileCode,
   Layers,
   FilePlus2,
+  Sparkles,
+  GraduationCap,
+  AlertTriangle,
+  Copy,
+  Check,
+  Wand2,
+  Lightbulb,
 } from "lucide-react";
+import { useAdminData } from "@/context/AdminDataContext";
+import { CodeDiagnosisResult } from "@/services/ai/code-tutor";
 
 type LanguageKey = "c" | "python" | "java";
 
@@ -522,6 +531,7 @@ def compute_stats(numbers: list) -> dict:
 };
 
 export default function EnvironmentTestPage() {
+  const { showToast } = useAdminData();
   const [selectedLang, setSelectedLang] = useState<LanguageKey>("c");
 
   // Keep multi-file list and stdin states per language
@@ -558,6 +568,12 @@ export default function EnvironmentTestPage() {
   const [executionResult, setExecutionResult] = useState<ExecutionResponse | null>(null);
   const [terminalHistory, setTerminalHistory] = useState<string>("");
 
+  // AI Tutor / Error Diagnosis State
+  const [showAiPrompt, setShowAiPrompt] = useState<boolean>(false);
+  const [isDiagnosing, setIsDiagnosing] = useState<boolean>(false);
+  const [aiDiagnosis, setAiDiagnosis] = useState<CodeDiagnosisResult | null>(null);
+  const [copiedCode, setCopiedCode] = useState<boolean>(false);
+
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const currentLangConfig = LANGUAGES[selectedLang];
@@ -579,6 +595,8 @@ export default function EnvironmentTestPage() {
     setNewFileNameInput("");
     setExecutionResult(null);
     setTerminalHistory("");
+    setShowAiPrompt(false);
+    setAiDiagnosis(null);
   };
 
   // Update current active file content
@@ -708,6 +726,8 @@ export default function EnvironmentTestPage() {
       }));
       setExecutionResult(null);
       setTerminalHistory("");
+      setShowAiPrompt(false);
+      setAiDiagnosis(null);
     }
   };
 
@@ -785,6 +805,24 @@ export default function EnvironmentTestPage() {
       }
 
       setTerminalHistory(output);
+
+      // Check if execution failed or reported compilation/runtime errors
+      const hasError =
+        !data.success ||
+        data.status === "compilation_error" ||
+        data.status === "runtime_error" ||
+        data.status === "error" ||
+        data.status === "security_violation" ||
+        (data.exitCode !== undefined && data.exitCode !== 0) ||
+        (Boolean(data.stderr) && data.stderr.trim().length > 0 && !data.stdout);
+
+      if (hasError) {
+        setShowAiPrompt(true);
+        setAiDiagnosis(null);
+      } else {
+        setShowAiPrompt(false);
+        setAiDiagnosis(null);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Execution failed.";
       const errorResult: ExecutionResponse = {
@@ -799,8 +837,71 @@ export default function EnvironmentTestPage() {
       };
       setExecutionResult(errorResult);
       setTerminalHistory(msg);
+      setShowAiPrompt(true);
+      setAiDiagnosis(null);
     } finally {
       setIsRunning(false);
+    }
+  };
+
+  // AI Tutor: Request Gemini AI Error Diagnosis & Tutoring
+  const handleRequestAiDiagnosis = async () => {
+    if (isDiagnosing) return;
+    setIsDiagnosing(true);
+
+    try {
+      const errorOutput =
+        (executionResult?.stderr && executionResult.stderr.trim()) ||
+        (executionResult?.error && executionResult.error.trim()) ||
+        terminalHistory ||
+        "Execution failure with non-zero exit code";
+
+      const res = await fetch("/api/ai/diagnose-error", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sourceCode: activeFile.content,
+          language: selectedLang,
+          filename: activeFile.name,
+          errorOutput,
+          exitCode: executionResult?.exitCode ?? 1,
+          files: currentFiles.map((f) => ({ name: f.name, content: f.content })),
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success && data.diagnosis) {
+        setAiDiagnosis(data.diagnosis);
+        setShowAiPrompt(false);
+        showToast("Gemini AI diagnosed your error with fixes & learning guidance!", "success");
+      } else {
+        showToast(data.error || "Unable to diagnose error at this time.", "error");
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "AI diagnosis failed.";
+      showToast(msg, "error");
+    } finally {
+      setIsDiagnosing(false);
+    }
+  };
+
+  // AI Tutor: Apply Corrected Code to active editor
+  const handleApplyFix = () => {
+    if (!aiDiagnosis?.correctedCode) return;
+    updateActiveCode(aiDiagnosis.correctedCode);
+    showToast(`Applied Gemini fix to ${activeFile.name}!`, "success");
+  };
+
+  // AI Tutor: Copy Corrected Code to Clipboard
+  const handleCopyCorrectedCode = async () => {
+    if (!aiDiagnosis?.correctedCode) return;
+    try {
+      await navigator.clipboard.writeText(aiDiagnosis.correctedCode);
+      setCopiedCode(true);
+      showToast("Corrected code copied to clipboard!", "info");
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      showToast("Failed to copy to clipboard", "error");
     }
   };
 
@@ -824,6 +925,8 @@ export default function EnvironmentTestPage() {
   const handleClearTerminal = () => {
     setTerminalHistory("");
     setExecutionResult(null);
+    setShowAiPrompt(false);
+    setAiDiagnosis(null);
   };
 
   // Line count for the editor
@@ -1147,6 +1250,17 @@ export default function EnvironmentTestPage() {
               </div>
 
               <div className="flex items-center gap-2">
+                {executionResult && !executionResult.success && (
+                  <button
+                    onClick={handleRequestAiDiagnosis}
+                    disabled={isDiagnosing}
+                    className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-accent/20 hover:bg-accent/30 text-accent border border-accent/40 flex items-center gap-1.5 transition-all shadow-sm cursor-pointer disabled:opacity-50"
+                    title="Ask Gemini AI to teach you the error and fix"
+                  >
+                    <Sparkles className="w-3 h-3 text-accent" />
+                    <span>{isDiagnosing ? "Analyzing..." : "AI Tutor"}</span>
+                  </button>
+                )}
                 {executionResult && (
                   <span
                     className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${executionResult.success
@@ -1181,9 +1295,186 @@ export default function EnvironmentTestPage() {
                   <span>Running {currentLangConfig.name} program...</span>
                 </div>
               ) : terminalHistory ? (
-                <pre className="whitespace-pre-wrap break-words font-mono text-xs sm:text-[13px] md:text-[14px] leading-relaxed m-0 p-0 bg-transparent border-0 text-foreground">
-                  {terminalHistory}
-                </pre>
+                <div className="space-y-4">
+                  <pre className="whitespace-pre-wrap break-words font-mono text-xs sm:text-[13px] md:text-[14px] leading-relaxed m-0 p-0 bg-transparent border-0 text-foreground">
+                    {terminalHistory}
+                  </pre>
+
+                  {/* Ask Student: AI Error Tutor Permission Card */}
+                  {showAiPrompt && !isDiagnosing && !aiDiagnosis && (
+                    <div className="p-4 rounded-xl border border-accent/40 bg-accent/5 backdrop-blur-sm space-y-3 animate-in fade-in-50 slide-in-from-top-2 font-sans">
+                      <div className="flex items-start gap-3">
+                        <div className="p-2 rounded-lg bg-accent/20 border border-accent/30 text-accent shrink-0 mt-0.5">
+                          <GraduationCap className="w-5 h-5 text-accent" />
+                        </div>
+                        <div className="space-y-1 flex-1">
+                          <h4 className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-2">
+                            <span>Execution Error Detected</span>
+                            <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-danger/20 text-danger border border-danger/30">
+                              Bugs Found
+                            </span>
+                          </h4>
+                          <p className="text-[11px] sm:text-xs text-muted-foreground leading-relaxed">
+                            Would you like Gemini AI to diagnose what errors occurred, teach you which lines caused them, and show you the corrected version?
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleRequestAiDiagnosis}
+                          disabled={isDiagnosing}
+                          className="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-accent text-background hover:opacity-90 flex items-center gap-2 transition-all cursor-pointer shadow-sm"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          Teach Me the Fix
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowAiPrompt(false)}
+                          className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Diagnosing Loader Card */}
+                  {isDiagnosing && (
+                    <div className="p-4 rounded-xl border border-accent/30 bg-accent/10 backdrop-blur-sm flex items-center gap-3 animate-pulse font-sans">
+                      <div className="p-2 rounded-lg bg-accent/20 text-accent">
+                        <Sparkles className="w-5 h-5 animate-spin text-accent" />
+                      </div>
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-bold text-foreground">Gemini AI is analyzing your code & compiler trace...</p>
+                        <p className="text-[11px] text-muted-foreground">Identifying bugs, line numbers, and crafting an educational explanation.</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Pedagogical AI Diagnosis & Teaching Card */}
+                  {aiDiagnosis && (
+                    <div className="p-4 sm:p-5 rounded-2xl border border-accent/40 bg-card shadow-xl space-y-4 font-sans text-xs sm:text-sm animate-in fade-in-50 slide-in-from-top-3">
+                      {/* Header */}
+                      <div className="flex items-center justify-between border-b border-border/70 pb-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="p-1.5 rounded-lg bg-accent/20 border border-accent/30 text-accent">
+                            <GraduationCap className="w-5 h-5 text-accent" />
+                          </div>
+                          <div>
+                            <h3 className="font-bold text-foreground text-sm flex items-center gap-2">
+                              <span>Gemini AI Tutor Diagnosis</span>
+                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-accent/20 text-accent border border-accent/30 font-mono">
+                                {aiDiagnosis.bugs?.length || 0} {(aiDiagnosis.bugs?.length || 0) === 1 ? "bug" : "bugs"} identified
+                              </span>
+                            </h3>
+                            <p className="text-[11px] text-muted-foreground">
+                              Educational Analysis: <strong className="text-foreground">Gemini AI Code Guidance</strong>
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setAiDiagnosis(null)}
+                          className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors text-xs"
+                          title="Close diagnosis"
+                        >
+                          ✕
+                        </button>
+                      </div>
+
+                      {/* Summary & Concept Explanation */}
+                      <div className="p-3 rounded-xl bg-muted/50 border border-border/60 space-y-1.5">
+                        <p className="text-foreground text-xs leading-relaxed font-semibold">
+                          {aiDiagnosis.errorSummary}
+                        </p>
+                        {aiDiagnosis.teachingExplanation && (
+                          <p className="text-muted-foreground text-[11.5px] leading-relaxed">
+                            {aiDiagnosis.teachingExplanation}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Bug Locations */}
+                      {aiDiagnosis.bugs && aiDiagnosis.bugs.length > 0 && (
+                        <div className="space-y-2">
+                          <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                            <span>Line-by-Line Bugs</span>
+                          </h4>
+                          <div className="space-y-2">
+                            {aiDiagnosis.bugs.map((bug, idx) => (
+                              <div key={idx} className="p-3 rounded-xl border border-border bg-muted/20 space-y-1.5">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="font-mono text-accent font-semibold">
+                                    {bug.file || activeFile.name}:{bug.line !== null && bug.line !== undefined ? `Line ${bug.line}` : "General"}
+                                  </span>
+                                </div>
+                                {bug.snippet && (
+                                  <pre className="p-2 rounded bg-background border border-border font-mono text-[11px] text-danger overflow-x-auto">
+                                    {bug.snippet}
+                                  </pre>
+                                )}
+                                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                  <strong className="text-foreground">Why it failed: </strong>{bug.problemDescription}
+                                </p>
+                                <p className="text-[11px] text-accent leading-relaxed">
+                                  <strong className="text-accent">Suggested fix: </strong>{bug.fixExplanation}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Corrected Code Block */}
+                      {aiDiagnosis.correctedCode && (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                              <Wand2 className="w-3.5 h-3.5 text-accent" />
+                              <span>Corrected Version</span>
+                            </h4>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={handleCopyCorrectedCode}
+                                className="px-2.5 py-1 text-xs rounded-lg border border-border bg-muted hover:bg-muted/80 text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
+                              >
+                                {copiedCode ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3 text-muted-foreground" />}
+                                <span>{copiedCode ? "Copied" : "Copy"}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleApplyFix}
+                                className="px-3 py-1 text-xs font-bold rounded-lg bg-accent text-background hover:opacity-90 flex items-center gap-1.5 transition-opacity cursor-pointer shadow-sm"
+                              >
+                                <Wand2 className="w-3 h-3" />
+                                <span>Apply Fix to Editor</span>
+                              </button>
+                            </div>
+                          </div>
+                          <pre className="p-3.5 rounded-xl bg-background border border-border font-mono text-xs text-foreground overflow-x-auto max-h-64 selection:bg-accent/30">
+                            <code>{aiDiagnosis.correctedCode}</code>
+                          </pre>
+                        </div>
+                      )}
+
+                      {/* Key Takeaway */}
+                      {aiDiagnosis.keyTakeaway && (
+                        <div className="p-3 rounded-xl bg-accent/10 border border-accent/20 flex items-start gap-2.5">
+                          <Lightbulb className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                          <div className="text-[11px] leading-relaxed text-foreground">
+                            <strong className="text-accent">Key Learning Takeaway: </strong>
+                            {aiDiagnosis.keyTakeaway}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               ) : (
                 <div className="h-full flex flex-col items-center justify-center text-muted-foreground text-center py-16 space-y-3">
                   <div className="p-3.5 rounded-2xl bg-muted/60 border border-border/80">
