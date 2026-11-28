@@ -295,13 +295,13 @@ export default function DashboardOverviewPage() {
               ? `Welcome back, ${currentLecturer?.name || "Lecturer"}`
               : "University Administrator Overview"}
           </h2>
-          <p suppressHydrationWarning className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
-            {isStudent
-              ? "Access your assigned project workspaces, collaborate on shared GitHub repositories, and track project evaluations."
-              : isLecturer
-              ? "Supervise academic courses, author project specifications, evaluate ER diagrams, and track student capstone teams."
-              : "Manage university faculties, course catalogs, faculty credentials, and student accounts."}
-          </p>
+          {(isStudent || isLecturer) && (
+            <p suppressHydrationWarning className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
+              {isStudent
+                ? "Access your assigned project workspaces, collaborate on shared GitHub repositories, and track project evaluations."
+                : "Supervise academic courses, author project specifications, evaluate ER diagrams, and track student capstone teams."}
+            </p>
+          )}
         </div>
 
         <div className="relative z-10 flex flex-wrap items-center gap-2">
