@@ -291,7 +291,27 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
           );
         }
         if (parsed.groups && Array.isArray(parsed.groups)) {
-          setGroups(parsed.groups);
+          const restoredGroups = parsed.groups.map((g: any) => {
+            try {
+              const b = localStorage.getItem(`unicodetrack_group_repo_${g.id}`);
+              if (b) {
+                const parsedB = JSON.parse(b);
+                return {
+                  ...g,
+                  repoUrl: g.repoUrl || parsedB.repoUrl,
+                  repoName: g.repoName || parsedB.repoName,
+                  repoOwner: g.repoOwner || parsedB.repoOwner,
+                  defaultBranch: g.defaultBranch || parsedB.defaultBranch || "main",
+                  repoStatus: (g.repoStatus && g.repoStatus !== "disconnected") ? g.repoStatus : (parsedB.repoStatus || (parsedB.repoUrl ? "connected" : "disconnected")),
+                  repoUploadedBy: g.repoUploadedBy || parsedB.repoUploadedBy,
+                  repoUploadedByStudentId: g.repoUploadedByStudentId || parsedB.repoUploadedByStudentId,
+                  repoUploadedAt: g.repoUploadedAt || parsedB.repoUploadedAt,
+                };
+              }
+            } catch { }
+            return g;
+          });
+          setGroups(restoredGroups);
         }
         if (parsed.timelineActivities && Array.isArray(parsed.timelineActivities)) {
           setTimelineActivities(parsed.timelineActivities);
@@ -448,71 +468,138 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         }
       });
 
-      // 6. Fetch project groups and their members
+      // 6. Fetch project groups and their members with non-destructive state preservation
       const fetchGroups = async () => {
         try {
           const { data, error } = await supabase.from("project_groups").select("*");
           const groupsData = (!error && data && data.length > 0) ? data : (await supabase.from("student_groups").select("*")).data;
           if (groupsData && groupsData.length > 0) {
             const { data: membersData } = await supabase.from("group_members").select("*");
-            setGroups(groupsData.map((g: any, index: number) => {
-              const matchedMembers = (membersData || [])
-                .filter((m: any) => m.group_id === g.id)
-                .map((m: any) => ({
-                  studentId: m.student_id,
-                  fullName: m.full_name,
-                  email: m.email,
-                  department: m.department || "Computer Science",
-                  academicYear: 1,
-                  semester: 1,
-                  role: m.role || "Member",
-                  commitsCount: m.commits_count || 0,
-                }));
-              return {
-                id: g.id,
-                projectId: g.project_id || "",
-                groupNumber: g.group_number || index + 1,
-                groupName: g.group_name || `Group ${g.group_number || index + 1}`,
-                workspaceId: g.workspace_id || `ws-${g.project_id}-${g.group_number || index + 1}`,
-                repoUrl: g.repo_url,
-                repoStatus: g.repo_status || "disconnected",
-                proposalStatus: g.proposal_status || "not_submitted",
-                totalCommits: g.total_commits || 0,
-                progress: g.progress || 0,
-                status: g.status || "active",
-                evaluationScore: g.evaluation_score,
-                members: matchedMembers,
-              } as any;
-            }));
+            setGroups((prev) => {
+              const prevMap = new Map(prev.map((item) => [item.id, item]));
+
+              const dbGroups: ProjectGroup[] = groupsData.map((g: any, index: number) => {
+                const existing = prevMap.get(g.id);
+                let savedRepoBackup: any = null;
+                try {
+                  const b = localStorage.getItem(`unicodetrack_group_repo_${g.id}`);
+                  if (b) savedRepoBackup = JSON.parse(b);
+                } catch { }
+
+                const matchedMembers = (membersData || [])
+                  .filter((m: any) => m.group_id === g.id)
+                  .map((m: any) => ({
+                    studentId: m.student_id,
+                    fullName: m.full_name,
+                    email: m.email,
+                    department: m.department || "Computer Science",
+                    academicYear: 1,
+                    semester: 1,
+                    role: m.role || "Member",
+                    commitsCount: m.commits_count || 0,
+                  }));
+                const mergedMembers = matchedMembers.length > 0 ? matchedMembers : (existing?.members || []);
+
+                const resolvedRepoUrl = g.repo_url || existing?.repoUrl || savedRepoBackup?.repoUrl;
+                const resolvedRepoStatus = (g.repo_status && g.repo_status !== "disconnected")
+                  ? g.repo_status
+                  : (existing?.repoStatus || (resolvedRepoUrl ? "connected" : "disconnected"));
+
+                return {
+                  ...(existing || {}),
+                  id: g.id,
+                  projectId: g.project_id || existing?.projectId || "",
+                  groupNumber: g.group_number || existing?.groupNumber || index + 1,
+                  groupName: g.group_name || existing?.groupName || `Group ${g.group_number || index + 1}`,
+                  workspaceId: g.workspace_id || existing?.workspaceId || `ws-${g.project_id}-${g.group_number || index + 1}`,
+                  repoUrl: resolvedRepoUrl,
+                  repoName: g.repo_name || existing?.repoName || savedRepoBackup?.repoName,
+                  repoOwner: g.repo_owner || existing?.repoOwner || savedRepoBackup?.repoOwner,
+                  defaultBranch: g.default_branch || existing?.defaultBranch || savedRepoBackup?.defaultBranch || "main",
+                  repoStatus: resolvedRepoStatus,
+                  repoUploadedBy: existing?.repoUploadedBy || savedRepoBackup?.repoUploadedBy,
+                  repoUploadedByStudentId: existing?.repoUploadedByStudentId || savedRepoBackup?.repoUploadedByStudentId,
+                  repoUploadedAt: existing?.repoUploadedAt || savedRepoBackup?.repoUploadedAt,
+                  deliverables: (existing?.deliverables && existing.deliverables.length > 0) ? existing.deliverables : (g.deliverables || []),
+                  proposalStatus: (g.proposal_status && g.proposal_status !== "not_submitted") ? g.proposal_status : (existing?.proposalStatus || "not_submitted"),
+                  proposal: existing?.proposal,
+                  totalCommits: g.total_commits || existing?.totalCommits || savedRepoBackup?.totalCommits || 0,
+                  progress: g.progress || existing?.progress || 0,
+                  status: g.status || existing?.status || "active",
+                  evaluationScore: g.evaluation_score ?? existing?.evaluationScore,
+                  members: mergedMembers,
+                  branches: existing?.branches,
+                  commits: existing?.commits,
+                  lastSyncAt: g.last_sync_at || existing?.lastSyncAt,
+                } as any;
+              });
+
+              // Preserve any groups in prev that weren't in dbGroups (e.g. personal workspaces or local groups)
+              const dbGroupIds = new Set(dbGroups.map((g) => g.id));
+              const extraPrev = prev.filter((p) => !dbGroupIds.has(p.id));
+              const mergedGroups = [...dbGroups, ...extraPrev];
+
+              // Save the merged data back to localStorage immediately
+              try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                  const parsed = JSON.parse(raw);
+                  parsed.groups = mergedGroups;
+                  localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+                }
+              } catch { }
+
+              return mergedGroups;
+            });
           }
         } catch { }
       };
       fetchGroups();
 
-      // 7. Fetch project student assignments (for individual projects)
+      // 7. Fetch project student assignments (for individual projects) with non-destructive merge
       supabase.from("project_student_assignments").select("*").then(({ data, error }) => {
         if (!error && data && data.length > 0) {
-          setStudentAssignments(data.map((a: any) => ({
-            id: a.id,
-            projectId: a.project_id,
-            studentId: a.student_id,
-            studentEmail: a.student_email,
-            studentName: a.student_name,
-            departmentId: a.department_id,
-            academicYear: a.academic_year || 1,
-            semester: a.semester || 1,
-            workspaceId: a.workspace_id,
-            repoUrl: a.repo_url,
-            repoName: a.repo_name,
-            repoOwner: a.repo_owner,
-            defaultBranch: a.default_branch || "main",
-            repoStatus: a.repo_status || "disconnected",
-            totalCommits: a.total_commits || 0,
-            status: a.status || "active",
-            progress: a.progress || 0,
-            proposalStatus: a.proposal_status || "not_submitted",
-            createdAt: a.created_at || new Date().toISOString(),
-          } as any)));
+          setStudentAssignments((prev) => {
+            const prevMap = new Map(prev.map((a) => [a.id, a]));
+            const dbAssignments = data.map((a: any) => {
+              const existing = prevMap.get(a.id);
+              let savedRepoBackup: any = null;
+              try {
+                const b = localStorage.getItem(`unicodetrack_group_repo_${a.id}`);
+                if (b) savedRepoBackup = JSON.parse(b);
+              } catch { }
+              const activeRepo = a.repo_url || existing?.repoUrl || savedRepoBackup?.repoUrl;
+              return {
+                ...(existing || {}),
+                id: a.id,
+                projectId: a.project_id,
+                studentId: a.student_id,
+                studentEmail: a.student_email,
+                studentName: a.student_name,
+                departmentId: a.department_id,
+                academicYear: a.academic_year || 1,
+                semester: a.semester || 1,
+                workspaceId: a.workspace_id,
+                repoUrl: activeRepo,
+                repoName: a.repo_name || existing?.repoName || savedRepoBackup?.repoName,
+                repoOwner: a.repo_owner || existing?.repoOwner || savedRepoBackup?.repoOwner,
+                defaultBranch: a.default_branch || existing?.defaultBranch || "main",
+                repoStatus: a.repo_status || (activeRepo ? "connected" : (existing?.repoStatus || "disconnected")),
+                totalCommits: a.total_commits || existing?.totalCommits || 0,
+                status: a.status || existing?.status || "active",
+                progress: a.progress || existing?.progress || 0,
+                proposalStatus: a.proposal_status || existing?.proposalStatus || "not_submitted",
+                createdAt: a.created_at || existing?.createdAt || new Date().toISOString(),
+              } as any;
+            });
+            const dbIds = new Set(dbAssignments.map((a) => a.id));
+            const extra = prev.filter((a) => !dbIds.has(a.id));
+            const merged = [...dbAssignments, ...extra];
+            try {
+              localStorage.setItem("unicodetrack_student_assignments_v1", JSON.stringify(merged));
+            } catch { }
+            return merged;
+          });
         }
       });
     } catch { }
@@ -1819,15 +1906,44 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     repoUrl: string,
     uploader?: { name: string; studentId?: string }
   ) => {
-    const grp = groups.find((g) => g.id === groupId);
-    if (!grp) return { success: false, error: "Group not found" };
-
+    let grp = groups.find((g) => g.id === groupId);
     const currentStudent = masterStudents.find(
       (s) => s.email.toLowerCase() === (activeStudentEmail || "").toLowerCase()
     );
     const uploaderName = uploader?.name || currentStudent?.fullName || (activeRole === "student" ? "Student" : "Lecturer");
     const uploaderStudentId = uploader?.studentId || currentStudent?.studentId || "";
     const now = new Date().toISOString();
+
+    // If not found in groups, check if this is an individual student assignment
+    if (!grp) {
+      const assignment = studentAssignments.find((a) => a.id === groupId || a.workspaceId === groupId);
+      if (assignment) {
+        grp = {
+          id: assignment.id,
+          projectId: assignment.projectId,
+          groupNumber: 1,
+          groupName: `${assignment.studentName} Personal Workspace`,
+          workspaceId: assignment.workspaceId,
+          repoUrl: repoUrl,
+          repoStatus: "connected",
+          deliverables: [],
+          members: [
+            {
+              studentId: assignment.studentId,
+              fullName: assignment.studentName,
+              email: assignment.studentEmail,
+              department: assignment.departmentId || "Faculty of Computing",
+              academicYear: assignment.academicYear || 1,
+              semester: assignment.semester || 1,
+              role: "Team Lead",
+              commitsCount: 0,
+            },
+          ],
+        } as any;
+      }
+    }
+
+    if (!grp) return { success: false, error: "Group not found" };
 
     try {
       const res = await fetch("/api/github/connect", {
@@ -1862,28 +1978,153 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
 
       const existingDeliverables = (grp.deliverables || []).filter((d) => d.type !== "repo");
 
-      const updatedGroups = groups.map((g) =>
-        g.id === groupId
-          ? {
-            ...g,
-            repoUrl: repoUrl,
-            repoName: repoName,
-            repoOwner: repoOwner,
-            defaultBranch: defaultBranch,
-            repoStatus: "connected" as const,
+      const updatedGroups = groups.some((g) => g.id === groupId)
+        ? groups.map((g) =>
+            g.id === groupId
+              ? {
+                  ...g,
+                  repoUrl: repoUrl,
+                  repoName: repoName,
+                  repoOwner: repoOwner,
+                  defaultBranch: defaultBranch,
+                  repoStatus: "connected" as const,
+                  repoUploadedBy: uploaderName,
+                  repoUploadedByStudentId: uploaderStudentId,
+                  repoUploadedAt: now,
+                  deliverables: [...existingDeliverables, repoDeliverable],
+                  lastSyncAt: now,
+                  totalCommits: totalCommits,
+                  branches: branches || g.branches,
+                  commits: commits || g.commits,
+                }
+              : g
+          )
+        : [
+            ...groups,
+            {
+              ...grp,
+              repoUrl: repoUrl,
+              repoName: repoName,
+              repoOwner: repoOwner,
+              defaultBranch: defaultBranch,
+              repoStatus: "connected" as const,
+              repoUploadedBy: uploaderName,
+              repoUploadedByStudentId: uploaderStudentId,
+              repoUploadedAt: now,
+              deliverables: [...existingDeliverables, repoDeliverable],
+              lastSyncAt: now,
+              totalCommits: totalCommits,
+              branches: branches || grp.branches,
+              commits: commits || grp.commits,
+            },
+          ];
+
+      setGroups(updatedGroups);
+      persist(masterDepartments, masterCourses, masterLecturers, masterStudents, masterActivities, masterProjects, updatedGroups, timelineActivities);
+
+      // Save persistent dedicated backup in localStorage for guaranteed refresh safety
+      try {
+        localStorage.setItem(
+          `unicodetrack_group_repo_${groupId}`,
+          JSON.stringify({
+            repoUrl,
+            repoName,
+            repoOwner,
+            defaultBranch,
+            repoStatus: "connected",
             repoUploadedBy: uploaderName,
             repoUploadedByStudentId: uploaderStudentId,
             repoUploadedAt: now,
-            deliverables: [...existingDeliverables, repoDeliverable],
-            lastSyncAt: now,
-            totalCommits: totalCommits,
-            branches: branches || g.branches,
-            commits: commits || g.commits,
-          }
-          : g
-      );
-      setGroups(updatedGroups);
-      persist(masterDepartments, masterCourses, masterLecturers, masterStudents, masterActivities, masterProjects, updatedGroups, timelineActivities);
+            totalCommits,
+          })
+        );
+        if (grp.projectId) {
+          localStorage.setItem(
+            `unicodetrack_project_repo_${grp.projectId}`,
+            JSON.stringify({
+              groupId,
+              repoUrl,
+              repoName,
+              repoOwner,
+              repoUploadedBy: uploaderName,
+              repoUploadedByStudentId: uploaderStudentId,
+              repoUploadedAt: now,
+            })
+          );
+        }
+      } catch { }
+
+      // Mirror update to studentAssignments if individual project
+      setStudentAssignments((prev) => {
+        const updated = prev.map((a) =>
+          a.id === groupId || a.workspaceId === grp!.workspaceId || (a.projectId === grp!.projectId && a.studentId === uploaderStudentId)
+            ? {
+                ...a,
+                repoUrl: repoUrl,
+                repoName: repoName,
+                repoOwner: repoOwner,
+                defaultBranch: defaultBranch,
+                repoStatus: "connected" as const,
+                lastSyncAt: now,
+                totalCommits: totalCommits,
+              }
+            : a
+        );
+        try {
+          localStorage.setItem("unicodetrack_student_assignments_v1", JSON.stringify(updated));
+        } catch { }
+        return updated;
+      });
+
+      // Synchronize with remote Supabase database
+      if (isSupabaseConfigured()) {
+        try {
+          const supabase = createClient();
+          supabase
+            .from("project_groups")
+            .update({
+              repo_url: repoUrl,
+              repo_name: repoName,
+              repo_owner: repoOwner,
+              default_branch: defaultBranch,
+              repo_status: "connected",
+              last_sync_at: now,
+              total_commits: totalCommits,
+            })
+            .eq("id", groupId)
+            .then(({ error }) => {
+              if (error) {
+                supabase
+                  .from("student_groups")
+                  .update({
+                    repo_url: repoUrl,
+                    repo_name: repoName,
+                    repo_owner: repoOwner,
+                    repo_status: "connected",
+                  })
+                  .eq("id", groupId)
+                  .then(({ error: err2 }) => {
+                    if (err2) logSupabaseNotice("update student_groups repo", err2);
+                  });
+              }
+            });
+
+          supabase
+            .from("project_student_assignments")
+            .update({
+              repo_url: repoUrl,
+              repo_name: repoName,
+              repo_owner: repoOwner,
+              default_branch: defaultBranch,
+              repo_status: "connected",
+              total_commits: totalCommits,
+            })
+            .eq("id", groupId)
+            .then(({ error }) => {
+              if (error) logSupabaseNotice("update project_student_assignments repo", error);
+            });
+        } catch { }
+      }
 
       addTimelineActivity({
         projectId: grp.projectId,
@@ -1912,24 +2153,69 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       };
 
       const existingDeliverables = (grp.deliverables || []).filter((d) => d.type !== "repo");
-      const updatedGroups = groups.map((g) =>
-        g.id === groupId
-          ? {
-            ...g,
-            repoUrl: repoUrl,
+      const updatedGroups = groups.some((g) => g.id === groupId)
+        ? groups.map((g) =>
+            g.id === groupId
+              ? {
+                  ...g,
+                  repoUrl: repoUrl,
+                  repoName: repoUrl.replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, ""),
+                  repoStatus: "connected" as const,
+                  repoUploadedBy: uploaderName,
+                  repoUploadedByStudentId: uploaderStudentId,
+                  repoUploadedAt: now,
+                  deliverables: [...existingDeliverables, repoDeliverable],
+                  lastSyncAt: now,
+                  totalCommits: 12,
+                }
+              : g
+          )
+        : [
+            ...groups,
+            {
+              ...grp,
+              repoUrl: repoUrl,
+              repoName: repoUrl.replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, ""),
+              repoStatus: "connected" as const,
+              repoUploadedBy: uploaderName,
+              repoUploadedByStudentId: uploaderStudentId,
+              repoUploadedAt: now,
+              deliverables: [...existingDeliverables, repoDeliverable],
+              lastSyncAt: now,
+              totalCommits: 12,
+            },
+          ];
+
+      setGroups(updatedGroups);
+      persist(masterDepartments, masterCourses, masterLecturers, masterStudents, masterActivities, masterProjects, updatedGroups, timelineActivities);
+
+      try {
+        localStorage.setItem(
+          `unicodetrack_group_repo_${groupId}`,
+          JSON.stringify({
+            repoUrl,
             repoName: repoUrl.replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, ""),
-            repoStatus: "connected" as const,
+            repoStatus: "connected",
             repoUploadedBy: uploaderName,
             repoUploadedByStudentId: uploaderStudentId,
             repoUploadedAt: now,
-            deliverables: [...existingDeliverables, repoDeliverable],
-            lastSyncAt: now,
             totalCommits: 12,
-          }
-          : g
-      );
-      setGroups(updatedGroups);
-      persist(masterDepartments, masterCourses, masterLecturers, masterStudents, masterActivities, masterProjects, updatedGroups, timelineActivities);
+          })
+        );
+        if (grp.projectId) {
+          localStorage.setItem(
+            `unicodetrack_project_repo_${grp.projectId}`,
+            JSON.stringify({
+              groupId,
+              repoUrl,
+              repoUploadedBy: uploaderName,
+              repoUploadedByStudentId: uploaderStudentId,
+              repoUploadedAt: now,
+            })
+          );
+        }
+      } catch { }
+
       showToast(`GitHub repository linked by ${uploaderName}!`, "success");
       return { success: true };
     }
@@ -1977,11 +2263,80 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     };
 
     if (deliverable.type === "repo" && deliverable.repoUrl) {
+      const repoCleanName = deliverable.repoUrl.replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "");
       updates.repoUrl = deliverable.repoUrl;
+      updates.repoName = repoCleanName;
       updates.repoUploadedBy = uploaderName;
       updates.repoUploadedByStudentId = uploaderStudentId;
       updates.repoUploadedAt = now;
       updates.repoStatus = "connected";
+
+      // Isolated synchronous localStorage backup for foolproof refresh persistence
+      try {
+        localStorage.setItem(
+          `unicodetrack_group_repo_${groupId}`,
+          JSON.stringify({
+            repoUrl: deliverable.repoUrl,
+            repoName: repoCleanName,
+            repoStatus: "connected",
+            repoUploadedBy: uploaderName,
+            repoUploadedByStudentId: uploaderStudentId,
+            repoUploadedAt: now,
+            totalCommits: 12,
+          })
+        );
+        if (grp.projectId) {
+          localStorage.setItem(
+            `unicodetrack_project_repo_${grp.projectId}`,
+            JSON.stringify({
+              groupId,
+              repoUrl: deliverable.repoUrl,
+              repoUploadedBy: uploaderName,
+              repoUploadedByStudentId: uploaderStudentId,
+              repoUploadedAt: now,
+            })
+          );
+        }
+      } catch { }
+
+      // Update Supabase tables
+      if (isSupabaseConfigured()) {
+        try {
+          const supabase = createClient();
+          supabase
+            .from("project_groups")
+            .update({
+              repo_url: deliverable.repoUrl,
+              repo_name: repoCleanName,
+              repo_status: "connected",
+              last_sync_at: now,
+            })
+            .eq("id", groupId)
+            .then(({ error }) => {
+              if (error) {
+                supabase
+                  .from("student_groups")
+                  .update({
+                    repo_url: deliverable.repoUrl,
+                    repo_name: repoCleanName,
+                    repo_status: "connected",
+                  })
+                  .eq("id", groupId)
+                  .then(() => {});
+              }
+            });
+
+          supabase
+            .from("project_student_assignments")
+            .update({
+              repo_url: deliverable.repoUrl,
+              repo_name: repoCleanName,
+              repo_status: "connected",
+            })
+            .eq("id", groupId)
+            .then(() => {});
+        } catch { }
+      }
     } else if (deliverable.type === "proposal") {
       updates.proposalStatus = "submitted";
       updates.proposal = {

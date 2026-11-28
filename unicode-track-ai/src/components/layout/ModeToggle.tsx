@@ -44,23 +44,19 @@ export function ModeToggle({ className = "", compact = false }: ModeToggleProps)
   }, [open]);
 
   const getCurrentIcon = () => {
-    if (!hasMounted) {
-      return <Laptop className="w-4 h-4 text-muted-foreground" />;
-    }
-    if (mode === "system") {
-      return <Laptop className="w-4 h-4 text-accent" />;
-    }
     if (mode === "light") {
       return <Sun className="w-4 h-4 text-amber-500" />;
     }
-    return <Moon className="w-4 h-4 text-accent" />;
+    if (mode === "dark") {
+      return <Moon className="w-4 h-4 text-accent" />;
+    }
+    return <Laptop className="w-4 h-4 text-accent" />;
   };
 
   const getModeLabel = () => {
-    if (!hasMounted) return "Mode";
-    if (mode === "system") return "Mode: System";
     if (mode === "light") return "Mode: Light";
-    return "Mode: Dark";
+    if (mode === "dark") return "Mode: Dark";
+    return "Mode: System";
   };
 
   const options: { id: ThemeMode; label: string; desc: string; icon: React.ReactNode }[] = [
