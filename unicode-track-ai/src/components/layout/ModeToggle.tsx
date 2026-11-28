@@ -80,6 +80,26 @@ export function ModeToggle({ className = "", compact = false }: ModeToggleProps)
     },
   ];
 
+  if (!hasMounted) {
+    return (
+      <div className={`relative inline-block text-left ${className}`} ref={dropdownRef}>
+        <button
+          type="button"
+          disabled
+          aria-label="Switch theme mode (System, Light, Dark)"
+          className={`flex items-center gap-2 px-3 py-1.5 rounded-[10px] border border-border bg-card text-foreground text-xs font-semibold opacity-80 cursor-default ${
+            compact ? "px-2 py-1.5" : ""
+          }`}
+        >
+          <Laptop className="w-4 h-4 text-accent" />
+          {!compact && <span className="font-medium text-foreground">Mode: System</span>}
+          {compact && <span className="font-medium text-foreground">Mode</span>}
+          <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className={`relative inline-block text-left ${className}`} ref={dropdownRef}>
       <button
