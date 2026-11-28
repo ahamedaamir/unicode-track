@@ -112,6 +112,12 @@ export function AdminSidebar({
       count: undefined,
     },
     {
+      name: "Hackathon",
+      href: "/dashboard/hackathons",
+      icon: Trophy,
+      count: undefined,
+    },
+    {
       name: "Profile",
       href: "/dashboard/profile",
       icon: User,

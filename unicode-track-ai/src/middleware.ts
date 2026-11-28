@@ -34,7 +34,14 @@ export async function middleware(req: NextRequest) {
       const isAllowedForStudent =
         pathname === "/dashboard/student" ||
         pathname.startsWith("/dashboard/student/") ||
+        pathname === "/dashboard/projects" ||
+        pathname.startsWith("/dashboard/projects/") ||
+        pathname === "/dashboard/courses" ||
+        pathname.startsWith("/dashboard/courses/") ||
+        pathname === "/dashboard/test" ||
+        pathname.startsWith("/dashboard/test/") ||
         pathname === "/dashboard/quizzes" ||
+        pathname.startsWith("/dashboard/quizzes/") ||
         pathname === "/dashboard/hackathons" ||
         pathname.startsWith("/dashboard/hackathons/") ||
         pathname === "/dashboard/settings" ||
