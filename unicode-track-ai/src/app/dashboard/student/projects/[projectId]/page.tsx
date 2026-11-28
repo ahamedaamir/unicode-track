@@ -26,7 +26,6 @@ const TABS = [
   "Proposal",
   "ER Diagram",
   "Repository",
-  "Submissions",
   "AI Reviews",
   "Evaluation",
   "Feedback",
@@ -256,15 +255,6 @@ export default function StudentProjectDetailPage() {
             >
               View full repository telemetry
             </Link>
-          </div>
-        )}
-
-        {activeTab === "Submissions" && (
-          <div className="rounded-2xl border border-[var(--neutral-border)] bg-[var(--neutral-card)] p-5 space-y-4">
-            <h2 className="text-base font-semibold text-[var(--neutral-text)]">
-              Submit Deliverable
-            </h2>
-            <UploadDropzone />
           </div>
         )}
 
