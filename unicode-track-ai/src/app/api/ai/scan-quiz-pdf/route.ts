@@ -2,8 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { callLiveGemini, getGeminiApiKey } from "@/services/ai/gemini-client";
 import { extractText } from "unpdf";
 
-export const runtime = "nodejs";
-
 const DEFAULT_STARTER_CODES: Record<string, string> = {
   c: `#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\n// Write your C solution below\nint main() {\n    // Implementation logic here\n    return 0;\n}\n`,
   java: `import java.util.*;\n\npublic class Solution {\n    public static void main(String[] args) {\n        // Write your Java solution below\n    }\n}\n`,

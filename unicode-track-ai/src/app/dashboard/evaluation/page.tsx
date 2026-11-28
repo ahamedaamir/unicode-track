@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { jsPDF } from "jspdf";
 import {
@@ -100,26 +100,11 @@ const INITIAL_PROJECTS: EvaluationProject[] = [];
 
 export default function EvaluationsAndMarksPage() {
   const { courses: adminCourses, projects: adminProjects, groups: adminGroups, activeRole, showToast } = useAdminData();
+  const [mounted, setMounted] = useState(false);
 
-  if (activeRole === "student") {
-    return (
-      <div className="max-w-md mx-auto my-16 p-8 bg-card border border-border rounded-[16px] text-center space-y-4 shadow-sm">
-        <div className="w-12 h-12 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-500 flex items-center justify-center mx-auto">
-          <ShieldAlert className="w-6 h-6" />
-        </div>
-        <h2 className="text-lg font-bold text-foreground">Access Restricted</h2>
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          Faculty assessment criteria, rubric scoring, and evaluation consoles are reserved for course lecturers.
-        </p>
-        <Link
-          href="/dashboard"
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-accent text-accent-foreground hover:bg-accent/90 transition-colors"
-        >
-          Back to Dashboard
-        </Link>
-      </div>
-    );
-  }
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   // Navigation and Filter State
   const [tab, setTab] = useState<"new" | "fin">("new");
@@ -1289,6 +1274,40 @@ export default function EvaluationsAndMarksPage() {
       </>
     );
   };
+
+  if (!mounted) {
+    return (
+      <div className="max-w-[1100px] mx-auto py-8 px-2.5 sm:px-4 space-y-4 animate-pulse">
+        <div className="h-4 w-28 bg-muted rounded" />
+        <div className="h-8 w-64 bg-muted rounded" />
+        <div className="h-4 w-96 bg-muted rounded" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
+          <div className="h-40 bg-card border border-border rounded-[16px]" />
+          <div className="h-40 bg-card border border-border rounded-[16px]" />
+        </div>
+      </div>
+    );
+  }
+
+  if (activeRole === "student") {
+    return (
+      <div className="max-w-md mx-auto my-16 p-8 bg-card border border-border rounded-[16px] text-center space-y-4 shadow-sm">
+        <div className="w-12 h-12 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-500 flex items-center justify-center mx-auto">
+          <ShieldAlert className="w-6 h-6" />
+        </div>
+        <h2 className="text-lg font-bold text-foreground">Access Restricted</h2>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          Faculty assessment criteria, rubric scoring, and evaluation consoles are reserved for course lecturers.
+        </p>
+        <Link
+          href="/dashboard"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-accent text-accent-foreground hover:bg-accent/90 transition-colors"
+        >
+          Back to Dashboard
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-[1100px] mx-auto py-3 px-2.5 sm:px-4">

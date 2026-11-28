@@ -10,9 +10,14 @@ interface ModeToggleProps {
 }
 
 export function ModeToggle({ className = "", compact = false }: ModeToggleProps) {
-  const { mode, resolvedTheme, setMode, mounted } = useTheme();
+  const { mode, resolvedTheme, setMode } = useTheme();
   const [open, setOpen] = useState(false);
+  const [hasMounted, setHasMounted] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setHasMounted(true);
+  }, []);
 
   // Close when clicking outside
   useEffect(() => {
@@ -39,7 +44,7 @@ export function ModeToggle({ className = "", compact = false }: ModeToggleProps)
   }, [open]);
 
   const getCurrentIcon = () => {
-    if (!mounted) {
+    if (!hasMounted) {
       return <Laptop className="w-4 h-4 text-muted-foreground" />;
     }
     if (mode === "system") {
@@ -52,7 +57,7 @@ export function ModeToggle({ className = "", compact = false }: ModeToggleProps)
   };
 
   const getModeLabel = () => {
-    if (!mounted) return "Mode";
+    if (!hasMounted) return "Mode";
     if (mode === "system") return "Mode: System";
     if (mode === "light") return "Mode: Light";
     return "Mode: Dark";
@@ -83,6 +88,7 @@ export function ModeToggle({ className = "", compact = false }: ModeToggleProps)
     <div className={`relative inline-block text-left ${className}`} ref={dropdownRef}>
       <button
         type="button"
+        suppressHydrationWarning
         onClick={() => setOpen(!open)}
         aria-label="Switch theme mode (System, Light, Dark)"
         aria-haspopup="true"
@@ -91,8 +97,10 @@ export function ModeToggle({ className = "", compact = false }: ModeToggleProps)
           compact ? "px-2 py-1.5" : ""
         }`}
       >
-        {getCurrentIcon()}
-        {!compact && <span className="font-medium text-foreground">{getModeLabel()}</span>}
+        <span suppressHydrationWarning className="inline-flex items-center">
+          {getCurrentIcon()}
+        </span>
+        {!compact && <span suppressHydrationWarning className="font-medium text-foreground">{getModeLabel()}</span>}
         {compact && <span className="font-medium text-foreground">Mode</span>}
         <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>

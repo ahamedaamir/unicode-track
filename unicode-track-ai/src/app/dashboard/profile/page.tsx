@@ -52,19 +52,6 @@ export default function ProfilePage() {
     assignedCourses?: string[];
   } | null>(null);
 
-  useEffect(() => {
-    try {
-      const stored = sessionStorage.getItem("unicodetrack_authenticated_user");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        setSessionUser(parsed);
-        if (parsed.name) {
-          setFullName(parsed.name);
-        }
-      }
-    } catch {}
-  }, []);
-
   const currentLecturer = lecturers.find((l) => l.email === (activeLecturerEmail || sessionUser?.email)) || null;
   const currentStudent = students.find((s) => s.email.toLowerCase() === (activeStudentEmail || sessionUser?.email || "").toLowerCase()) || null;
 
@@ -82,6 +69,19 @@ export default function ProfilePage() {
       : "Undergraduate student majoring in Software Engineering. Focus on real-time systems and IoT telemetric pipelines."
   );
   const [profileSaved, setProfileSaved] = useState(false);
+
+  useEffect(() => {
+    try {
+      const stored = sessionStorage.getItem("unicodetrack_authenticated_user");
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        setSessionUser(parsed);
+        if (parsed.name) {
+          setFullName(parsed.name);
+        }
+      }
+    } catch {}
+  }, []);
 
   // Sync profile details when user is loaded
   useEffect(() => {
