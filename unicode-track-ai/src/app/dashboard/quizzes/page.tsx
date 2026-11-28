@@ -692,12 +692,15 @@ export default function QuizzesPage() {
         if (!formTopic.trim() && data.topic) {
           setFormTopic(data.topic);
         }
+        setFormError("");
         setToastMessage(`AI successfully scanned ${file.name} and aligned ${data.questions.length} questions in order!`);
       } else {
-        setFormError(data.error || "Could not detect coding questions in the uploaded PDF.");
+        setFormQuestions([]);
+        setFormError(data.error || "No valid programming questions were found in the uploaded PDF.");
       }
     } catch (err: any) {
       console.error("PDF Scan error:", err);
+      setFormQuestions([]);
       setFormError("Network or server error while scanning PDF with AI.");
     } finally {
       setIsScanningPdf(false);
