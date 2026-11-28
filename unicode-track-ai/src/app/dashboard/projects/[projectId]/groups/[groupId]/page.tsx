@@ -147,7 +147,7 @@ function LecturerGroupReviewContent() {
       shortHash: "7b4c89a",
       message: "feat(core): implement high-throughput circular queue buffer",
       author: group?.members[0]?.fullName || "Alex Chen",
-      date: new Date(Date.now() - 7200000).toISOString(),
+      date: "2026-11-28T16:00:00.000Z",
       branch: "main",
     },
     {
@@ -155,7 +155,7 @@ function LecturerGroupReviewContent() {
       shortHash: "4e9d12f",
       message: "feat(db): symposium schema DDL with foreign key constraints",
       author: group?.members[1]?.fullName || "Sarah Lin",
-      date: new Date(Date.now() - 18000000).toISOString(),
+      date: "2026-11-28T13:00:00.000Z",
       branch: "main",
     },
     {
@@ -163,7 +163,7 @@ function LecturerGroupReviewContent() {
       shortHash: "1a8e34c",
       message: "test: unit tests for packet serialization in C",
       author: group?.members[2]?.fullName || "Priya Patel",
-      date: new Date(Date.now() - 86400000).toISOString(),
+      date: "2026-11-27T18:00:00.000Z",
       branch: "dev",
     },
     {
@@ -171,7 +171,7 @@ function LecturerGroupReviewContent() {
       shortHash: "9f3b21c",
       message: "docs: update system architecture and C API telemetry guide",
       author: group?.members[0]?.fullName || "Alex Chen",
-      date: new Date(Date.now() - 172800000).toISOString(),
+      date: "2026-11-26T18:00:00.000Z",
       branch: "main",
     },
   ];
@@ -276,7 +276,7 @@ function LecturerGroupReviewContent() {
         </div>
         <h2 className="text-xl font-bold text-foreground">Access Restricted</h2>
         <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
-          Students are only authorized to view and interact with their own assigned academic group. You do not have permission to inspect this team's repository or reviews.
+          Students are only authorized to view and interact with their own assigned academic group. You do not have permission to inspect this team&apos;s repository or reviews.
         </p>
         <div className="pt-2">
           <Link

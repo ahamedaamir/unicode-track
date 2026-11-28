@@ -44,7 +44,7 @@ export default function StudentTeamsOverviewPage() {
   const [selectedRepoStatus, setSelectedRepoStatus] = useState("all");
 
   // Lecturer assigned courses filter (only show groups belonging to lecturer's assigned courses unless in admin view)
-  const lecturerCourseCodes = currentLecturer?.assignedCourses || [];
+  const assignedCourses = currentLecturer?.assignedCourses;
 
   // Filter groups
   const filteredGroups = useMemo(() => {
@@ -55,7 +55,7 @@ export default function StudentTeamsOverviewPage() {
       if (activeRole === "lecturer" && proj) {
         const isAssigned =
           proj.lecturerId === currentLecturer?.id ||
-          lecturerCourseCodes.includes(proj.courseCode);
+          (assignedCourses && assignedCourses.includes(proj.courseCode));
         if (!isAssigned) return false;
       }
 
@@ -99,7 +99,7 @@ export default function StudentTeamsOverviewPage() {
     projects,
     activeRole,
     currentLecturer,
-    lecturerCourseCodes,
+    assignedCourses,
     selectedCourse,
     selectedProposalStatus,
     selectedRepoStatus,

@@ -248,7 +248,7 @@ export default function QuizzesPage() {
         `$ `,
       ]);
     }
-  }, [view, activeQuizId]);
+  }, [view, activeQuizId, activeQuiz]);
 
   // Auto-scroll terminal output to latest message
   useEffect(() => {
@@ -256,6 +256,8 @@ export default function QuizzesPage() {
       terminalBottomRef.current.scrollIntoView({ behavior: "smooth" });
     }
   }, [terminalLines]);
+
+  const handleAutoFinishQuizRef = useRef<() => void>(() => {});
 
   // --------------------------------------------------------------------------
   // LIVE COUNTDOWN TIMER FOR STUDENTS & AUTOMATIC FINISH ON TIMEOUT
@@ -265,7 +267,7 @@ export default function QuizzesPage() {
 
     if (timerSecondsLeft <= 0) {
       // Time is up! Automatically finalize and submit
-      handleAutoFinishQuiz();
+      handleAutoFinishQuizRef.current();
       return;
     }
 
@@ -273,7 +275,7 @@ export default function QuizzesPage() {
       setTimerSecondsLeft((prev) => {
         if (prev <= 1) {
           clearInterval(interval);
-          handleAutoFinishQuiz();
+          handleAutoFinishQuizRef.current();
           return 0;
         }
         return prev - 1;
@@ -321,6 +323,7 @@ export default function QuizzesPage() {
     setAutoSubmittedNotice(true);
     processQuizSubmission(true);
   };
+  handleAutoFinishQuizRef.current = handleAutoFinishQuiz;
 
   const handleManualSubmitQuiz = () => {
     if (confirm("Are you sure you want to finish and submit your quiz answers?")) {
