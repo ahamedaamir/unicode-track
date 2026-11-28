@@ -692,13 +692,13 @@ export default function QuizzesPage() {
         if (!formTopic.trim() && data.topic) {
           setFormTopic(data.topic);
         }
-        setToastMessage(`Gemini AI successfully scanned ${file.name} and aligned ${data.questions.length} questions in order!`);
+        setToastMessage(`AI successfully scanned ${file.name} and aligned ${data.questions.length} questions in order!`);
       } else {
         setFormError(data.error || "Could not detect coding questions in the uploaded PDF.");
       }
     } catch (err: any) {
       console.error("PDF Scan error:", err);
-      setFormError("Network or server error while scanning PDF with Gemini AI.");
+      setFormError("Network or server error while scanning PDF with AI.");
     } finally {
       setIsScanningPdf(false);
     }
@@ -727,7 +727,7 @@ export default function QuizzesPage() {
       return;
     }
     if (formQuestions.length === 0) {
-      setFormError("Please upload a questions PDF so Gemini AI can scan and align coding questions.");
+      setFormError("Please upload a questions PDF so AI can scan and align coding questions.");
       return;
     }
     if (!formDuration || formDuration < 1) {
@@ -898,7 +898,7 @@ export default function QuizzesPage() {
             </h3>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
               {isLecturerOrAdmin
-                ? "Click \"Create Quiz\" above to publish a practical coding quiz and set custom evaluation criteria for Gemini AI."
+                ? "Click \"Create Quiz\" above to publish a practical coding quiz and set custom evaluation criteria for AI."
                 : "No quizzes are currently scheduled for your courses. Check back when your course lecturer publishes an assessment."}
             </p>
           </div>
@@ -1143,16 +1143,16 @@ export default function QuizzesPage() {
           </div>
         </div>
 
-        {/* Step 2: Lecturer Evaluation Guidelines (The Gemini AI prompt instructions!) */}
+        {/* Step 2: Lecturer Evaluation Guidelines (AI prompt instructions) */}
         <div className="bg-card p-6 rounded-[16px] border border-border space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-accent" />
-                2. Lecturer Evaluation Requirements (Gemini AI Grading Rules)
+                2. Lecturer Evaluation Requirements (AI Grading Rules)
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Tell Gemini AI how to grade each student code submission. Gemini evaluates every student according to your exact rules.
+                Tell AI how to grade each student code submission. AI evaluates every student according to your exact rules.
               </p>
             </div>
             <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border">
@@ -1185,7 +1185,7 @@ export default function QuizzesPage() {
           <div className="p-3 bg-muted rounded-[10px] border border-border text-[11px] text-muted-foreground flex items-center gap-2">
             <Lightbulb className="w-4 h-4 text-accent shrink-0" />
             <span>
-              <strong>How it works:</strong> Gemini AI reads this criteria, evaluates each student&apos;s code per question, awards marks according to your rules, and automatically generates reference model answers.
+              <strong>How it works:</strong> AI reads this criteria, evaluates each student&apos;s code per question, awards marks according to your rules, and automatically generates reference model answers.
             </span>
           </div>
         </div>
@@ -1199,7 +1199,7 @@ export default function QuizzesPage() {
                 3. Upload Questions PDF & AI Alignment
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Upload your exam paper or quiz PDF. Google Gemini AI scans the document and automatically aligns all coding questions in sequential order for students.
+                Upload your exam paper or quiz PDF. AI scans the document and automatically aligns all coding questions in sequential order for students.
               </p>
             </div>
             {formQuestions.length > 0 && (
@@ -1230,7 +1230,7 @@ export default function QuizzesPage() {
                   <div className="space-y-1">
                     <p className="text-xs font-bold text-accent flex items-center justify-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 animate-spin" />
-                      Gemini AI is scanning PDF & aligning questions...
+                      AI is scanning PDF & aligning questions...
                     </p>
                     <p className="text-[11px] text-muted-foreground">
                       Extracting problem statements, ordering Question 1, 2, 3... and formatting starter code in {formLanguage.toUpperCase()}
@@ -1252,7 +1252,7 @@ export default function QuizzesPage() {
                       Drop examination question sheet (PDF) here, or <span className="text-accent underline">browse files</span>
                     </p>
                     <p className="text-[11px] text-muted-foreground">
-                      Gemini AI will read all questions, sort them in order, and generate {formLanguage.toUpperCase()} starter templates.
+                      AI will read all questions, sort them in order, and generate {formLanguage.toUpperCase()} starter templates.
                     </p>
                   </div>
                 )}
