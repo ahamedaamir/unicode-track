@@ -26,6 +26,7 @@ import {
   Trophy
 } from "lucide-react";
 import { useAdminData } from "@/context/AdminDataContext";
+import { ModeToggle } from "@/components/layout/ModeToggle";
 
 interface AdminSidebarProps {
   collapsed: boolean;
@@ -380,6 +381,10 @@ export function AdminSidebar({
             )}
           </div>
         )}
+
+        <div className={`py-1 flex ${collapsed && !mobileOpen ? "justify-center" : ""}`}>
+          <ModeToggle compact={collapsed && !mobileOpen} />
+        </div>
 
         <button
           onClick={handleLogout}
