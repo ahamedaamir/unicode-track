@@ -77,8 +77,8 @@ export function AdminTopNavbar({ onToggleMobileMenu }: AdminTopNavbarProps) {
 
   const getPageSubtitle = (path: string) => {
     if (path === "/dashboard") return "Monitor university metrics, recent courses, and administrative activity.";
-    if (path.startsWith("/dashboard/departments")) return "Organize and maintain university academic faculties and departments.";
-    if (path.startsWith("/dashboard/courses")) return "Manage official curriculum courses available for lecturer assignments.";
+    if (path.startsWith("/dashboard/departments")) return "";
+    if (path.startsWith("/dashboard/courses")) return "";
     if (path.startsWith("/dashboard/lecturers")) return "Create and supervise lecturer accounts, course allocations, and security status.";
     if (path.startsWith("/dashboard/students")) return "Review enrolled students, course commitments, and academic team assignments.";
     return "UniCodeTrack University Administration";
@@ -122,9 +122,11 @@ export function AdminTopNavbar({ onToggleMobileMenu }: AdminTopNavbarProps) {
           <h1 className="text-base sm:text-lg font-bold text-foreground tracking-tight leading-tight">
             {getPageTitle(pathname)}
           </h1>
-          <p className="text-[11px] text-muted-foreground hidden sm:block truncate max-w-md">
-            {getPageSubtitle(pathname)}
-          </p>
+          {getPageSubtitle(pathname) ? (
+            <p className="text-[11px] text-muted-foreground hidden sm:block truncate max-w-md">
+              {getPageSubtitle(pathname)}
+            </p>
+          ) : null}
         </div>
       </div>
 
