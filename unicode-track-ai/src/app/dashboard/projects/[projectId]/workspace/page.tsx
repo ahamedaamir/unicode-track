@@ -1222,7 +1222,7 @@ function GroupWorkspaceContent() {
                 Project Proposal Submission
               </h3>
               <p className="text-xs text-muted-foreground">
-                Upload your group's capstone proposal PDF for faculty review and approval.
+                Upload your group&apos;s capstone proposal PDF for faculty review and approval.
               </p>
             </div>
 
@@ -1327,7 +1327,7 @@ function GroupWorkspaceContent() {
                   </div>
 
                   <p className="text-xs leading-relaxed font-medium bg-card/70 p-3.5 rounded-xl border border-emerald-200/60">
-                    "{group.proposal.feedback.comments}"
+                    &ldquo;{group.proposal.feedback.comments}&rdquo;
                   </p>
                 </div>
               )}
@@ -1340,7 +1340,7 @@ function GroupWorkspaceContent() {
                   {showRevisionForm ? "Submit Proposal Revision" : "New Proposal Submission"}
                 </h4>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Attach your group's capstone specification document in PDF format.
+                  Attach your group&apos;s capstone specification document in PDF format.
                 </p>
               </div>
 

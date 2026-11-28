@@ -105,7 +105,7 @@ export function LecturerRepositoryViewer({
             shortHash: "7b4c89a",
             message: "feat(core): implement high-throughput circular queue buffer",
             author: group.members[0]?.fullName || "Alex Chen",
-            date: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+            date: "2026-11-28T16:00:00.000Z",
             branch: "main",
           },
           {
@@ -113,7 +113,7 @@ export function LecturerRepositoryViewer({
             shortHash: "4e9d12f",
             message: "feat(telemetry): add multi-sensor packet serialization in C",
             author: group.members[1]?.fullName || "Sarah Lin",
-            date: new Date(Date.now() - 5 * 3600 * 1000).toISOString(),
+            date: "2026-11-28T13:00:00.000Z",
             branch: "main",
           },
           {
@@ -121,7 +121,7 @@ export function LecturerRepositoryViewer({
             shortHash: "a31f78b",
             message: "refactor(memory): eliminate pointer leaks in dynamic node cleanup",
             author: group.members[2]?.fullName || "Priya Patel",
-            date: new Date(Date.now() - 14 * 3600 * 1000).toISOString(),
+            date: "2026-11-27T18:00:00.000Z",
             branch: "dev",
           },
           {
@@ -129,7 +129,7 @@ export function LecturerRepositoryViewer({
             shortHash: "8c4d21e",
             message: "docs(rubric): update README with compilation instructions & Makefile",
             author: group.members[3]?.fullName || "Liam Davis",
-            date: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
+            date: "2026-11-26T18:00:00.000Z",
             branch: "main",
           },
         ];

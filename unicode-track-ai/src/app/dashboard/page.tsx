@@ -88,10 +88,11 @@ export default function DashboardOverviewPage() {
   const activeProjectsCount = lecturerProjects.filter((p) => p.status === "Published").length;
 
   const toEvaluateCount = React.useMemo(() => {
+    const now = Date.now();
     const endedProjects = lecturerProjects.filter((p) => {
       if (p.deadline) {
         const d = new Date(p.deadline).getTime();
-        return !isNaN(d) && d < Date.now();
+        return !isNaN(d) && d < now;
       }
       return false;
     });
