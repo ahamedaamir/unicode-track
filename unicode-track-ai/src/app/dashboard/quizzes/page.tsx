@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { jsPDF } from "jspdf";
 import {
@@ -33,6 +34,12 @@ import {
   Send,
   Timer,
   ShieldAlert,
+  Users,
+  Lock,
+  Unlock,
+  KeyRound,
+  Radio,
+  Copy,
 } from "lucide-react";
 import { useAdminData } from "@/context/AdminDataContext";
 import { Button } from "@/components/ui/Button";
@@ -79,22 +86,33 @@ export interface StudentSubmission {
   };
 }
 
+export interface JoinedStudent {
+  studentId: string;
+  studentName: string;
+  studentEmail: string;
+  joinedAt: string;
+}
+
 export interface QuizItem {
   id: string;
   title: string;
   topic: string;
   courseCode: string;
+  batch: string;
+  joinCode: string;
   evaluationRequirements: string;
   questions: QuizQuestion[];
   durationMinutes: number;
   mode: "total" | "each";
   startTime: string;
-  status: "upcoming" | "live" | "finished";
+  status: "waiting" | "live" | "finished";
+  joinedStudents: JoinedStudent[];
   submissions: StudentSubmission[];
   createdAt: string;
 }
 
 const STORAGE_KEY = "unicodetrack_quizzes_store_v2";
+const BATCHES = ["1.1", "1.2", "2.1", "2.2", "3.1", "3.2", "4.1", "4.2"] as const;
 
 const DEFAULT_STARTER_CODES: Record<string, string> = {
   c: `#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\n// Write your C solution below\nint main() {\n    // Implementation logic here\n    return 0;\n}\n`,
@@ -136,15 +154,24 @@ const PRESET_EVALUATION_GUIDELINES = [
   "Strict algorithmic efficiency: prefer O(N) single-pass solutions over nested O(N^2) loops.",
 ];
 
-export default function QuizzesPage() {
+function QuizzesContent() {
   const { students, courses, activeRole, activeStudentEmail } = useAdminData();
 
   const isLecturerOrAdmin = activeRole === "admin" || activeRole === "lecturer";
 
+  // Hydration safety flag
+  const [isMounted, setIsMounted] = useState<boolean>(false);
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
+
   // Persistent Quizzes State
   const [quizzes, setQuizzes] = useState<QuizItem[]>([]);
-  const [view, setView] = useState<"list" | "create" | "detail" | "student">("list");
+  const [view, setView] = useState<"list" | "create" | "detail" | "student" | "waiting_room">("list");
   const [activeQuizId, setActiveQuizId] = useState<string | null>(null);
+
+  // Lecturer batch filter for list view
+  const [selectedBatchFilter, setSelectedBatchFilter] = useState<string>("all");
 
   // Notifications & Loaders
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -154,6 +181,7 @@ export default function QuizzesPage() {
   // Quiz Creation Form State
   const [formTopic, setFormTopic] = useState<string>("");
   const [formCourse, setFormCourse] = useState<string>("");
+  const [formBatch, setFormBatch] = useState<string>("1.1");
   const [formDuration, setFormDuration] = useState<number>(15);
   const [formLanguage, setFormLanguage] = useState<"c" | "java" | "python">("c");
   const [formEvaluationReqs, setFormEvaluationReqs] = useState<string>(
@@ -166,6 +194,40 @@ export default function QuizzesPage() {
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
   const [showPdfPreview, setShowPdfPreview] = useState<boolean>(true);
   const [isScanningPdf, setIsScanningPdf] = useState<boolean>(false);
+
+  // Student Join PIN Modal State
+  const [showJoinModal, setShowJoinModal] = useState<boolean>(false);
+  const [targetJoinQuiz, setTargetJoinQuiz] = useState<QuizItem | null>(null);
+  const [joinPinInput, setJoinPinInput] = useState<string>("");
+  const [joinPinError, setJoinPinError] = useState<string>("");
+
+  // Resolve current logged-in student & their exact batch
+  const currentStudent = useMemo(() => {
+    return students.find((s) => s.email?.toLowerCase() === activeStudentEmail?.toLowerCase()) || null;
+  }, [students, activeStudentEmail]);
+
+  const currentStudentBatch = useMemo(() => {
+    if (!currentStudent) return "1.1";
+    return `${Number(currentStudent.academicYear || 1)}.${Number(currentStudent.semester || 1)}`;
+  }, [currentStudent]);
+
+  // Synchronize student ID and name from authenticated context
+  useEffect(() => {
+    if (currentStudent) {
+      if (currentStudent.studentId) setCustomStudentId(currentStudent.studentId);
+      if (currentStudent.fullName) setCustomStudentName(currentStudent.fullName);
+    }
+  }, [currentStudent]);
+
+  // Auto-select course and corresponding batch
+  useEffect(() => {
+    if (courses.length > 0 && !formCourse) {
+      setFormCourse(courses[0].code);
+      if (courses[0].academicYear && courses[0].semester) {
+        setFormBatch(`${courses[0].academicYear}.${courses[0].semester}`);
+      }
+    }
+  }, [courses, formCourse]);
 
   useEffect(() => {
     return () => {
@@ -208,8 +270,16 @@ export default function QuizzesPage() {
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed)) {
-          // Remove any legacy hardcoded demo quiz
-          const realQuizzes = parsed.filter((q: QuizItem) => q.id !== "quiz-demo-1");
+          // Remove any legacy hardcoded demo quiz and normalize fields
+          const realQuizzes: QuizItem[] = parsed
+            .filter((q: QuizItem) => q.id !== "quiz-demo-1")
+            .map((q: any) => ({
+              ...q,
+              batch: q.batch || "1.1",
+              joinCode: q.joinCode || Math.floor(1000 + Math.random() * 9000).toString(),
+              status: q.status || "live",
+              joinedStudents: Array.isArray(q.joinedStudents) ? q.joinedStudents : [],
+            }));
           setQuizzes(realQuizzes);
           localStorage.setItem(STORAGE_KEY, JSON.stringify(realQuizzes));
           return;
@@ -219,6 +289,51 @@ export default function QuizzesPage() {
 
     setQuizzes([]);
   }, [courses]);
+
+  // Multi-tab storage sync
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            setQuizzes(parsed);
+          }
+        } catch {}
+      }
+    };
+    window.addEventListener("storage", handleStorageChange);
+    return () => window.removeEventListener("storage", handleStorageChange);
+  }, []);
+
+  // Real-time polling for waiting room & lecturer lobby updates
+  useEffect(() => {
+    if (view !== "waiting_room" && view !== "detail") return;
+
+    const interval = setInterval(() => {
+      try {
+        const stored = localStorage.getItem(STORAGE_KEY);
+        if (stored) {
+          const parsed: QuizItem[] = JSON.parse(stored);
+          const current = parsed.find((q) => q.id === activeQuizId);
+          if (current) {
+            // For student in waiting room: automatically transition to active quiz if lecturer started it
+            if (view === "waiting_room" && current.status === "live") {
+              setQuizzes(parsed);
+              clearInterval(interval);
+              handleStartTakingQuiz(current);
+              setToastMessage("The lecturer has started the quiz! Good luck!");
+              return;
+            }
+            // Sync live joined roster in state if changed
+            setQuizzes(parsed);
+          }
+        }
+      } catch {}
+    }, 1500);
+
+    return () => clearInterval(interval);
+  }, [view, activeQuizId]);
 
   // Save quizzes whenever updated
   const persistQuizzes = (updated: QuizItem[]) => {
@@ -244,6 +359,16 @@ export default function QuizzesPage() {
   const activeQuiz = useMemo(() => {
     return quizzes.find((q) => q.id === activeQuizId) || null;
   }, [quizzes, activeQuizId]);
+
+  // Filter quizzes strictly for students by their academic batch
+  const visibleQuizzes = useMemo(() => {
+    if (isLecturerOrAdmin) {
+      if (selectedBatchFilter === "all") return quizzes;
+      return quizzes.filter((q) => (q.batch || "1.1") === selectedBatchFilter);
+    }
+    // Students strictly only see quizzes matching their exact active batch
+    return quizzes.filter((q) => (q.batch || "1.1") === currentStudentBatch);
+  }, [quizzes, isLecturerOrAdmin, selectedBatchFilter, currentStudentBatch]);
 
   // Sync Lecturer Terminal when quiz is opened in detail view
   useEffect(() => {
@@ -307,6 +432,26 @@ export default function QuizzesPage() {
   // START QUIZ AS A STUDENT (INITIALIZE TIMER & ANSWERS)
   // --------------------------------------------------------------------------
   const handleStartTakingQuiz = (quiz: QuizItem) => {
+    // If student, check if they joined before quiz became live
+    if (!isLecturerOrAdmin) {
+      const isJoined = quiz.joinedStudents?.some(
+        (s) =>
+          s.studentEmail?.toLowerCase() === activeStudentEmail?.toLowerCase() ||
+          (currentStudent?.studentId && s.studentId === currentStudent.studentId)
+      );
+
+      if (quiz.status === "waiting") {
+        setActiveQuizId(quiz.id);
+        setView("waiting_room");
+        return;
+      }
+
+      if (quiz.status === "live" && !isJoined) {
+        setToastMessage("Access denied: You did not join the lobby before the quiz was started.");
+        return;
+      }
+    }
+
     setActiveQuizId(quiz.id);
     setActiveQuestionIdx(0);
     setStudentSubmitted(false);
@@ -325,6 +470,97 @@ export default function QuizzesPage() {
     setTimerSecondsLeft(totalSeconds);
     setQuizTimerActive(true);
     setView("student");
+  };
+
+  // Lecturer starts quiz now - locks out further students and triggers countdown
+  const handleStartQuizByLecturer = () => {
+    if (!activeQuiz) return;
+    const count = activeQuiz.joinedStudents?.length || 0;
+    if (
+      !confirm(
+        `Start quiz "${activeQuiz.title}" now for ${count} student(s) currently in the lobby?\n\nNOTE: The countdown timer will begin immediately for students, and student joining is permanently locked.`
+      )
+    ) {
+      return;
+    }
+
+    const updatedQuizzes = quizzes.map((q) => {
+      if (q.id === activeQuiz.id) {
+        return {
+          ...q,
+          status: "live" as const,
+          startTime: new Date().toISOString(),
+        };
+      }
+      return q;
+    });
+
+    persistQuizzes(updatedQuizzes);
+    setToastMessage(`Quiz is now LIVE! Timer started. Student entry is permanently closed.`);
+  };
+
+  // Student enters 4-digit PIN to join lobby
+  const handleConfirmJoinPin = () => {
+    if (!targetJoinQuiz) return;
+
+    let currentQuiz = targetJoinQuiz;
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        const parsed: QuizItem[] = JSON.parse(stored);
+        const found = parsed.find((q) => q.id === targetJoinQuiz.id);
+        if (found) currentQuiz = found;
+      }
+    } catch {}
+
+    if (currentQuiz.status === "live") {
+      setJoinPinError("The lecturer has already started this quiz! Late joining is locked.");
+      return;
+    }
+    if (currentQuiz.status === "finished") {
+      setJoinPinError("This quiz has already finished.");
+      return;
+    }
+    if (joinPinInput.trim() !== currentQuiz.joinCode) {
+      setJoinPinError("Incorrect 4-digit code. Please verify the PIN with your lecturer.");
+      return;
+    }
+
+    const sId = currentStudent?.studentId || customStudentId || "TG/2026/001";
+    const sName = currentStudent?.fullName || customStudentName || "Enrolled Student";
+    const sEmail = currentStudent?.email || activeStudentEmail || "student@university.edu";
+
+    const newJoined: JoinedStudent = {
+      studentId: sId,
+      studentName: sName,
+      studentEmail: sEmail,
+      joinedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    };
+
+    const existing = currentQuiz.joinedStudents || [];
+    const alreadyIn = existing.some(
+      (s) => s.studentId === sId || s.studentEmail?.toLowerCase() === sEmail.toLowerCase()
+    );
+    const updatedJoined = alreadyIn ? existing : [...existing, newJoined];
+
+    const updatedQuizzes = quizzes.map((q) => {
+      if (q.id === currentQuiz.id) {
+        return {
+          ...q,
+          joinedStudents: updatedJoined,
+        };
+      }
+      return q;
+    });
+
+    persistQuizzes(updatedQuizzes);
+    setActiveQuizId(currentQuiz.id);
+    setShowJoinModal(false);
+    setTargetJoinQuiz(null);
+    setJoinPinInput("");
+    setJoinPinError("");
+    setView("waiting_room");
+    setToastMessage(`Joined lobby for "${currentQuiz.title}"! Waiting for lecturer to start.`);
   };
 
   // --------------------------------------------------------------------------
@@ -757,19 +993,23 @@ export default function QuizzesPage() {
     }
 
     setFormError("");
+    const randomCode = Math.floor(1000 + Math.random() * 9000).toString();
     const newQuiz: QuizItem = {
       id: `quiz-${Date.now()}`,
       title: formTopic.trim(),
       topic: formTopic.trim(),
       courseCode: formCourse || (courses.length > 0 ? courses[0].code : "ICT2142"),
+      batch: formBatch,
+      joinCode: randomCode,
       evaluationRequirements:
         formEvaluationReqs.trim() ||
         "Don't need to produce accurate output. If algorithmic patterns, loops, and logic are correct, put marks.",
       questions: formQuestions.map((q, idx) => ({ ...q, questionNumber: idx + 1, language: formLanguage })),
       durationMinutes: Number(formDuration),
       mode: "total",
-      startTime: new Date().toISOString(),
-      status: "live",
+      startTime: "",
+      status: "waiting", // Waiting in lobby, countdown timer does NOT start yet!
+      joinedStudents: [],
       submissions: [],
       createdAt: new Date().toISOString().split("T")[0],
     };
@@ -778,7 +1018,7 @@ export default function QuizzesPage() {
     persistQuizzes(updated);
     setActiveQuizId(newQuiz.id);
     setView("detail");
-    setToastMessage(`Quiz "${newQuiz.title}" published with ${newQuiz.questions.length} questions! Ready for student submissions.`);
+    setToastMessage(`Quiz "${newQuiz.title}" published! 4-Digit Code: ${randomCode}. Waiting for Batch ${formBatch} students to join.`);
   };
 
   // Add question to creation form
@@ -908,22 +1148,66 @@ export default function QuizzesPage() {
           </div>
         </div>
 
+        {/* Batch Status Bar: Lecturer Filter vs Student Active Batch Notice */}
+        {isLecturerOrAdmin ? (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+            <span className="text-muted-foreground font-medium text-xs mr-1 shrink-0">Filter Batch:</span>
+            <button
+              type="button"
+              onClick={() => setSelectedBatchFilter("all")}
+              className={`px-3 py-1 rounded-full border transition-all text-xs font-mono font-semibold shrink-0 ${
+                selectedBatchFilter === "all"
+                  ? "bg-accent text-background border-accent"
+                  : "bg-muted text-muted-foreground border-border hover:text-foreground"
+              }`}
+            >
+              All Batches
+            </button>
+            {BATCHES.map((b) => (
+              <button
+                key={b}
+                type="button"
+                onClick={() => setSelectedBatchFilter(b)}
+                className={`px-3 py-1 rounded-full border transition-all text-xs font-mono font-semibold shrink-0 ${
+                  selectedBatchFilter === b
+                    ? "bg-accent text-background border-accent"
+                    : "bg-muted text-muted-foreground border-border hover:text-foreground"
+                }`}
+              >
+                Batch {b}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="flex items-center justify-between p-3.5 rounded-[12px] bg-muted/70 border border-border text-xs">
+            <div className="flex items-center gap-2">
+              <User className="w-4 h-4 text-accent" />
+              <span className="text-muted-foreground">
+                Student Account: <strong className="text-foreground">{currentStudent?.fullName || customStudentName}</strong> ({currentStudent?.studentId || customStudentId})
+              </span>
+            </div>
+            <span className="text-xs font-mono font-bold text-accent bg-accent-soft px-2.5 py-0.5 rounded-full border border-accent-border">
+              Your Batch: {currentStudentBatch}
+            </span>
+          </div>
+        )}
+
         {/* Quizzes List */}
-        {quizzes.length === 0 ? (
+        {visibleQuizzes.length === 0 ? (
           <div className="bg-card p-12 text-center rounded-[16px] border border-dashed border-border space-y-3">
             <FileQuestion className="w-10 h-10 text-muted-foreground/50 mx-auto" />
             <h3 className="text-base font-bold text-foreground">
-              {isLecturerOrAdmin ? "No Quizzes Created Yet" : "No Quizzes Scheduled"}
+              {isLecturerOrAdmin ? "No Quizzes Found" : `No Quizzes Scheduled for Batch ${currentStudentBatch}`}
             </h3>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
               {isLecturerOrAdmin
-                ? "Click \"Create Quiz\" above to publish a practical coding quiz and set custom evaluation criteria for AI."
-                : "No quizzes are currently scheduled for your courses. Check back when your course lecturer publishes an assessment."}
+                ? "Click \"Create Quiz\" above to publish a practical coding quiz for a specific batch."
+                : `You are enrolled in Batch ${currentStudentBatch}. There are no active quizzes published for your batch yet. Quizzes published for your batch will appear here.`}
             </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {quizzes.map((quiz) => {
+            {visibleQuizzes.map((quiz) => {
               const totalSubmissions = quiz.submissions.length;
               const hasEvaluations = quiz.submissions.some((s) => s.evaluation);
 
@@ -934,17 +1218,28 @@ export default function QuizzesPage() {
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-mono font-bold text-accent bg-accent-soft px-2.5 py-0.5 rounded-full border border-accent-border">
-                        {quiz.courseCode}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-mono font-bold text-accent bg-accent-soft px-2.5 py-0.5 rounded-full border border-accent-border">
+                          {quiz.courseCode}
+                        </span>
+                        <span className="text-xs font-mono font-semibold text-foreground/80 bg-muted px-2 py-0.5 rounded-full border border-border">
+                          Batch {quiz.batch || "1.1"}
+                        </span>
+                      </div>
                       <span
                         className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
-                          hasEvaluations
-                            ? "bg-accent-soft text-accent border-accent-border"
-                            : "bg-warning-soft text-warning border-warning/30"
+                          quiz.status === "waiting"
+                            ? "bg-amber-500/10 text-amber-400 border-amber-500/30"
+                            : quiz.status === "live"
+                            ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                            : "bg-accent-soft text-accent border-accent-border"
                         }`}
                       >
-                        {hasEvaluations ? "Evaluated with AI ✓" : "Submissions Active"}
+                        {quiz.status === "waiting"
+                          ? "Lobby Open (Waiting)"
+                          : quiz.status === "live"
+                          ? "Live Assessment"
+                          : "Concluded"}
                       </span>
                     </div>
 
@@ -964,8 +1259,8 @@ export default function QuizzesPage() {
                         {quiz.durationMinutes} Minutes
                       </span>
                       <span className="flex items-center gap-1.5 font-mono">
-                        <Code2 className="w-3.5 h-3.5 text-muted-foreground" />
-                        {quiz.questions.length} Questions
+                        <Users className="w-3.5 h-3.5 text-accent" />
+                        {quiz.joinedStudents?.length || 0} Joined
                       </span>
                     </div>
 
@@ -978,39 +1273,142 @@ export default function QuizzesPage() {
                   {/* Actions */}
                   <div className="flex items-center gap-2 pt-1">
                     {isLecturerOrAdmin && (
-                      <Button
-                        onClick={() => {
-                          setActiveQuizId(quiz.id);
-                          setView("detail");
-                        }}
-                        variant="outline"
-                        size="sm"
-                        className="flex-1 justify-center text-xs"
-                      >
-                        Review
-                      </Button>
+                      <>
+                        <Button
+                          onClick={() => {
+                            setActiveQuizId(quiz.id);
+                            setView("detail");
+                          }}
+                          variant="outline"
+                          size="sm"
+                          className="flex-1 justify-center text-xs"
+                        >
+                          {quiz.status === "waiting" ? "Review & Lobby" : "Review"}
+                        </Button>
+
+                        <Button
+                          onClick={() => handleStartTakingQuiz(quiz)}
+                          variant="outline"
+                          size="sm"
+                          className="text-xs"
+                          iconRight={<Play className="w-3 h-3 fill-current" />}
+                        >
+                          Test
+                        </Button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteQuiz(quiz.id, e)}
+                          className="p-2 rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-400 transition-colors shrink-0"
+                          title="Delete quiz"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
                     )}
 
-                    <Button
-                      onClick={() => handleStartTakingQuiz(quiz)}
-                      variant="primary"
-                      size="sm"
-                      className="flex-1 justify-center text-xs"
-                      iconRight={<Play className="w-3 h-3 fill-current" />}
-                    >
-                      {isLecturerOrAdmin ? "Take Quiz" : "Attend Quiz"}
-                    </Button>
+                    {!isLecturerOrAdmin && (() => {
+                      const isJoined = quiz.joinedStudents?.some(
+                        (s) =>
+                          s.studentEmail?.toLowerCase() === activeStudentEmail?.toLowerCase() ||
+                          (currentStudent?.studentId && s.studentId === currentStudent.studentId)
+                      );
+                      const hasSubmitted = quiz.submissions?.some(
+                        (s) =>
+                          s.studentEmail?.toLowerCase() === activeStudentEmail?.toLowerCase() ||
+                          (currentStudent?.studentId && s.studentId === currentStudent.studentId)
+                      );
 
-                    {isLecturerOrAdmin && (
-                      <button
-                        type="button"
-                        onClick={(e) => handleDeleteQuiz(quiz.id, e)}
-                        className="p-2 rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-400 transition-colors shrink-0"
-                        title="Delete quiz"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                      if (hasSubmitted) {
+                        return (
+                          <Button
+                            onClick={() => {
+                              const sub = quiz.submissions.find(
+                                (s) =>
+                                  s.studentEmail?.toLowerCase() === activeStudentEmail?.toLowerCase() ||
+                                  (currentStudent?.studentId && s.studentId === currentStudent.studentId)
+                              );
+                              if (sub) {
+                                setSubmittedQuizResult(sub);
+                                setStudentSubmitted(true);
+                                setActiveQuizId(quiz.id);
+                                setView("student");
+                              }
+                            }}
+                            variant="outline"
+                            size="sm"
+                            className="w-full justify-center text-xs text-accent border-accent-border bg-accent-soft"
+                          >
+                            View Submitted Result ✓
+                          </Button>
+                        );
+                      }
+
+                      if (quiz.status === "waiting") {
+                        if (isJoined) {
+                          return (
+                            <Button
+                              onClick={() => {
+                                setActiveQuizId(quiz.id);
+                                setView("waiting_room");
+                              }}
+                              variant="primary"
+                              size="sm"
+                              className="w-full justify-center text-xs bg-accent text-background"
+                              icon={<Radio className="w-3.5 h-3.5 animate-pulse" />}
+                            >
+                              In Lobby (Waiting to Start)
+                            </Button>
+                          );
+                        } else {
+                          return (
+                            <Button
+                              onClick={() => {
+                                setTargetJoinQuiz(quiz);
+                                setJoinPinInput("");
+                                setJoinPinError("");
+                                setShowJoinModal(true);
+                              }}
+                              variant="primary"
+                              size="sm"
+                              className="w-full justify-center text-xs"
+                              icon={<KeyRound className="w-3.5 h-3.5" />}
+                            >
+                              Join Quiz (Enter 4-Digit PIN)
+                            </Button>
+                          );
+                        }
+                      }
+
+                      if (quiz.status === "live") {
+                        if (isJoined) {
+                          return (
+                            <Button
+                              onClick={() => handleStartTakingQuiz(quiz)}
+                              variant="primary"
+                              size="sm"
+                              className="w-full justify-center text-xs bg-emerald-500 hover:bg-emerald-600 text-black font-bold"
+                              iconRight={<Play className="w-3 h-3 fill-current" />}
+                            >
+                              Enter Live Quiz Now
+                            </Button>
+                          );
+                        } else {
+                          return (
+                            <div className="w-full py-2 px-3 rounded-[10px] bg-red-500/10 border border-red-500/30 text-red-400 text-xs text-center flex items-center justify-center gap-1.5 font-medium">
+                              <Lock className="w-3.5 h-3.5" />
+                              <span>Joining Closed (Quiz Live)</span>
+                            </div>
+                          );
+                        }
+                      }
+
+                      return (
+                        <div className="w-full py-2 px-3 rounded-[10px] bg-muted border border-border text-muted-foreground text-xs text-center font-medium">
+                          Quiz Concluded
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               );
@@ -1074,8 +1472,8 @@ export default function QuizzesPage() {
             1. Quiz Specification
           </h3>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-            <div className="space-y-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+            <div className="space-y-1.5 sm:col-span-1">
               <label className="font-semibold text-foreground">Topic / Title</label>
               <input
                 type="text"
@@ -1086,11 +1484,17 @@ export default function QuizzesPage() {
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 sm:col-span-1">
               <label className="font-semibold text-foreground">Target Course</label>
               <select
                 value={formCourse}
-                onChange={(e) => setFormCourse(e.target.value)}
+                onChange={(e) => {
+                  setFormCourse(e.target.value);
+                  const matched = courses.find((c) => c.code === e.target.value);
+                  if (matched?.academicYear && matched?.semester) {
+                    setFormBatch(`${matched.academicYear}.${matched.semester}`);
+                  }
+                }}
                 className="w-full px-3.5 py-2.5 bg-muted border border-border rounded-[10px] text-foreground focus:outline-none focus:border-accent"
               >
                 {courses.length > 0 ? (
@@ -1102,6 +1506,24 @@ export default function QuizzesPage() {
                 ) : (
                   <option value="ICT2142">ICT2142 — Data Structures & C</option>
                 )}
+              </select>
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-1">
+              <label className="font-semibold text-foreground flex items-center justify-between">
+                <span>Target Batch</span>
+                <span className="text-[10px] text-accent font-mono uppercase">Strict Access</span>
+              </label>
+              <select
+                value={formBatch}
+                onChange={(e) => setFormBatch(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-muted border border-border rounded-[10px] text-foreground font-mono focus:outline-none focus:border-accent"
+              >
+                {BATCHES.map((b) => (
+                  <option key={b} value={b}>
+                    Batch {b} (Year {b.split(".")[0]}, Sem {b.split(".")[1]})
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -1796,6 +2218,193 @@ export default function QuizzesPage() {
           </div>
         </div>
 
+        {/* LECTURER WAITING LOBBY CARD */}
+        {activeQuiz.status === "waiting" && (
+          <div className="bg-card border-2 border-accent/40 rounded-[20px] p-6 space-y-6 shadow-lg relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-64 h-64 bg-accent/5 rounded-full blur-3xl pointer-events-none" />
+
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="flex h-2.5 w-2.5 relative">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-accent"></span>
+                  </span>
+                  <span className="text-xs font-mono font-bold text-accent uppercase tracking-wider">
+                    Waiting Room Lobby Active
+                  </span>
+                  <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border">
+                    Batch {activeQuiz.batch}
+                  </span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-foreground">
+                  Students Joining Lobby
+                </h2>
+                <p className="text-xs text-muted-foreground mt-1 max-w-xl">
+                  Students enrolled in <strong>Batch {activeQuiz.batch}</strong> must enter the 4-digit code below to join this assessment. The countdown timer is paused until you click <strong>Start Quiz Now</strong>. Once started, student joining is permanently locked.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                <Button
+                  onClick={handleStartQuizByLecturer}
+                  variant="primary"
+                  size="lg"
+                  className="bg-emerald-500 hover:bg-emerald-600 text-black font-bold shadow-md shadow-emerald-500/20"
+                  icon={<Play className="w-5 h-5 fill-current" />}
+                >
+                  Start Quiz Now ({activeQuiz.joinedStudents?.length || 0} Joined)
+                </Button>
+              </div>
+            </div>
+
+            {/* 4-Digit Code Box & Joined Counter */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+              {/* 4-Digit PIN Display */}
+              <div className="p-5 rounded-[16px] bg-[#0d0d0f] border border-accent/30 flex flex-col items-center justify-center space-y-3 text-center">
+                <span className="text-xs text-muted-foreground font-medium uppercase tracking-wider flex items-center gap-1.5">
+                  <KeyRound className="w-4 h-4 text-accent" />
+                  4-Digit Access Code
+                </span>
+                <div className="flex items-center gap-2">
+                  {(activeQuiz.joinCode || "0000").split("").map((digit, i) => (
+                    <div
+                      key={i}
+                      className="w-12 h-14 rounded-[10px] bg-accent/10 border-2 border-accent text-accent font-mono font-black text-2xl flex items-center justify-center shadow-inner"
+                    >
+                      {digit}
+                    </div>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(activeQuiz.joinCode || "");
+                    setToastMessage(`Copied Quiz Access PIN: ${activeQuiz.joinCode}`);
+                  }}
+                  className="text-xs text-accent hover:underline flex items-center gap-1 font-mono pt-1 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  Copy Access PIN
+                </button>
+              </div>
+
+              {/* Joined Students Counter */}
+              <div className="p-5 rounded-[16px] bg-muted/60 border border-border flex flex-col items-center justify-center text-center space-y-1">
+                <span className="text-xs text-muted-foreground font-medium uppercase tracking-wider flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-accent" />
+                  Students Joined
+                </span>
+                <span className="text-4xl font-extrabold text-foreground font-mono">
+                  {activeQuiz.joinedStudents?.length || 0}
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  Ready in the waiting room
+                </span>
+              </div>
+
+              {/* Lockout Rule Notice */}
+              <div className="p-5 rounded-[16px] bg-muted/60 border border-border flex flex-col justify-center space-y-2 text-xs">
+                <div className="flex items-center gap-2 text-amber-400 font-semibold">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <span>Strict Access Control</span>
+                </div>
+                <ul className="text-[11px] text-muted-foreground space-y-1 list-disc list-inside">
+                  <li>Only Batch {activeQuiz.batch} students can view and join.</li>
+                  <li>Countdown timer begins when you click Start Quiz Now.</li>
+                  <li>Once live, late students cannot join.</li>
+                </ul>
+              </div>
+            </div>
+
+            {/* Joined Students Roster Table */}
+            <div className="space-y-3 pt-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-foreground uppercase tracking-wider font-mono flex items-center gap-2">
+                  <Users className="w-4 h-4 text-accent" />
+                  Joined Students Roster ({activeQuiz.joinedStudents?.length || 0})
+                </span>
+                <span className="text-[11px] text-muted-foreground font-mono">
+                  Auto-updates in real time
+                </span>
+              </div>
+
+              {(!activeQuiz.joinedStudents || activeQuiz.joinedStudents.length === 0) ? (
+                <div className="p-8 rounded-[12px] bg-muted/40 border border-dashed border-border text-center space-y-2">
+                  <Radio className="w-8 h-8 text-accent animate-pulse mx-auto" />
+                  <p className="text-xs font-semibold text-foreground">Waiting for students to join...</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Ask Batch {activeQuiz.batch} students to enter PIN <strong className="text-accent font-mono">{activeQuiz.joinCode}</strong>.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                  {activeQuiz.joinedStudents.map((st, i) => (
+                    <div
+                      key={st.studentId || i}
+                      className="p-3 bg-muted/70 border border-border rounded-[10px] flex items-center justify-between text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-accent-soft text-accent border border-accent-border font-bold flex items-center justify-center font-mono text-xs shrink-0">
+                          {i + 1}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold text-foreground truncate">{st.studentName}</p>
+                          <p className="text-[10px] font-mono text-muted-foreground truncate">{st.studentId}</p>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-mono text-accent bg-accent-soft px-1.5 py-0.5 rounded border border-accent-border shrink-0">
+                        {st.joinedAt || "Joined"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* QUIZ LIVE ACTIVE BANNER */}
+        {activeQuiz.status === "live" && (
+          <div className="bg-card border border-emerald-500/40 rounded-[16px] p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="flex h-2.5 w-2.5 relative">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                </span>
+                <span className="text-xs font-mono font-bold text-emerald-400 uppercase tracking-wider">
+                  Quiz Live In Progress
+                </span>
+                <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                  Batch {activeQuiz.batch}
+                </span>
+                <span className="text-xs font-mono text-muted-foreground">
+                  PIN: {activeQuiz.joinCode}
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Active assessment session. {activeQuiz.joinedStudents?.length || 0} student(s) participating. Student joining is permanently locked.
+              </p>
+            </div>
+
+            <Button
+              onClick={() => {
+                if (confirm("Conclude this quiz session?")) {
+                  const updated = quizzes.map((q) => (q.id === activeQuiz.id ? { ...q, status: "finished" as const } : q));
+                  persistQuizzes(updated);
+                  setToastMessage("Quiz has been concluded.");
+                }
+              }}
+              variant="outline"
+              size="sm"
+              className="text-xs border-amber-500/30 text-amber-400 hover:bg-amber-500/10"
+            >
+              Conclude Quiz
+            </Button>
+          </div>
+        )}
+
         {/* Evaluation Requirements Highlight Banner */}
         <div className="bg-card p-5 rounded-[16px] border border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -2161,6 +2770,99 @@ export default function QuizzesPage() {
     );
   };
 
+  // --------------------------------------------------------------------------
+  // RENDER SCREEN 5: STUDENT LOBBY WAITING ROOM
+  // --------------------------------------------------------------------------
+  const renderWaitingRoomView = () => {
+    if (!activeQuiz) return null;
+
+    return (
+      <div className="max-w-2xl mx-auto space-y-6 my-8 animate-in fade-in-50">
+        <div className="bg-card border-2 border-accent/40 rounded-[20px] p-8 text-center space-y-6 shadow-xl relative overflow-hidden">
+          <div className="w-16 h-16 rounded-full bg-accent-soft border border-accent-border text-accent flex items-center justify-center mx-auto relative">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-30"></span>
+            <Radio className="w-8 h-8 text-accent animate-pulse" />
+          </div>
+
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-soft border border-accent-border text-accent font-mono text-xs font-bold">
+              <span className="w-2 h-2 rounded-full bg-accent animate-ping" />
+              Lobby Active • Batch {activeQuiz.batch}
+            </div>
+            <h2 className="text-2xl font-extrabold text-foreground">{activeQuiz.title}</h2>
+            <p className="text-xs text-muted-foreground max-w-md mx-auto">
+              You have successfully joined the quiz lobby with PIN <strong className="text-accent font-mono">{activeQuiz.joinCode}</strong>.
+            </p>
+          </div>
+
+          <div className="p-4 rounded-[14px] bg-muted/60 border border-border space-y-2">
+            <p className="text-sm font-bold text-foreground flex items-center justify-center gap-2">
+              <Clock className="w-4 h-4 text-accent" />
+              Waiting for Lecturer to Start Assessment
+            </p>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              The quiz timer is paused. The moment your lecturer starts the quiz, your coding environment will open automatically. Please stay on this screen.
+            </p>
+          </div>
+
+          {/* Live Roster of Joined Classmates */}
+          <div className="space-y-3 pt-2 text-left">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-foreground uppercase tracking-wider font-mono flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-accent" />
+                Classmates in Room ({activeQuiz.joinedStudents?.length || 0})
+              </span>
+              <span className="text-[11px] text-muted-foreground font-mono">
+                Duration: {activeQuiz.durationMinutes} mins
+              </span>
+            </div>
+
+            <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+              {activeQuiz.joinedStudents?.map((st, i) => (
+                <div
+                  key={st.studentId || i}
+                  className="px-3 py-2 bg-muted/70 border border-border rounded-[8px] flex items-center justify-between text-xs"
+                >
+                  <div className="flex items-center gap-2">
+                    <div className="w-5 h-5 rounded-full bg-accent/20 text-accent font-mono text-[10px] font-bold flex items-center justify-center">
+                      {i + 1}
+                    </div>
+                    <span className="font-semibold text-foreground">{st.studentName}</span>
+                  </div>
+                  <span className="text-[10px] font-mono text-muted-foreground">{st.studentId}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="pt-2 flex items-center justify-center gap-3">
+            <Button
+              onClick={() => setView("list")}
+              variant="outline"
+              size="sm"
+            >
+              Back to Quizzes
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  if (!isMounted) {
+    return (
+      <div className="w-full space-y-6 animate-pulse p-4">
+        <div className="h-8 bg-muted rounded w-1/3 mb-4"></div>
+        <div className="h-4 bg-muted rounded w-1/2 mb-8"></div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="h-48 bg-muted rounded-[16px]"></div>
+          <div className="h-48 bg-muted rounded-[16px]"></div>
+          <div className="h-48 bg-muted rounded-[16px]"></div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="w-full space-y-6">
       {/* Toast Notification Banner */}
@@ -2176,14 +2878,119 @@ export default function QuizzesPage() {
         </div>
       )}
 
+      {/* Join PIN Modal for Students */}
+      {showJoinModal && targetJoinQuiz && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-[20px] max-w-md w-full p-6 space-y-5 shadow-2xl animate-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-accent" />
+                <h3 className="font-bold text-base text-foreground">Join Quiz Lobby</h3>
+              </div>
+              <button
+                onClick={() => {
+                  setShowJoinModal(false);
+                  setTargetJoinQuiz(null);
+                  setJoinPinInput("");
+                  setJoinPinError("");
+                }}
+                className="text-muted-foreground hover:text-foreground text-sm p-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-1 text-xs">
+              <p className="font-semibold text-foreground text-sm">{targetJoinQuiz.title}</p>
+              <div className="flex items-center gap-2 text-muted-foreground pt-1">
+                <span className="font-mono text-accent bg-accent-soft px-2 py-0.5 rounded border border-accent-border font-bold">
+                  Batch {targetJoinQuiz.batch}
+                </span>
+                <span>Course: {targetJoinQuiz.courseCode}</span>
+                <span>Duration: {targetJoinQuiz.durationMinutes}m</span>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <label className="text-xs font-semibold text-foreground block">
+                Enter 4-Digit Access PIN:
+              </label>
+              <input
+                type="text"
+                maxLength={4}
+                value={joinPinInput}
+                onChange={(e) => {
+                  const val = e.target.value.replace(/\D/g, "");
+                  setJoinPinInput(val);
+                  setJoinPinError("");
+                }}
+                placeholder="••••"
+                className="w-full text-center text-3xl font-mono font-black tracking-[0.5em] py-3 bg-[#0d0d0f] border-2 border-border focus:border-accent rounded-[12px] text-accent focus:outline-none"
+                autoFocus
+              />
+              <p className="text-[11px] text-muted-foreground text-center">
+                Enter the 4-digit PIN provided by your course lecturer.
+              </p>
+
+              {joinPinError && (
+                <div className="p-2.5 rounded-[8px] bg-danger-soft border border-danger/30 text-danger text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{joinPinError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <Button
+                onClick={() => {
+                  setShowJoinModal(false);
+                  setTargetJoinQuiz(null);
+                  setJoinPinInput("");
+                  setJoinPinError("");
+                }}
+                variant="outline"
+                size="sm"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleConfirmJoinPin}
+                variant="primary"
+                size="sm"
+                disabled={joinPinInput.length !== 4}
+              >
+                Join Lobby
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Screen Routing */}
       {view === "create"
         ? renderCreateView()
         : view === "detail"
         ? renderDetailView()
+        : view === "waiting_room"
+        ? renderWaitingRoomView()
         : view === "student"
         ? renderStudentView()
         : renderListView()}
     </div>
   );
 }
+
+export default dynamic(() => Promise.resolve(QuizzesContent), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full space-y-6 animate-pulse p-4">
+      <div className="h-8 bg-muted rounded w-1/3 mb-4"></div>
+      <div className="h-4 bg-muted rounded w-1/2 mb-8"></div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="h-48 bg-muted rounded-[16px]"></div>
+        <div className="h-48 bg-muted rounded-[16px]"></div>
+        <div className="h-48 bg-muted rounded-[16px]"></div>
+      </div>
+    </div>
+  ),
+});
