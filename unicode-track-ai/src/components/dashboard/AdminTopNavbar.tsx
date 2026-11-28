@@ -79,7 +79,7 @@ export function AdminTopNavbar({ onToggleMobileMenu }: AdminTopNavbarProps) {
     if (path === "/dashboard") return "Monitor university metrics, recent courses, and administrative activity.";
     if (path.startsWith("/dashboard/departments")) return "";
     if (path.startsWith("/dashboard/courses")) return "";
-    if (path.startsWith("/dashboard/lecturers")) return "Create and supervise lecturer accounts, course allocations, and security status.";
+    if (path.startsWith("/dashboard/lecturers")) return "";
     if (path.startsWith("/dashboard/students")) return "Review enrolled students, course commitments, and academic team assignments.";
     return "UniCodeTrack University Administration";
   };
