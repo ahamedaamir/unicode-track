@@ -207,8 +207,11 @@ export function AdminSidebar({
   const isLecturer = mounted ? activeRole === "lecturer" : false;
   const navigation = isStudent ? studentNavigation : isLecturer ? lecturerNavigation : adminNavigation;
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     if (confirm("Are you sure you want to sign out of the university workspace?")) {
+      try {
+        await fetch("/api/auth/logout", { method: "POST" });
+      } catch {}
       try {
         sessionStorage.removeItem("unicodetrack_authenticated_user");
         sessionStorage.removeItem("unicodetrack_pending_user_role");

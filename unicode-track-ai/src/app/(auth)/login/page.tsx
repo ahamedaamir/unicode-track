@@ -87,6 +87,19 @@ function LoginContent() {
             // Ignore session storage errors
           }
 
+          // Establish backend server session cookie
+          await fetch("/api/auth/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: studentAuth.student.email,
+              role: "student",
+              id: studentAuth.student.id,
+              name: studentAuth.student.fullName,
+              adminEmail: linkedAdmin,
+            }),
+          }).catch(() => {});
+
           // 3. First-Time Login Detection
           if (studentAuth.mustChangePassword) {
             try {
@@ -136,8 +149,8 @@ function LoginContent() {
           return;
         }
 
+        const linkedLecturerAdmin = lecturer.adminEmail || "admin@university.edu";
         try {
-          const linkedAdmin = lecturer.adminEmail || "admin@university.edu";
           sessionStorage.setItem(
             "unicodetrack_authenticated_user",
             JSON.stringify({
@@ -146,20 +159,33 @@ function LoginContent() {
               name: lecturer.name,
               position: lecturer.position,
               assignedCourses: lecturer.assignedCourses,
-              adminEmail: linkedAdmin,
+              adminEmail: linkedLecturerAdmin,
             })
           );
           sessionStorage.setItem("unicodetrack_pending_user_role", "lecturer");
           sessionStorage.setItem("unicodetrack_active_lecturer_email", lecturer.email);
-          sessionStorage.setItem("unicodetrack_active_admin_email", linkedAdmin);
+          sessionStorage.setItem("unicodetrack_active_admin_email", linkedLecturerAdmin);
           sessionStorage.removeItem("unicodetrack_pending_student_email");
           sessionStorage.removeItem("unicodetrack_pending_lecturer_email");
           setActiveRole("lecturer");
           setActiveLecturerEmail(lecturer.email);
-          setActiveAdminEmail(linkedAdmin);
+          setActiveAdminEmail(linkedLecturerAdmin);
         } catch {
           // Ignore
         }
+        // Establish backend server session cookie
+        await fetch("/api/auth/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: lecturer.email,
+            role: "lecturer",
+            id: lecturer.id,
+            name: lecturer.name,
+            adminEmail: linkedLecturerAdmin,
+          }),
+        }).catch(() => {});
+
         router.push("/dashboard");
         return;
       }
@@ -235,6 +261,20 @@ function LoginContent() {
               sessionStorage.removeItem("unicodetrack_pending_lecturer_email");
               setActiveRole("admin");
               setActiveAdminEmail(trimmedEmail);
+
+              // Establish backend server session cookie
+              await fetch("/api/auth/session", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  email: trimmedEmail,
+                  role: "admin",
+                  name: adminName,
+                  universityName: meta.university_name || "University",
+                  faculty: meta.faculty || "Faculty",
+                }),
+              }).catch(() => {});
+
               router.push("/dashboard");
               return;
             }
@@ -282,6 +322,22 @@ function LoginContent() {
           sessionStorage.removeItem("unicodetrack_pending_lecturer_email");
           setActiveRole("admin");
           setActiveAdminEmail(trimmedEmail);
+
+          // Establish backend server session cookie
+          await fetch("/api/auth/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: matchingAdmin.email,
+              role: "admin",
+              name: matchingAdmin.universityName
+                ? `${matchingAdmin.universityName} Administrator`
+                : "University Administrator",
+              universityName: matchingAdmin.universityName || "University",
+              faculty: matchingAdmin.faculty || "Faculty",
+            }),
+          }).catch(() => {});
+
           router.push("/dashboard");
           return;
         }

@@ -241,6 +241,12 @@ export function AdminTopNavbar({ onToggleMobileMenu }: AdminTopNavbarProps) {
               <div className="pt-1 border-t border-border">
                 <Link
                   href="/login"
+                  onClick={async () => {
+                    try {
+                      await fetch("/api/auth/logout", { method: "POST" });
+                      sessionStorage.clear();
+                    } catch {}
+                  }}
                   className="flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-danger hover:bg-danger-soft font-medium"
                 >
                   <LogOut className="w-3.5 h-3.5" /> Sign Out
