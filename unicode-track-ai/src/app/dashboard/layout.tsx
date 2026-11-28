@@ -72,7 +72,20 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         const user = JSON.parse(rawUser);
         if (user.role === "student" && user.mustChangePassword) {
           router.replace("/change-password");
+          return;
         }
+      } else {
+        // If no user in sessionStorage, verify with server session endpoint
+        fetch("/api/auth/session")
+          .then((res) => res.json())
+          .then((data) => {
+            if (!data.authenticated) {
+              router.replace("/login");
+            }
+          })
+          .catch(() => {
+            router.replace("/login");
+          });
       }
     } catch {
       // Ignore

@@ -169,8 +169,11 @@ export default function ProfilePage() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     if (confirm("Are you sure you want to log out of your university workspace?")) {
+      try {
+        await fetch("/api/auth/logout", { method: "POST" });
+      } catch {}
       try {
         sessionStorage.removeItem("unicodetrack_authenticated_user");
         sessionStorage.removeItem("unicodetrack_pending_user_role");
