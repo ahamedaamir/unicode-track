@@ -824,13 +824,9 @@ export default function StudentsPage() {
                     {showAddPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
-                {addErrors.defaultPassword ? (
+                {addErrors.defaultPassword && (
                   <p className="mt-1 text-[11px] text-rose-600 flex items-center gap-1">
                     <AlertCircle className="w-3 h-3" /> {addErrors.defaultPassword}
-                  </p>
-                ) : (
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    Set a customized temporary password for this student. Must be at least 8 characters.
                   </p>
                 )}
               </div>
