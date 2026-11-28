@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   Code2,
@@ -37,25 +37,33 @@ function ChangePasswordContent() {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  // Lazy initialize target email
-  const [userEmail] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const studentEmail = sessionStorage.getItem("unicodetrack_pending_student_email");
-        if (studentEmail) return studentEmail;
+  // Target email initialized consistently across SSR and populated on mount
+  const [userEmail, setUserEmail] = useState<string>("alex.chen@university.edu");
 
-        const rawUser = sessionStorage.getItem("unicodetrack_authenticated_user");
-        if (rawUser) {
-          const parsed = JSON.parse(rawUser);
-          if (parsed.email) return parsed.email;
+  useEffect(() => {
+    try {
+      const studentEmail = sessionStorage.getItem("unicodetrack_pending_student_email");
+      if (studentEmail) {
+        setUserEmail(studentEmail);
+        return;
+      }
+
+      const rawUser = sessionStorage.getItem("unicodetrack_authenticated_user");
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser);
+        if (parsed.email) {
+          setUserEmail(parsed.email);
+          return;
         }
+      }
 
-        const lecturerEmail = sessionStorage.getItem("unicodetrack_pending_lecturer_email");
-        if (lecturerEmail) return lecturerEmail;
-      } catch { }
-    }
-    return "alex.chen@university.edu";
-  });
+      const lecturerEmail = sessionStorage.getItem("unicodetrack_pending_lecturer_email");
+      if (lecturerEmail) {
+        setUserEmail(lecturerEmail);
+        return;
+      }
+    } catch { }
+  }, []);
 
   const matchedStudent = findStudentByEmail(userEmail) || students.find((s) => s.mustChangePassword !== false);
   const matchedLecturer = !matchedStudent ? findLecturerByEmail(userEmail) : undefined;
