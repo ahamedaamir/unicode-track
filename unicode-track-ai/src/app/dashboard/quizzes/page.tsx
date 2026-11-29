@@ -360,15 +360,28 @@ function QuizzesContent() {
     return quizzes.find((q) => q.id === activeQuizId) || null;
   }, [quizzes, activeQuizId]);
 
-  // Filter quizzes strictly for students by their academic batch
+  // Filter quizzes strictly for students by their academic batch and department
   const visibleQuizzes = useMemo(() => {
     if (isLecturerOrAdmin) {
       if (selectedBatchFilter === "all") return quizzes;
       return quizzes.filter((q) => (q.batch || "1.1") === selectedBatchFilter);
     }
-    // Students strictly only see quizzes matching their exact active batch
-    return quizzes.filter((q) => (q.batch || "1.1") === currentStudentBatch);
-  }, [quizzes, isLecturerOrAdmin, selectedBatchFilter, currentStudentBatch]);
+    // Students strictly only see quizzes matching their exact active batch and department
+    return quizzes.filter((q) => {
+      const matchBatch = (q.batch || "1.1") === currentStudentBatch;
+      if (!matchBatch) return false;
+
+      // Department check if course has a department assignment
+      if (currentStudent?.departmentId && q.courseCode) {
+        const targetCourse = courses.find((c) => c.code.toLowerCase().trim() === q.courseCode.toLowerCase().trim());
+        if (targetCourse?.departmentId && targetCourse.departmentId !== currentStudent.departmentId) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [quizzes, isLecturerOrAdmin, selectedBatchFilter, currentStudentBatch, currentStudent, courses]);
 
   // Sync Lecturer Terminal when quiz is opened in detail view
   useEffect(() => {
@@ -513,6 +526,10 @@ function QuizzesContent() {
       }
     } catch {}
 
+    if (currentQuiz.batch && currentStudentBatch !== currentQuiz.batch) {
+      setJoinPinError(`Access restricted. This quiz is exclusively scheduled for Batch ${currentQuiz.batch}. Your enrolled batch is Batch ${currentStudentBatch}.`);
+      return;
+    }
     if (currentQuiz.status === "live") {
       setJoinPinError("The lecturer has already started this quiz! Late joining is locked.");
       return;
