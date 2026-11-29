@@ -174,8 +174,6 @@ export default function UniCodeAdminPage() {
             const email = (la.email || "").toLowerCase();
             if (
               email &&
-              email !== "admin@gmail.com" &&
-              email !== "owner@unicodetrack.com" &&
               !serverAdmins.some((a) => a.email.toLowerCase() === email)
             ) {
               serverAdmins.push({
