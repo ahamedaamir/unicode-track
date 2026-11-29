@@ -69,15 +69,14 @@ export async function middleware(req: NextRequest) {
     return response;
   }
 
-  // 2. If user already has a valid session and visits /login or /register, redirect to dashboard
+  // 2. If accessing /login or /register, always allow the user to view the form cleanly
+  // If an old session cookie is present, clear it so there is never an auto-login loop
   if (pathname === "/login" || pathname === "/register") {
     const sessionCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
     if (sessionCookie) {
-      const session = await verifySessionToken(sessionCookie);
-      if (session && session.email && session.role) {
-        const destination = session.role === "student" ? "/dashboard/student" : "/dashboard";
-        return NextResponse.redirect(new URL(destination, req.url));
-      }
+      const response = NextResponse.next();
+      response.cookies.delete(SESSION_COOKIE_NAME);
+      return response;
     }
   }
 

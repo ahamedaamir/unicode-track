@@ -215,7 +215,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
   const [masterProjects, setMasterProjects] = useState<Project[]>(initialProjects);
 
   const [activeRole, setActiveRole] = useState<"admin" | "lecturer" | "student">("admin");
-  const [activeAdminEmail, setActiveAdminEmail] = useState<string>("admin@university.edu");
+  const [activeAdminEmail, setActiveAdminEmail] = useState<string>("");
   const [activeLecturerEmail, setActiveLecturerEmail] = useState<string>("");
   const [activeStudentEmail, setActiveStudentEmail] = useState<string>("");
 
@@ -628,21 +628,21 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
   // Resolve which Admin faculty this session belongs to
   const effectiveAdminEmail = useMemo(() => {
     if (activeRole === "admin") {
-      return (activeAdminEmail || "admin@university.edu").trim().toLowerCase();
+      return (activeAdminEmail || "").trim().toLowerCase();
     }
     if (activeRole === "lecturer") {
       const currentLec = masterLecturers.find(
         (l) => l.email.toLowerCase() === activeLecturerEmail.toLowerCase()
       );
-      return (currentLec?.adminEmail || activeAdminEmail || "admin@university.edu").trim().toLowerCase();
+      return (currentLec?.adminEmail || activeAdminEmail || "").trim().toLowerCase();
     }
     if (activeRole === "student") {
       const currentStd = masterStudents.find(
         (s) => s.email.toLowerCase() === activeStudentEmail.toLowerCase()
       );
-      return (currentStd?.adminEmail || activeAdminEmail || "admin@university.edu").trim().toLowerCase();
+      return (currentStd?.adminEmail || activeAdminEmail || "").trim().toLowerCase();
     }
-    return (activeAdminEmail || "admin@university.edu").trim().toLowerCase();
+    return (activeAdminEmail || "").trim().toLowerCase();
   }, [activeRole, activeAdminEmail, activeLecturerEmail, activeStudentEmail, masterLecturers, masterStudents]);
 
   const currentLecturer = useMemo(() => {
@@ -652,16 +652,18 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
   // Scoped views for the current active admin/faculty
   // Multi-tenancy: One admin cannot see or access another admin's lecturers, students, courses, or departments
   const departments = useMemo(() => {
+    if (!effectiveAdminEmail) return [];
     return masterDepartments.filter((d) => {
-      const email = (d.adminEmail || "admin@university.edu").toLowerCase();
-      return email === effectiveAdminEmail || (effectiveAdminEmail === "admin@university.edu" && !d.adminEmail);
+      const email = (d.adminEmail || "").toLowerCase();
+      return email === effectiveAdminEmail;
     });
   }, [masterDepartments, effectiveAdminEmail]);
 
   const courses = useMemo(() => {
+    if (!effectiveAdminEmail) return [];
     return masterCourses.filter((c) => {
-      const crsAdmin = (c.adminEmail || "admin@university.edu").toLowerCase();
-      if (crsAdmin === effectiveAdminEmail || (effectiveAdminEmail === "admin@university.edu" && !c.adminEmail)) {
+      const crsAdmin = (c.adminEmail || "").toLowerCase();
+      if (crsAdmin === effectiveAdminEmail) {
         return true;
       }
       if (activeRole === "lecturer" && currentLecturer) {
@@ -672,23 +674,26 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
   }, [masterCourses, effectiveAdminEmail, activeRole, currentLecturer]);
 
   const lecturers = useMemo(() => {
+    if (!effectiveAdminEmail) return [];
     return masterLecturers.filter((l) => {
-      const email = (l.adminEmail || "admin@university.edu").toLowerCase();
-      return email === effectiveAdminEmail || (effectiveAdminEmail === "admin@university.edu" && !l.adminEmail);
+      const email = (l.adminEmail || "").toLowerCase();
+      return email === effectiveAdminEmail;
     });
   }, [masterLecturers, effectiveAdminEmail]);
 
   const students = useMemo(() => {
+    if (!effectiveAdminEmail) return [];
     return masterStudents.filter((s) => {
-      const email = (s.adminEmail || "admin@university.edu").toLowerCase();
-      return email === effectiveAdminEmail || (effectiveAdminEmail === "admin@university.edu" && !s.adminEmail);
+      const email = (s.adminEmail || "").toLowerCase();
+      return email === effectiveAdminEmail;
     });
   }, [masterStudents, effectiveAdminEmail]);
 
   const projects = useMemo(() => {
+    if (!effectiveAdminEmail) return [];
     return masterProjects.filter((p) => {
-      const projAdmin = (p.adminEmail || "admin@university.edu").toLowerCase();
-      if (projAdmin === effectiveAdminEmail || (effectiveAdminEmail === "admin@university.edu" && !p.adminEmail)) {
+      const projAdmin = (p.adminEmail || "").toLowerCase();
+      if (projAdmin === effectiveAdminEmail) {
         return true;
       }
       if (activeRole === "lecturer" && currentLecturer) {
@@ -699,9 +704,10 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
   }, [masterProjects, effectiveAdminEmail, activeRole, currentLecturer]);
 
   const activities = useMemo(() => {
+    if (!effectiveAdminEmail) return [];
     return masterActivities.filter((a) => {
-      const email = (a.adminEmail || "admin@university.edu").toLowerCase();
-      return email === effectiveAdminEmail || (effectiveAdminEmail === "admin@university.edu" && !a.adminEmail);
+      const email = (a.adminEmail || "").toLowerCase();
+      return email === effectiveAdminEmail;
     });
   }, [masterActivities, effectiveAdminEmail]);
 

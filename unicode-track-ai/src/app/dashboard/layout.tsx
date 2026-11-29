@@ -83,28 +83,42 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const rawUser = sessionStorage.getItem("unicodetrack_authenticated_user");
-      if (rawUser) {
-        const user = JSON.parse(rawUser);
-        if (user.role === "student" && user.mustChangePassword) {
-          router.replace("/change-password");
-          return;
-        }
-      } else {
-        // If no user in sessionStorage, verify with server session endpoint
-        fetch("/api/auth/session")
-          .then((res) => res.json())
-          .then((data) => {
-            if (!data.authenticated) {
-              router.replace("/login");
-            }
-          })
-          .catch(() => {
+      // Verify active authenticated session with server
+      fetch("/api/auth/session")
+        .then((res) => res.json())
+        .then((data) => {
+          if (!data.authenticated || !data.user) {
+            try {
+              sessionStorage.removeItem("unicodetrack_authenticated_user");
+              sessionStorage.removeItem("unicodetrack_pending_user_role");
+              sessionStorage.removeItem("unicodetrack_active_admin_email");
+              sessionStorage.removeItem("unicodetrack_active_lecturer_email");
+              sessionStorage.removeItem("unicodetrack_active_student_email");
+            } catch {}
             router.replace("/login");
-          });
-      }
+            return;
+          }
+
+          // User is authenticated, keep sessionStorage in sync
+          try {
+            sessionStorage.setItem("unicodetrack_authenticated_user", JSON.stringify(data.user));
+            if (data.user.role) {
+              sessionStorage.setItem("unicodetrack_pending_user_role", data.user.role);
+            }
+            if (data.user.email && data.user.role === "admin") {
+              sessionStorage.setItem("unicodetrack_active_admin_email", data.user.email);
+            }
+          } catch {}
+
+          if (data.user.role === "student" && data.user.mustChangePassword) {
+            router.replace("/change-password");
+          }
+        })
+        .catch(() => {
+          router.replace("/login");
+        });
     } catch {
-      // Ignore
+      router.replace("/login");
     }
   }, [router]);
 

@@ -20,7 +20,31 @@ export async function POST(req: NextRequest) {
     }
 
     // 1. Wipe all data tables in safe foreign-key order
-    const tables = ["projects", "students", "lecturers", "courses", "departments", "quizzes"];
+    const tables = [
+      "quiz_submissions",
+      "quiz_questions",
+      "quizzes",
+      "er_diagram_feedback",
+      "er_diagram_analysis",
+      "er_diagram_submissions",
+      "evaluation_criterion_scores",
+      "project_evaluations",
+      "rubric_criteria",
+      "evaluation_rubrics",
+      "project_timeline_activities",
+      "repository_commits",
+      "proposal_feedback",
+      "group_proposals",
+      "project_student_assignments",
+      "project_workspaces",
+      "group_members",
+      "project_groups",
+      "projects",
+      "students",
+      "lecturers",
+      "courses",
+      "departments",
+    ];
     const results: Record<string, string> = {};
 
     for (const table of tables) {
