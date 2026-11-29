@@ -103,6 +103,8 @@ CREATE TABLE IF NOT EXISTS public.projects (
     course_id VARCHAR(50),
     academic_year SMALLINT NOT NULL CHECK (academic_year BETWEEN 1 AND 4),
     semester SMALLINT NOT NULL CHECK (semester BETWEEN 1 AND 2),
+    start_at TIMESTAMPTZ,
+    finish_at TIMESTAMPTZ,
     deadline TIMESTAMPTZ,
     instructions TEXT,
     requirements TEXT,
@@ -133,6 +135,10 @@ CREATE TABLE IF NOT EXISTS public.projects (
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
+
+ALTER TABLE public.projects ADD COLUMN IF NOT EXISTS start_at TIMESTAMPTZ;
+ALTER TABLE public.projects ADD COLUMN IF NOT EXISTS finish_at TIMESTAMPTZ;
+UPDATE public.projects SET finish_at = deadline WHERE finish_at IS NULL AND deadline IS NOT NULL;
 ALTER TABLE IF EXISTS public.projects ADD COLUMN IF NOT EXISTS proposal_required BOOLEAN DEFAULT true;
 ALTER TABLE IF EXISTS public.projects ADD COLUMN IF NOT EXISTS is_past BOOLEAN DEFAULT false;
 ALTER TABLE IF EXISTS public.projects ADD COLUMN IF NOT EXISTS database_design_config JSONB;

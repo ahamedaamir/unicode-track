@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { evaluateProjectCodeWithGemini, CodeReviewInput } from "@/services/ai/code-review";
+import { fetchFullGitHubRepository, fetchGitHubFileContent, parseGitHubUrl } from "@/services/github/client";
+import { RepositoryFileNode } from "@/services/github/repositories";
+
+const SOURCE_FILE = /\.(?:c|cc|cpp|cxx|h|hpp|java|kt|py|js|jsx|ts|tsx|go|rs|php|rb|cs|sql|html|css|scss|md)$/i;
+
+function flattenFiles(nodes: RepositoryFileNode[]): RepositoryFileNode[] {
+  return nodes.flatMap((node) => node.type === "file" ? [node] : flattenFiles(node.children || []));
+}
 
 /**
  * Server-side API Route for Gemini AI Code Review
@@ -23,8 +31,36 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Execute code review with Gemini 2.5 Flash
-    const evaluation = await evaluateProjectCodeWithGemini(body);
+    const parsedRepo = parseGitHubUrl(body.repoUrl || "");
+    if (!parsedRepo) {
+      return NextResponse.json({ error: "A valid linked GitHub repository is required for AI evaluation." }, { status: 400 });
+    }
+
+    // Fetch the evaluation evidence on the server. Client-provided source code
+    // is intentionally ignored so marks are grounded in the linked repository.
+    const repositoryData = await fetchFullGitHubRepository(parsedRepo.owner, parsedRepo.repo);
+    if (!repositoryData.isLive) {
+      return NextResponse.json({ error: "GitHub could not verify this repository. Check that its URL is public or that GITHUB_TOKEN has access." }, { status: 422 });
+    }
+
+    const sourceNodes = flattenFiles(repositoryData.files).filter((file) => SOURCE_FILE.test(file.path)).slice(0, 30);
+    const hydratedFiles = (await Promise.all(sourceNodes.map(async (file): Promise<RepositoryFileNode | null> => {
+      const content = await fetchGitHubFileContent(parsedRepo.owner, parsedRepo.repo, file.path, repositoryData.repository.defaultBranch);
+      return content ? { ...file, content: content.content, size: content.size, language: content.language } : null;
+    }))).filter((file): file is RepositoryFileNode => file !== null);
+
+    if (hydratedFiles.length === 0) {
+      return NextResponse.json({ error: "No readable source files were found in the linked GitHub repository." }, { status: 422 });
+    }
+
+    const evaluation = await evaluateProjectCodeWithGemini({
+      ...body,
+      repoUrl: repositoryData.repository.htmlUrl,
+      commitSha: repositoryData.commits[0]?.hash || "HEAD",
+      files: hydratedFiles,
+      commits: repositoryData.commits,
+      branches: repositoryData.branches,
+    });
 
     return NextResponse.json({
       success: true,

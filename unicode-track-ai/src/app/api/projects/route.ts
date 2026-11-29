@@ -46,6 +46,8 @@ export async function POST(req: NextRequest) {
           course_id: projectWithId.courseId || projectWithId.courseCode,
           academic_year: projectWithId.academicYear,
           semester: projectWithId.semester,
+          start_at: projectWithId.startAt ? new Date(projectWithId.startAt).toISOString() : null,
+          finish_at: projectWithId.finishAt ? new Date(projectWithId.finishAt).toISOString() : null,
           deadline: projectWithId.deadline ? new Date(projectWithId.deadline).toISOString() : null,
           requirements: projectWithId.requirements || projectWithId.requirementsContent || null,
           instructions: projectWithId.instructions || null,
@@ -273,6 +275,8 @@ export async function GET(req: NextRequest) {
           courseId: p.course_id || p.course_code,
           academicYear: p.academic_year,
           semester: p.semester,
+          startAt: p.start_at,
+          finishAt: p.finish_at || p.deadline,
           deadline: p.deadline,
           instructions: p.instructions,
           requirements: p.requirements || p.requirements_content,
@@ -427,6 +431,8 @@ export async function PUT(req: NextRequest) {
         if (project.description !== undefined) updatePayload.description = project.description;
         if (project.academicYear !== undefined) updatePayload.academic_year = project.academicYear;
         if (project.semester !== undefined) updatePayload.semester = project.semester;
+        if (project.startAt !== undefined) updatePayload.start_at = project.startAt ? new Date(project.startAt).toISOString() : null;
+        if (project.finishAt !== undefined) updatePayload.finish_at = project.finishAt ? new Date(project.finishAt).toISOString() : null;
         if (project.deadline !== undefined) updatePayload.deadline = project.deadline ? new Date(project.deadline).toISOString() : null;
         if (project.status !== undefined) updatePayload.status = project.status;
         if (project.requirements !== undefined) updatePayload.requirements = project.requirements;

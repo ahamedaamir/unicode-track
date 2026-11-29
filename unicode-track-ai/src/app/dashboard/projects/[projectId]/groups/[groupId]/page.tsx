@@ -139,6 +139,7 @@ function LecturerGroupReviewContent() {
     detail: string;
   }[]>([]);
   const [realFileTree, setRealFileTree] = useState<RepositoryFileNode[]>([]);
+  const [realTotalCommits, setRealTotalCommits] = useState(0);
   const [isLoadingGitHub, setIsLoadingGitHub] = useState(false);
 
   // Fetch real GitHub data when group has a repoUrl
@@ -146,6 +147,12 @@ function LecturerGroupReviewContent() {
     const repoUrl = (targetGroup?.repoUrl || "").trim();
     if (!repoUrl) return;
     setIsLoadingGitHub(true);
+    setRealBranches([]);
+    setRealCommits([]);
+    setRealPullRequests([]);
+    setRealActivityEvents([]);
+    setRealFileTree([]);
+    setRealTotalCommits(0);
     try {
       const res = await fetch(
         `/api/github/repository?repoUrl=${encodeURIComponent(repoUrl)}`
@@ -153,17 +160,18 @@ function LecturerGroupReviewContent() {
       const json = await res.json();
       if (json.success && json.data) {
         const data = json.data;
+        setRealTotalCommits(Number(data.totalCommits) || 0);
 
         // Map branches
         if (Array.isArray(data.branches) && data.branches.length > 0) {
           setRealBranches(
-            data.branches.map((b: { name: string; isDefault: boolean; latestCommit?: { sha?: string; message?: string; date?: string } }) => ({
+            data.branches.map((b: { name: string; isDefault: boolean; latestCommitHash?: string; latestCommitMessage?: string; updatedAt?: string }) => ({
               name: b.name,
               isDefault: b.isDefault,
-              latestCommitHash: b.latestCommit?.sha?.slice(0, 7) || "",
-              latestCommitMessage: b.latestCommit?.message || "",
-              updatedAt: b.latestCommit?.date
-                ? new Date(b.latestCommit.date).toLocaleString()
+              latestCommitHash: b.latestCommitHash || "",
+              latestCommitMessage: b.latestCommitMessage || "",
+              updatedAt: b.updatedAt
+                ? new Date(b.updatedAt).toLocaleString()
                 : "",
             }))
           );
@@ -172,13 +180,13 @@ function LecturerGroupReviewContent() {
         // Map commits
         if (Array.isArray(data.commits) && data.commits.length > 0) {
           setRealCommits(
-            data.commits.map((c: { sha: string; message: string; author?: { name?: string; login?: string }; date: string }) => ({
-              hash: c.sha,
-              shortHash: c.sha.slice(0, 7),
+            data.commits.map((c: { hash: string; shortHash: string; message: string; author: string; date: string; branch?: string }) => ({
+              hash: c.hash,
+              shortHash: c.shortHash,
               message: c.message,
-              author: c.author?.name || c.author?.login || "Unknown",
+              author: c.author,
               date: c.date,
-              branch: data.repository?.defaultBranch || "main",
+              branch: c.branch || data.repository?.defaultBranch || "main",
             }))
           );
         }
@@ -211,15 +219,15 @@ function LecturerGroupReviewContent() {
         // Map activity events from commits
         if (Array.isArray(data.commits) && data.commits.length > 0) {
           setRealActivityEvents(
-            data.commits.slice(0, 10).map((c: { sha: string; message: string; author?: { name?: string; login?: string }; date: string }, i: number) => ({
+            data.commits.slice(0, 10).map((c: { hash: string; shortHash: string; message: string; author: string; date: string; branch?: string }, i: number) => ({
               id: `act-${i}`,
-              user: c.author?.name || c.author?.login || "Unknown",
+              user: c.author,
               role: i === 0 ? "Team Lead" : "Member",
               action: "pushed commit to",
-              target: `branch: ${data.repository?.defaultBranch || "main"}`,
+              target: `branch: ${c.branch || data.repository?.defaultBranch || "main"}`,
               time: new Date(c.date).toLocaleString(),
               icon: "commit" as const,
-              detail: `Commit: "${c.message}" (${c.sha.slice(0, 7)})`,
+              detail: `Commit: "${c.message}" (${c.shortHash})`,
             }))
           );
         }
@@ -267,24 +275,10 @@ function LecturerGroupReviewContent() {
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  // Branches dataset - use real data, fall back to group data, then empty
-  const branches = realBranches.length > 0 ? realBranches : (group?.branches && group.branches.length > 0) ? group.branches.map(b => ({
-    name: b.name,
-    isDefault: b.isDefault,
-    latestCommitHash: b.latestCommitHash || "",
-    latestCommitMessage: b.latestCommitMessage || "",
-    updatedAt: b.updatedAt || "",
-  })) : [];
-
-  // Commits dataset - use real data, fall back to group data, then empty
-  const commits = realCommits.length > 0 ? realCommits : (group?.commits && group.commits.length > 0) ? group.commits.map(c => ({
-    hash: c.hash,
-    shortHash: c.shortHash,
-    message: c.message,
-    author: c.author,
-    date: c.date,
-    branch: c.branch || group?.defaultBranch || "main",
-  })) : [];
+  // Lecturer views show verified GitHub data only; never stale placeholder telemetry.
+  const branches = realBranches;
+  const commits = realCommits;
+  const liveTotalCommits = realTotalCommits;
 
   // Pull Requests dataset - use real data, fall back to group data, then empty
   const pullRequests = realPullRequests.length > 0 ? realPullRequests : (group?.pullRequests && group.pullRequests.length > 0) ? group.pullRequests : [];
