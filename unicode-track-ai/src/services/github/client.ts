@@ -243,16 +243,39 @@ export async function fetchGitHubBranches(
     if (response.ok) {
       const data = await response.json();
       if (Array.isArray(data) && data.length > 0) {
-        return data.map((b: any) => {
-          const isDef = b.name === defaultBranch || (!defaultBranch && (b.name === "main" || b.name === "master"));
-          return {
-            name: b.name,
-            isDefault: isDef,
-            latestCommitHash: b.commit?.sha?.slice(0, 7) || "HEAD",
-            latestCommitMessage: `Branch ${b.name} active HEAD`,
-            updatedAt: "Active",
-          };
-        });
+        // Query commit counts for branches in parallel
+        const branchList = await Promise.all(
+          data.slice(0, 25).map(async (b: any) => {
+            const isDef = b.name === defaultBranch || (!defaultBranch && (b.name === "main" || b.name === "master"));
+            let commitCount = 1;
+            try {
+              const cRes = await fetch(
+                `https://api.github.com/repos/${owner}/${repo}/commits?sha=${encodeURIComponent(b.name)}&per_page=1`,
+                { headers: getGitHubHeaders(), next: { revalidate: 30 } }
+              );
+              const link = cRes.headers.get("link") || "";
+              const match = link.match(/[?&]page=(\d+)[^>]*>;\s*rel="last"/);
+              if (match) {
+                commitCount = parseInt(match[1], 10) || 1;
+              } else if (cRes.ok) {
+                const cJson = await cRes.json();
+                commitCount = Array.isArray(cJson) ? cJson.length : 1;
+              }
+            } catch {
+              commitCount = 1;
+            }
+
+            return {
+              name: b.name,
+              isDefault: isDef,
+              latestCommitHash: b.commit?.sha?.slice(0, 7) || "HEAD",
+              latestCommitMessage: `Branch ${b.name} active HEAD`,
+              updatedAt: "Active",
+              commitCount,
+            };
+          })
+        );
+        return branchList;
       }
     }
   } catch (err) {
@@ -266,6 +289,7 @@ export async function fetchGitHubBranches(
       latestCommitHash: "HEAD",
       latestCommitMessage: "Default branch",
       updatedAt: "Active",
+      commitCount: 1,
     },
   ];
 }
