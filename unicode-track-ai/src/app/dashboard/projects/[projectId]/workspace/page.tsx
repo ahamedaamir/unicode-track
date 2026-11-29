@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import {
@@ -276,6 +276,40 @@ function GroupWorkspaceContent() {
   const [isSubmittingER, setIsSubmittingER] = useState(false);
   const [erError, setErError] = useState("");
   const [showERUploadModal, setShowERUploadModal] = useState(false);
+
+  // ── Live GitHub summary stats for the top stats cards ─────────────────────
+  const [ghSummary, setGhSummary] = useState<{
+    totalCommits: number;
+    branchCount: number;
+    contributorCount: number;
+    defaultBranch: string;
+  } | null>(null);
+
+  const groupRepoUrl = group?.repoUrl || "";
+
+  useEffect(() => {
+    if (!groupRepoUrl) { setGhSummary(null); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/github/repository?repoUrl=${encodeURIComponent(groupRepoUrl)}`
+        );
+        const json = await res.json();
+        if (!cancelled && json.success && json.data) {
+          const d = json.data;
+          setGhSummary({
+            totalCommits: d.totalCommits ?? (d.commits?.length ?? 0),
+            branchCount: d.branches?.length ?? 0,
+            contributorCount: d.contributors?.length ?? 0,
+            defaultBranch: d.repository?.defaultBranch ?? group?.defaultBranch ?? "main",
+          });
+        }
+      } catch { /* silently ignore */ }
+    })();
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupRepoUrl]);
 
   if (!project) {
     return (
@@ -988,7 +1022,7 @@ function GroupWorkspaceContent() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {group?.members.map((member, idx) => (
               <div
-                key={member.email || member.studentId || `member-${idx}`}
+                key={`member-${idx}-${member.studentId || member.email || idx}`}
                 className="p-4 rounded-xl border border-border bg-muted hover:bg-card hover:shadow-xs transition-all flex items-start gap-3.5"
               >
                 <div className="w-11 h-11 rounded-xl bg-teal-600 text-white font-bold flex items-center justify-center text-sm shrink-0 shadow-xs">
@@ -1103,21 +1137,21 @@ function GroupWorkspaceContent() {
                   <span className="text-[10px] text-muted-foreground uppercase font-bold block">Default Branch</span>
                   <span className="font-mono font-bold text-foreground flex items-center gap-1 mt-0.5">
                     <GitBranch className="w-3.5 h-3.5 text-teal-600" />
-                    {group.defaultBranch || "main"}
+                    {ghSummary?.defaultBranch || group.defaultBranch || "main"}
                   </span>
                 </div>
 
                 <div className="p-3 bg-card rounded-xl border border-border">
                   <span className="text-[10px] text-muted-foreground uppercase font-bold block">Total Commits</span>
                   <span className="font-mono font-bold text-teal-700 text-sm mt-0.5 block">
-                    {group.totalCommits}
+                    {ghSummary !== null ? ghSummary.totalCommits : (group.totalCommits ?? 0)}
                   </span>
                 </div>
 
                 <div className="p-3 bg-card rounded-xl border border-border">
                   <span className="text-[10px] text-muted-foreground uppercase font-bold block">Active Branches</span>
                   <span className="font-mono font-bold text-foreground text-sm mt-0.5 block">
-                    {group.branches?.length || 3}
+                    {ghSummary !== null ? ghSummary.branchCount : (group.branches?.length ?? 0)}
                   </span>
                 </div>
 

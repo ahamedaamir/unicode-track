@@ -877,7 +877,7 @@ function LecturerGroupReviewContent() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 {group.members.map((member, idx) => (
                   <div
-                    key={member.email || member.studentId || `member-${idx}`}
+                    key={`member-${idx}-${member.studentId || member.email || idx}`}
                     className="p-3.5 rounded-xl bg-muted border border-border flex items-start gap-3"
                   >
                     <div className="w-9 h-9 rounded-xl bg-teal-600 text-white font-bold flex items-center justify-center text-xs shrink-0">

@@ -137,7 +137,7 @@ export async function fetchGitHubRepoDetails(owner: string, repo: string): Promi
   try {
     const response = await fetch(`https://api.github.com/repos/${owner}/${repo}`, {
       headers: getGitHubHeaders(),
-      next: { revalidate: 30 },
+      cache: "no-store",
     });
 
     if (response.ok) {
@@ -195,7 +195,7 @@ export async function fetchGitHubCommits(
       `https://api.github.com/repos/${owner}/${repo}/commits?per_page=${perPage}${branchParam}`,
       {
         headers: getGitHubHeaders(),
-        next: { revalidate: 30 },
+        cache: "no-store",
       }
     );
 
@@ -237,7 +237,7 @@ export async function fetchGitHubBranches(
   try {
     const response = await fetch(`https://api.github.com/repos/${owner}/${repo}/branches?per_page=30`, {
       headers: getGitHubHeaders(),
-      next: { revalidate: 30 },
+      cache: "no-store",
     });
 
     if (response.ok) {
@@ -251,7 +251,7 @@ export async function fetchGitHubBranches(
             try {
               const cRes = await fetch(
                 `https://api.github.com/repos/${owner}/${repo}/commits?sha=${encodeURIComponent(b.name)}&per_page=1`,
-                { headers: getGitHubHeaders(), next: { revalidate: 30 } }
+                { headers: getGitHubHeaders(), cache: "no-store" }
               );
               const link = cRes.headers.get("link") || "";
               const match = link.match(/[?&]page=(\d+)[^>]*>;\s*rel="last"/);
@@ -304,7 +304,7 @@ export async function fetchGitHubContributors(
   try {
     const response = await fetch(`https://api.github.com/repos/${owner}/${repo}/contributors?per_page=30`, {
       headers: getGitHubHeaders(),
-      next: { revalidate: 60 },
+      cache: "no-store",
     });
 
     if (response.ok) {
@@ -338,7 +338,7 @@ export async function fetchGitHubPullRequests(
       `https://api.github.com/repos/${owner}/${repo}/pulls?state=all&per_page=30`,
       {
         headers: getGitHubHeaders(),
-        next: { revalidate: 30 },
+        cache: "no-store",
       }
     );
 
@@ -396,7 +396,7 @@ export async function fetchGitHubTree(
       `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
       {
         headers: getGitHubHeaders(),
-        next: { revalidate: 30 },
+        cache: "no-store",
       }
     );
 
@@ -527,7 +527,7 @@ export async function fetchGitHubFileContent(
       `https://api.github.com/repos/${owner}/${repo}/contents/${cleanPath}?ref=${encodeURIComponent(branch)}`,
       {
         headers,
-        next: { revalidate: 30 },
+        cache: "no-store",
       }
     );
 
