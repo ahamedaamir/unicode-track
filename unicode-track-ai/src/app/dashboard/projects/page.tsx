@@ -90,10 +90,10 @@ function LecturerProjectsContent() {
     semester: 1,
     deadline: "",
     status: "Draft",
-    proposalRequired: true,
-    erDiagramRequired: true,
+    proposalRequired: false,
+    erDiagramRequired: false,
     githubRequired: true,
-    finalReportRequired: true,
+    finalReportRequired: false,
   });
 
   useEffect(() => {

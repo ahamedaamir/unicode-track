@@ -157,7 +157,7 @@ export function CreateProjectPrototypeForm({
     report: { on: boolean; f: string; t: string };
   }>({
     proposal: { on: false, f: "", t: "" },
-    repo: { on: false, f: "", t: "" },
+    repo: { on: true, f: "", t: "" },
     er: { on: false, f: "", t: "" },
     report: { on: false, f: "", t: "" },
   });
@@ -190,7 +190,7 @@ export function CreateProjectPrototypeForm({
     setReqs([{ t: "", m: "" }]);
     setD({
       proposal: { on: false, f: "", t: "" },
-      repo: { on: false, f: "", t: "" },
+      repo: { on: true, f: "", t: "" },
       er: { on: false, f: "", t: "" },
       report: { on: false, f: "", t: "" },
     });
