@@ -40,7 +40,6 @@ function LoginContent() {
       sessionStorage.removeItem("unicodetrack_active_student_email");
       sessionStorage.removeItem("unicodetrack_pending_student_email");
       sessionStorage.removeItem("unicodetrack_pending_lecturer_email");
-      localStorage.removeItem("unicodetrack_registered_admins");
     } catch {}
     setActiveRole("admin");
     setActiveAdminEmail("");

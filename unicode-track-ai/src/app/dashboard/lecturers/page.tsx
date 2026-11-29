@@ -31,6 +31,7 @@ export default function LecturersPage() {
     editLecturer, 
     toggleLecturerStatus, 
     deleteLecturer,
+    isEmailTakenGlobally,
     activeRole,
   } = useAdminData();
 
@@ -100,7 +101,22 @@ export default function LecturersPage() {
     e.preventDefault();
     const errors: typeof formErrors = {};
     if (!name.trim()) errors.name = "Lecturer Name is required";
-    if (!email.trim()) errors.email = "Email Address is required";
+    if (!email.trim()) {
+      errors.email = "Email Address is required";
+    } else {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(email.trim())) {
+        errors.email = "Please enter a valid institutional email";
+      } else {
+        const emailCheck = isEmailTakenGlobally(
+          email.trim(),
+          editingLecturer ? { type: "lecturer", id: editingLecturer.id } : undefined
+        );
+        if (emailCheck.taken) {
+          errors.email = emailCheck.message || "A user with this email already exists.";
+        }
+      }
+    }
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
@@ -117,6 +133,9 @@ export default function LecturersPage() {
       });
       if (res.success) {
         setModalOpen(false);
+      } else {
+        setFormErrors({ email: res.error || "Failed to update lecturer" });
+        return;
       }
     } else {
       const res = addLecturer({

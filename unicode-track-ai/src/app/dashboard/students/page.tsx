@@ -45,6 +45,7 @@ export default function StudentsPage() {
     editStudent, 
     toggleStudentStatus, 
     deleteStudent,
+    isEmailTakenGlobally,
     activeRole,
   } = useAdminData();
 
@@ -161,12 +162,11 @@ export default function StudentsPage() {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(addForm.email.trim())) {
         errs.email = "Please enter a valid email address (e.g., student@university.edu).";
-      } else if (
-        students.some(
-          (s) => s.email.toLowerCase() === addForm.email.trim().toLowerCase()
-        )
-      ) {
-        errs.email = "A student with this email is already registered.";
+      } else {
+        const emailCheck = isEmailTakenGlobally(addForm.email.trim());
+        if (emailCheck.taken) {
+          errs.email = emailCheck.message || "A user with this email is already registered.";
+        }
       }
     }
 
@@ -211,7 +211,7 @@ export default function StudentsPage() {
       setAddModalOpen(false);
       setSuccessCreatedStudent(result.student);
     } else if (result.error) {
-      setAddErrors({ general: result.error });
+      setAddErrors({ general: result.error, email: result.error });
     }
   };
 
@@ -256,14 +256,14 @@ export default function StudentsPage() {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(editForm.email.trim())) {
         errs.email = "Invalid email format.";
-      } else if (
-        students.some(
-          (s) =>
-            s.id !== editingStudent.id &&
-            s.email.toLowerCase() === editForm.email.trim().toLowerCase()
-        )
-      ) {
-        errs.email = "Email is already taken by another student.";
+      } else {
+        const emailCheck = isEmailTakenGlobally(editForm.email.trim(), {
+          type: "student",
+          id: editingStudent.id,
+        });
+        if (emailCheck.taken) {
+          errs.email = emailCheck.message || "Email is already taken by another user.";
+        }
       }
     }
 
@@ -285,7 +285,7 @@ export default function StudentsPage() {
     if (res.success) {
       setEditingStudent(null);
     } else if (res.error) {
-      setEditErrors({ general: res.error });
+      setEditErrors({ general: res.error, email: res.error });
     }
   };
 
