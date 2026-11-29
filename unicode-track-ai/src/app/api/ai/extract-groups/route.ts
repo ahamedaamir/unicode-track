@@ -249,7 +249,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const msg = err instanceof Error ? err.message : "Failed to extract student groups with Gemini AI.";
+    const msg = err instanceof Error ? err.message : "Failed to extract student groups with AI engine.";
     const isRateLimit = msg.toLowerCase().includes("rate") || msg.includes("429");
 
     return NextResponse.json(
@@ -258,7 +258,7 @@ export async function POST(req: NextRequest) {
         ocrRequired: false,
         canRetry: true,
         error: isRateLimit
-          ? "Gemini API rate limit reached. Please wait a moment and click Retry."
+          ? "AI service rate limit reached. Please wait a moment and click Retry."
           : msg,
       },
       { status: 500 }

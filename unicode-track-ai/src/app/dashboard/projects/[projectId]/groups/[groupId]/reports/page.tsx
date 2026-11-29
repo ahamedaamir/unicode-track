@@ -151,7 +151,7 @@ function ReportsAndEvaluationContent() {
   const [terminalExitCode, setTerminalExitCode] = useState<number | null>(null);
   const [customArgs, setCustomArgs] = useState("--buffer-size 8 --crc16-check");
 
-  // Gemini AI Evaluation State
+  // AI Evaluation State
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [evaluationData, setEvaluationData] = useState<{
     finalMarks: number;
@@ -164,7 +164,7 @@ function ReportsAndEvaluationContent() {
     summary: string;
     strengths: string[];
     discrepancies: string[];
-    source: "gemini" | "fallback";
+    source: "ai" | "fallback";
   } | null>(() => {
     if (existingEval) {
       return {
@@ -178,7 +178,7 @@ function ReportsAndEvaluationContent() {
         summary: existingEval.lecturerComments || "Evaluation approved based on C source execution, ER database models, and proposal scope.",
         strengths: ["C circular buffer implementation", "3NF relational ER models"],
         discrepancies: [],
-        source: "gemini",
+        source: "ai",
       };
     }
     return null;
@@ -274,13 +274,13 @@ function ReportsAndEvaluationContent() {
         setEditableFinalMarks(data.evaluation.finalMarks);
         setEditableSummary(data.evaluation.summary);
         setIsSavedToDb(false);
-        showToast("Gemini AI evaluated project proposal, C code, ER diagram & final report!", "success");
+        showToast("AI evaluated project proposal, C code, ER diagram & final report!", "success");
       } else {
-        throw new Error(data.error || "Evaluation failed with Gemini AI.");
+        throw new Error(data.error || "Evaluation failed with AI service.");
       }
     } catch (err: any) {
       console.error("AI evaluation error:", err);
-      showToast(err.message || "Gemini AI evaluation failed. Please check your API key.", "error");
+      showToast(err.message || "AI evaluation failed. Please check your configuration.", "error");
     } finally {
       setIsEvaluating(false);
     }
@@ -376,7 +376,7 @@ function ReportsAndEvaluationContent() {
         "Validated 3NF ER relational model",
         "Confirmed proposal milestone parity",
       ],
-      aiModel: "Gemini 2.5 Flash",
+      aiModel: "UniCodeTrack AI Engine",
       summary: editableSummary,
       commitSha: group.commits?.[0]?.hash || "7b4c89a",
       repoUrl: group.repoUrl || "https://github.com/unicodetrack-demo/cybernova-embedded-c",
@@ -473,7 +473,7 @@ function ReportsAndEvaluationContent() {
                 )}
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Download uploaded artifacts, run the C source code, trigger Gemini AI multi-document matching, and save verified final marks.
+                Download uploaded artifacts, run the C source code, trigger AI multi-document matching, and save verified final marks.
               </p>
             </div>
           </div>
@@ -801,14 +801,14 @@ function ReportsAndEvaluationContent() {
       </div>
 
       {/* ============================================================== */}
-      {/* SECTION 3: GEMINI AI EVALUATION & DATABASE PERSISTENCE         */}
+      {/* SECTION 3: AI EVALUATION & DATABASE PERSISTENCE                */}
       {/* ============================================================== */}
       <div className="bg-card rounded-[16px] border border-border shadow-2xs p-6 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border">
           <div>
             <h3 className="text-base font-bold text-foreground flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-purple-600" />
-              3. Gemini AI Project Evaluation & Scoring Console
+              3. AI Project Evaluation & Scoring Console
             </h3>
             <p className="text-xs text-muted-foreground">
               Cross-reference project proposal vs C source code vs ER diagrams vs final report to calculate final marks.
@@ -822,7 +822,7 @@ function ReportsAndEvaluationContent() {
               className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs disabled:opacity-50"
             >
               <Sparkles className={`w-3.5 h-3.5 ${isEvaluating ? "animate-spin" : ""}`} />
-              <span>{isEvaluating ? "Analyzing Artifacts..." : "Evaluate with Gemini AI"}</span>
+              <span>{isEvaluating ? "Analyzing Artifacts..." : "Evaluate with AI Engine"}</span>
             </button>
           </div>
         </div>

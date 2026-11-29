@@ -82,7 +82,7 @@ export interface StudentSubmission {
     generalFeedback: string;
     questionEvaluations: QuestionEvaluation[];
     evaluatedAt: string;
-    source: "gemini" | "fallback";
+    source: "ai" | "fallback";
   };
 }
 
@@ -276,12 +276,12 @@ function QuizzesContent() {
   const [customStudentId, setCustomStudentId] = useState<string>("TG/2004/2004");
   const [customStudentName, setCustomStudentName] = useState<string>("Student Examinee");
 
-  // Lecturer Terminal State for Gemini AI Evaluation
+  // Lecturer Terminal State for AI Evaluation
   const [terminalLines, setTerminalLines] = useState<string[]>([
     "$ UniCodeTrack AI Evaluation Terminal [Online]",
-    "$ Engine: Google Gemini AI [gemini-3.5-flash / gemini-2.5-flash]",
+    "$ Engine: UniCodeTrack AI Grading Agent [Active]",
     "$ Status: Ready for automated code analysis & marks evaluation",
-    "$ Type 'eval' or click '▶ Evaluate with Gemini AI' to grade submissions.",
+    "$ Type 'eval' or click '▶ Evaluate with AI' to grade submissions.",
     "$ ",
   ]);
   const [terminalInput, setTerminalInput] = useState<string>("");
@@ -417,8 +417,8 @@ function QuizzesContent() {
         `$ UniCodeTrack AI Evaluation Terminal [Online]`,
         `$ Target Quiz: "${activeQuiz.title}" | Course: ${activeQuiz.courseCode || "General"}`,
         `$ Active Guidelines: "${activeQuiz.evaluationRequirements || "Standard Logic & Syntax"}"`,
-        `$ Submissions: ${subCount} registered (${evalCount} evaluated with Gemini AI marks).`,
-        `$ Type 'eval' to run Gemini AI grading, 'simulate' to add a test submission, or 'help' for CLI commands.`,
+        `$ Submissions: ${subCount} registered (${evalCount} evaluated with AI marks).`,
+        `$ Type 'eval' to run AI grading, 'simulate' to add a test submission, or 'help' for CLI commands.`,
         `$ `,
       ]);
     }
@@ -664,7 +664,7 @@ function QuizzesContent() {
   };
 
   // --------------------------------------------------------------------------
-  // RUN REAL GEMINI AI EVALUATION IN LECTURER TERMINAL
+  // RUN REAL AI EVALUATION IN LECTURER TERMINAL
   // --------------------------------------------------------------------------
   const handleRunAIEvaluationInTerminal = async (quizId?: string) => {
     const targetQuiz = quizzes.find((q) => q.id === (quizId || activeQuizId));
@@ -673,7 +673,7 @@ function QuizzesContent() {
     if (!targetQuiz.submissions || targetQuiz.submissions.length === 0) {
       setTerminalLines((prev) => [
         ...prev,
-        `$ gemini-eval --quiz "${targetQuiz.title}"`,
+        `$ ai-eval --quiz "${targetQuiz.title}"`,
         `[WARN] No student submissions recorded yet for this quiz.`,
         `[HINT] Students must take the quiz first, or run 'simulate' to add a test student submission.`,
         `$ `,
@@ -686,17 +686,17 @@ function QuizzesContent() {
 
     setIsLoading(true);
     setIsTerminalRunning(true);
-    setLoadingMessage("Gemini AI is analyzing student submissions in terminal...");
+    setLoadingMessage("AI is analyzing student submissions in terminal...");
 
     const startTime = Date.now();
     setTerminalLines((prev) => [
       ...prev,
-      `$ gemini-eval --quiz "${targetQuiz.title}" --engine "Google Gemini AI"`,
-      `[00:00.1] Initializing Google Gemini AI Grading Agent...`,
+      `$ ai-eval --quiz "${targetQuiz.title}" --engine "UniCodeTrack AI"`,
+      `[00:00.1] Initializing AI Grading Agent...`,
       `[00:00.2] Loaded Lecturer Evaluation Requirements:`,
       `          ↳ "${targetQuiz.evaluationRequirements}"`,
       `[00:00.3] Packaging ${submissionsToGrade.length} student submission(s) across ${targetQuiz.questions.length} questions...`,
-      `[00:00.4] Dispatching payload to Google Gemini API (Model: gemini-3.5-flash / gemini-2.5-flash)...`,
+      `[00:00.4] Dispatching payload to AI Evaluation Service...`,
     ]);
 
     try {
@@ -726,7 +726,7 @@ function QuizzesContent() {
 
       if (data.success && Array.isArray(data.evaluations)) {
         const logLines: string[] = [];
-        logLines.push(`[00:${elapsed}] Gemini AI response received (status 200 OK | Source: ${data.source || "gemini"}).`);
+        logLines.push(`[00:${elapsed}] AI response received (status 200 OK | Source: ${data.source || "ai"}).`);
         logLines.push(`--------------------------------------------------------------------------------`);
 
         const updatedSubmissions: StudentSubmission[] = submissionsToGrade.map((sub, sIdx) => {
@@ -747,7 +747,7 @@ function QuizzesContent() {
             logLines.push(`  │  ↳ Reference Model Answer: [Generated & Stored]`);
           });
           logLines.push(`  └─ TOTAL MARKS: ${totalScore} / ${maxScore} (${pct}%)`);
-          logLines.push(`     Gemini Feedback: "${evalItem?.generalFeedback || "Evaluated with Gemini AI."}"`);
+          logLines.push(`     AI Feedback: "${evalItem?.generalFeedback || "Evaluated with AI engine."}"`);
           logLines.push(`--------------------------------------------------------------------------------`);
 
           return {
@@ -756,10 +756,10 @@ function QuizzesContent() {
               marks,
               totalScore,
               maxScore,
-              generalFeedback: evalItem?.generalFeedback || "Evaluated with Gemini AI.",
+              generalFeedback: evalItem?.generalFeedback || "Evaluated with AI engine.",
               questionEvaluations: evalItem?.questionEvaluations || [],
               evaluatedAt: new Date().toLocaleTimeString(),
-              source: data.source || "gemini",
+              source: data.source || "ai",
             },
           };
         });
@@ -768,7 +768,7 @@ function QuizzesContent() {
         const maxPossible = targetQuiz.questions.reduce((a, q) => a + q.maxMarks, 0);
 
         logLines.push(`================================================================================`);
-        logLines.push(`[SUCCESS] Gemini AI evaluated ${updatedSubmissions.length} submission(s) in terminal!`);
+        logLines.push(`[SUCCESS] AI evaluated ${updatedSubmissions.length} submission(s) in terminal!`);
         logLines.push(`[METRICS] Class Average: ${avgScore} / ${maxPossible} | Guidelines Applied: 100%`);
         logLines.push(`[SYNC] Student Gradebook and Export PDF updated.`);
         logLines.push(`$ `);
@@ -787,11 +787,11 @@ function QuizzesContent() {
         });
 
         persistQuizzes(updatedQuizzes);
-        setToastMessage(`Gemini AI evaluated ${updatedSubmissions.length} submissions in lecturer terminal!`);
+        setToastMessage(`AI evaluated ${updatedSubmissions.length} submissions in lecturer terminal!`);
       } else {
         setTerminalLines((prev) => [
           ...prev,
-          `[ERROR] Failed to obtain valid Gemini AI evaluation payload: ${data.error || "Unknown error"}`,
+          `[ERROR] Failed to obtain valid AI evaluation payload: ${data.error || "Unknown error"}`,
           `$ `,
         ]);
         setToastMessage("Evaluation encountered an issue. See terminal for details.");
@@ -800,7 +800,7 @@ function QuizzesContent() {
       console.error("Evaluation error:", err);
       setTerminalLines((prev) => [
         ...prev,
-        `[ERROR] Network or server error during Gemini AI evaluation: ${err?.message || err}`,
+        `[ERROR] Network or server error during AI evaluation: ${err?.message || err}`,
         `$ `,
       ]);
       setToastMessage("Evaluation error. See terminal for details.");
@@ -826,7 +826,7 @@ function QuizzesContent() {
     if (lower === "clear" || lower === "cls") {
       setTerminalLines([
         `$ UniCodeTrack AI Evaluation Terminal [Online]`,
-        `$ Type 'help' or 'eval' to run Gemini AI grading.`,
+        `$ Type 'help' or 'eval' to run AI grading.`,
         `$ `,
       ]);
       return;
@@ -837,7 +837,7 @@ function QuizzesContent() {
         ...prev,
         `$ ${trimmed}`,
         `UniCodeTrack Lecturer Terminal Commands:`,
-        `  eval / run / grade  - Trigger Gemini AI to evaluate all student submissions & assign marks`,
+        `  eval / run / grade  - Trigger AI to evaluate all student submissions & assign marks`,
         `  criteria / rules    - Display active lecturer evaluation instructions`,
         `  status / list       - Print student submissions and awarded marks table`,
         `  simulate            - Generate a sample student submission for instant evaluation testing`,
@@ -852,7 +852,7 @@ function QuizzesContent() {
       setTerminalLines((prev) => [
         ...prev,
         `$ ${trimmed}`,
-        `[LECTURER GUIDELINES] Active in Gemini AI Engine:`,
+        `[LECTURER GUIDELINES] Active in AI Engine:`,
         `  "${targetQuiz?.evaluationRequirements || "Standard Logic & Syntax"}"`,
         `$ `,
       ]);
@@ -925,14 +925,14 @@ function QuizzesContent() {
         ...prev,
         `$ ${trimmed}`,
         `[SIMULATE] Created test student submission for ${simName} (${simId}) with ${simAnswers.length} answer(s).`,
-        `[READY] Type 'eval' or click '▶ Evaluate with Gemini AI' to grade this submission!`,
+        `[READY] Type 'eval' or click '▶ Evaluate with AI' to grade this submission!`,
         `$ `,
       ]);
       setToastMessage(`Simulated student submission added for ${simName}. Ready to evaluate!`);
       return;
     }
 
-    if (lower === "eval" || lower === "run" || lower === "grade" || lower.startsWith("gemini-eval")) {
+    if (lower === "eval" || lower === "run" || lower === "grade" || lower.startsWith("ai-eval")) {
       handleRunAIEvaluationInTerminal(targetQuiz?.id);
       return;
     }
@@ -1174,7 +1174,7 @@ function QuizzesContent() {
               Quizzes & Practical Tests
             </h1>
             <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-              Publish coding quizzes, take timed assessments, and grade submissions automatically with Gemini AI.
+              Publish coding quizzes, take timed assessments, and grade submissions automatically with AI.
             </p>
           </div>
 
@@ -1976,7 +1976,7 @@ function QuizzesContent() {
             </p>
           </div>
 
-          {/* If Evaluated by Gemini: Show Detailed Marks & Model Answers */}
+          {/* If Evaluated by AI: Show Detailed Marks & Model Answers */}
           {evaluation ? (
             <div className="space-y-6">
               {/* Scorecard Tile */}
@@ -1999,7 +1999,7 @@ function QuizzesContent() {
                   <span className="text-xs text-muted-foreground block font-medium">Evaluation Source</span>
                   <span className="text-base font-bold text-accent mt-2 flex items-center justify-center gap-1.5">
                     <Sparkles className="w-4 h-4 text-accent" />
-                    Gemini AI Graded
+                    AI Graded
                   </span>
                 </div>
               </div>
@@ -2008,7 +2008,7 @@ function QuizzesContent() {
               <div className="bg-card p-6 rounded-[16px] border border-border space-y-5">
                 <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
                   <Award className="w-4 h-4 text-accent" />
-                  Detailed Question Breakdown & Gemini Model Answers
+                  Detailed Question Breakdown & AI Model Answers
                 </h3>
 
                 <div className="space-y-4">
@@ -2022,14 +2022,14 @@ function QuizzesContent() {
                       </div>
 
                       <div className="text-xs text-muted-foreground bg-card p-3 rounded-[8px] border border-border">
-                        <strong className="text-foreground">Gemini Feedback:</strong> {qe.remarks}
+                        <strong className="text-foreground">AI Feedback:</strong> {qe.remarks}
                       </div>
 
                       {qe.modelAnswer && (
                         <div className="space-y-1 text-xs">
                           <span className="font-semibold text-accent flex items-center gap-1.5">
                             <Lightbulb className="w-3.5 h-3.5" />
-                            Gemini Reference / Model Answer:
+                            AI Reference / Model Answer:
                           </span>
                           <pre className="p-3 bg-[#0d0d0f] border border-border rounded-[8px] font-mono text-[11.5px] text-foreground overflow-auto">
                             {qe.modelAnswer}
@@ -2046,11 +2046,11 @@ function QuizzesContent() {
               <Sparkles className="w-8 h-8 text-accent mx-auto animate-pulse" />
               <h3 className="text-base font-bold text-foreground">Waiting for Lecturer to Run AI Evaluation</h3>
               <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                Once the lecturer triggers AI evaluation, your question-by-question marks and Gemini reference answers will be displayed here.
+                Once the lecturer triggers AI evaluation, your question-by-question marks and AI reference answers will be displayed here.
               </p>
               <div className="pt-2">
                 <Button onClick={() => handleRunAIEvaluation(activeQuiz.id)} variant="primary" size="md">
-                  Run Gemini Evaluation Now
+                  Run AI Evaluation Now
                 </Button>
               </div>
             </div>
@@ -2232,7 +2232,7 @@ function QuizzesContent() {
   };
 
   // --------------------------------------------------------------------------
-  // RENDER SCREEN 4: LECTURER QUIZ DETAIL VIEW & GEMINI EVALUATED MARKS TABLE
+  // RENDER SCREEN 4: LECTURER QUIZ DETAIL VIEW & AI EVALUATED MARKS TABLE
   // --------------------------------------------------------------------------
   const renderDetailView = () => {
     if (!activeQuiz) return null;
@@ -2502,7 +2502,7 @@ function QuizzesContent() {
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-accent" />
               <span className="text-xs font-bold text-accent uppercase tracking-wider">
-                Lecturer Evaluation Guidelines (Active in Gemini AI)
+                Lecturer Evaluation Guidelines (Active in AI Engine)
               </span>
             </div>
             <p className="text-xs text-foreground font-medium italic">
@@ -2517,12 +2517,12 @@ function QuizzesContent() {
             size="md"
             icon={<Sparkles className={`w-4 h-4 text-background ${isTerminalRunning ? "animate-spin" : ""}`} />}
           >
-            {isTerminalRunning || isLoading ? "Evaluating in Terminal..." : "Evaluate with Gemini AI"}
+            {isTerminalRunning || isLoading ? "Evaluating in Terminal..." : "Evaluate with AI Engine"}
           </Button>
         </div>
 
         {/* ============================================================== */}
-        {/* LECTURER EVALUATION TERMINAL (Gemini AI Engine)                */}
+        {/* LECTURER EVALUATION TERMINAL (AI Engine)                       */}
         {/* ============================================================== */}
         <div className="bg-[#09090c] border border-border rounded-[16px] overflow-hidden shadow-2xl flex flex-col">
           {/* Terminal Window Header Bar */}
@@ -2541,7 +2541,7 @@ function QuizzesContent() {
                 </span>
                 <span className="inline-flex items-center gap-1 text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  Gemini AI Online
+                  AI Engine Online
                 </span>
               </div>
             </div>
@@ -2564,7 +2564,7 @@ function QuizzesContent() {
                 icon={<Sparkles className={`w-3.5 h-3.5 ${isTerminalRunning ? "animate-spin" : ""}`} />}
                 className="text-xs font-mono font-bold"
               >
-                {isTerminalRunning ? "Gemini Grading..." : "▶ Run Evaluation"}
+                {isTerminalRunning ? "AI Grading..." : "▶ Run Evaluation"}
               </Button>
             </div>
           </div>
@@ -2675,7 +2675,7 @@ function QuizzesContent() {
             <div>
               <h3 className="font-bold text-sm text-foreground">Student Submissions & AI Marks</h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                {totalSubmissions} Student submissions ({evaluatedCount} graded by Gemini AI)
+                {totalSubmissions} Student submissions ({evaluatedCount} graded by AI Engine)
               </p>
             </div>
 
@@ -2707,7 +2707,7 @@ function QuizzesContent() {
                       </th>
                     ))}
                     <th className="py-3 px-4 font-semibold text-center font-mono">Total Score</th>
-                    <th className="py-3 px-4 font-semibold">Gemini AI Feedback</th>
+                    <th className="py-3 px-4 font-semibold">AI Feedback</th>
                     <th className="py-3 px-4 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
@@ -2754,7 +2754,7 @@ function QuizzesContent() {
                         {/* Remarks */}
                         <td className="py-3 px-4 text-muted-foreground text-[11px] leading-relaxed max-w-xs">
                           {evalData?.generalFeedback || (
-                            <span className="italic opacity-60">Awaiting Gemini AI evaluation...</span>
+                            <span className="italic opacity-60">Awaiting AI evaluation...</span>
                           )}
                         </td>
 
@@ -2778,7 +2778,7 @@ function QuizzesContent() {
           )}
         </div>
 
-        {/* Detailed Inspection Modal (Student Code + Gemini Model Answer Side-by-Side) */}
+        {/* Detailed Inspection Modal (Student Code + AI Model Answer Side-by-Side) */}
         {inspectingSubmission && (
           <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="bg-card border border-border w-full max-w-4xl max-h-[90vh] rounded-[16px] overflow-hidden flex flex-col shadow-2xl">
@@ -2837,7 +2837,7 @@ function QuizzesContent() {
 
                         <div className="space-y-1">
                           <span className="font-semibold text-accent block font-mono flex items-center gap-1">
-                            <Sparkles className="w-3 h-3" /> Gemini Model Answer:
+                            <Sparkles className="w-3 h-3" /> AI Model Answer:
                           </span>
                           <pre className="p-3 bg-[#0d0d0f] border border-accent/30 rounded-[8px] font-mono text-[11px] text-accent/90 overflow-auto max-h-48">
                             {qEval?.modelAnswer || "// Optimal reference solution will appear upon AI grading"}

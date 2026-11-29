@@ -60,7 +60,7 @@ export async function callLiveGemini(
 ): Promise<GenerateGeminiResult> {
   const ai = createGeminiClient();
   if (!ai) {
-    throw new Error("Gemini API key is not configured in environment variables.");
+    throw new Error("AI API key is not configured in environment variables.");
   }
 
   let lastError: any = null;
@@ -86,5 +86,5 @@ export async function callLiveGemini(
     }
   }
 
-  throw lastError || new Error("Failed to generate content with available Gemini models.");
+  throw lastError || new Error("Failed to generate content with available AI models.");
 }

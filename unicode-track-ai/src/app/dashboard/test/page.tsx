@@ -844,7 +844,7 @@ export default function EnvironmentTestPage() {
     }
   };
 
-  // AI Tutor: Request Gemini AI Error Diagnosis & Tutoring
+  // AI Tutor: Request AI Error Diagnosis & Tutoring
   const handleRequestAiDiagnosis = async () => {
     if (isDiagnosing) return;
     setIsDiagnosing(true);
@@ -873,7 +873,7 @@ export default function EnvironmentTestPage() {
       if (data.success && data.diagnosis) {
         setAiDiagnosis(data.diagnosis);
         setShowAiPrompt(false);
-        showToast("Gemini AI diagnosed your error with fixes & learning guidance!", "success");
+        showToast("AI diagnosed your error with fixes & learning guidance!", "success");
       } else {
         showToast(data.error || "Unable to diagnose error at this time.", "error");
       }
@@ -889,7 +889,7 @@ export default function EnvironmentTestPage() {
   const handleApplyFix = () => {
     if (!aiDiagnosis?.correctedCode) return;
     updateActiveCode(aiDiagnosis.correctedCode);
-    showToast(`Applied Gemini fix to ${activeFile.name}!`, "success");
+    showToast(`Applied AI fix to ${activeFile.name}!`, "success");
   };
 
   // AI Tutor: Copy Corrected Code to Clipboard
@@ -1255,7 +1255,7 @@ export default function EnvironmentTestPage() {
                     onClick={handleRequestAiDiagnosis}
                     disabled={isDiagnosing}
                     className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-accent/20 hover:bg-accent/30 text-accent border border-accent/40 flex items-center gap-1.5 transition-all shadow-sm cursor-pointer disabled:opacity-50"
-                    title="Ask Gemini AI to teach you the error and fix"
+                    title="Ask AI Tutor to teach you the error and fix"
                   >
                     <Sparkles className="w-3 h-3 text-accent" />
                     <span>{isDiagnosing ? "Analyzing..." : "AI Tutor"}</span>
@@ -1315,7 +1315,7 @@ export default function EnvironmentTestPage() {
                             </span>
                           </h4>
                           <p className="text-[11px] sm:text-xs text-muted-foreground leading-relaxed">
-                            Would you like Gemini AI to diagnose what errors occurred, teach you which lines caused them, and show you the corrected version?
+                            Would you like the AI Tutor to diagnose what errors occurred, teach you which lines caused them, and show you the corrected version?
                           </p>
                         </div>
                       </div>
@@ -1348,7 +1348,7 @@ export default function EnvironmentTestPage() {
                         <Sparkles className="w-5 h-5 animate-spin text-accent" />
                       </div>
                       <div className="space-y-0.5">
-                        <p className="text-xs font-bold text-foreground">Gemini AI is analyzing your code & compiler trace...</p>
+                        <p className="text-xs font-bold text-foreground">AI Tutor is analyzing your code & compiler trace...</p>
                         <p className="text-[11px] text-muted-foreground">Identifying bugs, line numbers, and crafting an educational explanation.</p>
                       </div>
                     </div>
@@ -1365,13 +1365,13 @@ export default function EnvironmentTestPage() {
                           </div>
                           <div>
                             <h3 className="font-bold text-foreground text-sm flex items-center gap-2">
-                              <span>Gemini AI Tutor Diagnosis</span>
+                              <span>AI Tutor Diagnosis</span>
                               <span className="text-[10px] px-2 py-0.5 rounded-full bg-accent/20 text-accent border border-accent/30 font-mono">
                                 {aiDiagnosis.bugs?.length || 0} {(aiDiagnosis.bugs?.length || 0) === 1 ? "bug" : "bugs"} identified
                               </span>
                             </h3>
                             <p className="text-[11px] text-muted-foreground">
-                              Educational Analysis: <strong className="text-foreground">Gemini AI Code Guidance</strong>
+                              Educational Analysis: <strong className="text-foreground">AI Code Guidance</strong>
                             </p>
                           </div>
                         </div>

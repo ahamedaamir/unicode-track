@@ -1606,7 +1606,7 @@ function GroupWorkspaceContent() {
                   </div>
                   <h2 className="text-2xl font-black tracking-tight">{group?.groupName} — Final Academic Assessment</h2>
                   <p className="text-xs text-muted-foreground/60 max-w-xl">
-                    Evaluated by <strong>{evaluation.lecturerName || "Supervising Faculty"}</strong> using the university academic capstone rubric and Gemini 2.5 Flash code review.
+                    Evaluated by <strong>{evaluation.lecturerName || "Supervising Faculty"}</strong> using the university academic capstone rubric and automated AI code review.
                   </p>
                 </div>
 
@@ -1879,7 +1879,7 @@ function GroupWorkspaceContent() {
             <div className="p-3 bg-muted/40 rounded-xl border border-border text-xs text-muted-foreground flex items-start gap-2">
               <Info className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
               <p>
-                <strong>Automated AI Consistency Engine:</strong> Gemini cross-checks the uploaded ER diagram cardinalities against the actual DDL foreign keys in your GitHub repository to ensure complete alignment between design and implementation.
+                <strong>Automated AI Consistency Engine:</strong> The AI engine cross-checks the uploaded ER diagram cardinalities against the actual DDL foreign keys in your GitHub repository to ensure complete alignment between design and implementation.
               </p>
             </div>
           </div>
@@ -1919,7 +1919,7 @@ function GroupWorkspaceContent() {
                 <div className="bg-card rounded-[16px] border border-border p-6 shadow-sm space-y-4">
                   <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-teal-600" />
-                    Gemini AI Consistency & Quality Findings
+                    AI Consistency & Quality Findings
                   </h3>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-center">

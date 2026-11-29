@@ -106,7 +106,7 @@ export function GroupAssignmentSection({
     "pending" | "processing" | "completed" | "error" | "not_uploaded"
   >(initialStatus);
 
-  // Gemini AI Extraction State
+  // AI Extraction State
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractionStep, setExtractionStep] = useState("");
   const [extractionError, setExtractionError] = useState("");
@@ -349,7 +349,7 @@ export function GroupAssignmentSection({
   };
 
   // ---------------------------------------------------------------------------
-  // GEMINI AI EXTRACTION HANDLER
+  // AI EXTRACTION HANDLER
   // ---------------------------------------------------------------------------
   const handleExtractGroups = async () => {
     setIsExtracting(true);
@@ -369,7 +369,7 @@ export function GroupAssignmentSection({
           ? (pdfFile.type.startsWith("image/") || /\.(png|jpe?g|webp|bmp|tiff)$/i.test(pdfFile.name))
           : /\.(png|jpe?g|webp|bmp|tiff)$/i.test(uploadedFilePath);
 
-        setExtractionStep(isImage ? "Scanning image & extracting groups with Gemini Vision..." : "Extracting text layers from document...");
+        setExtractionStep(isImage ? "Scanning image & extracting groups with AI Vision..." : "Extracting text layers from document...");
 
         if (pdfFile) {
           // Direct file upload to extractor
@@ -379,14 +379,14 @@ export function GroupAssignmentSection({
             formData.append("registeredStudents", JSON.stringify(students));
           }
 
-          setExtractionStep(isImage ? "Analyzing group image roster with Google Gemini AI..." : "Analyzing document text with Google Gemini AI...");
+          setExtractionStep(isImage ? "Analyzing group image roster with AI Engine..." : "Analyzing document text with AI Engine...");
           res = await fetch("/api/ai/extract-groups", {
             method: "POST",
             body: formData,
           });
         } else {
           // Send stored filePath
-          setExtractionStep(isImage ? "Retrieving image from storage & scanning with Gemini AI..." : "Downloading stored document & analyzing with Gemini AI...");
+          setExtractionStep(isImage ? "Retrieving image from storage & scanning with AI..." : "Downloading stored document & analyzing with AI...");
           res = await fetch("/api/ai/extract-groups", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -402,7 +402,7 @@ export function GroupAssignmentSection({
           throw new Error("Please enter or paste group assignment text first.");
         }
 
-        setExtractionStep("Analyzing group roster with Google Gemini 2.5 Flash...");
+        setExtractionStep("Analyzing group roster with AI Engine...");
         res = await fetch("/api/ai/extract-groups", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -480,7 +480,7 @@ export function GroupAssignmentSection({
           {isExtracting ? (
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200">
               <RefreshCw className="w-3.5 h-3.5 text-teal-600 animate-spin" />
-              Gemini AI Extracting...
+              AI Extracting...
             </span>
           ) : extractionResult ? (
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
@@ -661,7 +661,7 @@ export function GroupAssignmentSection({
                 </div>
               </div>
 
-              {/* Action Buttons: Extract with Gemini, Replace, Remove */}
+              {/* Action Buttons: Extract with AI, Replace, Remove */}
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Button
                   type="button"
@@ -677,7 +677,7 @@ export function GroupAssignmentSection({
                     )
                   }
                 >
-                  {isExtracting ? "Extracting..." : "Extract Groups with Gemini"}
+                  {isExtracting ? "Extracting..." : "Extract Groups with AI"}
                 </Button>
 
                 <button
@@ -826,7 +826,7 @@ export function GroupAssignmentSection({
                   )
                 }
               >
-                {isExtracting ? "Extracting..." : "Extract Groups with Gemini"}
+                {isExtracting ? "Extracting..." : "Extract Groups with AI"}
               </Button>
             </div>
           </div>
@@ -860,9 +860,9 @@ export function GroupAssignmentSection({
             </div>
             <div>
               <h4 className="font-bold text-sm text-foreground flex items-center gap-2">
-                <span>Gemini AI Group Extraction in Progress</span>
+                <span>AI Group Extraction in Progress</span>
                 <span className="text-[10px] font-mono bg-teal-100 text-teal-800 px-2 py-0.5 rounded-full border border-teal-200">
-                  gemini-3.5-flash
+                  UniCodeTrack AI
                 </span>
               </h4>
               <p className="text-xs text-muted-foreground mt-0.5">{extractionStep}</p>
@@ -953,7 +953,7 @@ export function GroupAssignmentSection({
                     <Sparkles className="w-4 h-4" />
                   </div>
                   <h4 className="font-extrabold text-sm sm:text-base text-foreground tracking-tight">
-                    Gemini AI Extraction & Student Matching
+                    AI Extraction & Student Matching
                   </h4>
                   <span className="text-[10px] font-mono bg-teal-500/20 text-teal-300 px-2 py-0.5 rounded-full border border-teal-400/20">
                     Zod Validated
@@ -1220,7 +1220,7 @@ export function GroupAssignmentSection({
               <div className="p-4 rounded-[16px] bg-muted border border-border text-xs text-muted-foreground flex items-start gap-2.5">
                 <ShieldCheck className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
                 <p className="leading-relaxed">
-                  <strong>Architectural Notice:</strong> Gemini AI operates strictly in read-only analysis mode and has not created database groups.
+                  <strong>Architectural Notice:</strong> AI operates strictly in read-only analysis mode and has not created database groups.
                   Click <strong>&quot;Open Lecturer Review Screen&quot;</strong> to reconcile unmatched students, resolve conflicts, and explicitly click <strong>&quot;Confirm Group Assignments&quot;</strong>.
                 </p>
               </div>

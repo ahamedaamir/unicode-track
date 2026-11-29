@@ -25,7 +25,7 @@ export const initialHackathons: Hackathon[] = [
     rules: [
       "All code and prototypes must be committed to a public GitHub repository.",
       "Teams can consist of 1 to 4 enrolled university students.",
-      "Pre-existing foundational models or public APIs (Gemini, Vertex AI, HuggingFace) are permitted, but application logic must be original.",
+      "Pre-existing foundational models or public APIs (Cloud AI, Vertex AI, HuggingFace) are permitted, but application logic must be original.",
       "Final submission must contain a valid repository URL, a demonstration video/link, and a comprehensive README.",
       "Plagiarism or undisclosed code theft will result in immediate disqualification."
     ],
@@ -48,7 +48,7 @@ export const initialHackathons: Hackathon[] = [
           repoUrl: "https://github.com/neuralpulse/ecoscan-telemetry",
           demoUrl: "https://ecoscan-demo.vercel.app",
           description: "An edge-deployed machine vision and acoustic telemetry pipeline that monitors municipal industrial zones for anomalous methane and carbon emissions in near real-time.",
-          techStack: ["Next.js", "Python", "Gemini 1.5 Flash", "FastAPI", "TailwindCSS"],
+          techStack: ["Next.js", "Python", "PyTorch", "FastAPI", "TailwindCSS"],
           submittedAt: "2026-11-28T16:45:00Z"
         }
       },

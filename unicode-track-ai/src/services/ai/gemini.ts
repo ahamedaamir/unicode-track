@@ -15,7 +15,7 @@ export async function generateProjectRequirements(
   const apiKey = getGeminiApiKey();
 
   if (!apiKey) {
-    throw new Error("Gemini API key is not configured in environment variables.");
+    throw new Error("AI API key is not configured in environment variables.");
   }
 
   const prompt = buildProjectRequirementsPrompt(params);
@@ -25,7 +25,7 @@ export async function generateProjectRequirements(
   });
 
   if (!result?.text) {
-    throw new Error("Gemini AI returned empty content for project requirements.");
+    throw new Error("AI engine returned empty content for project requirements.");
   }
 
   return { text: result.text, source: "gemini" };

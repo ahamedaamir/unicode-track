@@ -160,7 +160,7 @@ function RubricBuilderContent() {
             Project Evaluation Rubric Builder
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Configure weighted academic evaluation criteria and Gemini AI review instructions for{" "}
+            Configure weighted academic evaluation criteria and AI review instructions for{" "}
             <span className="font-semibold text-foreground">{project.courseCode}</span>.
           </p>
         </div>
@@ -229,7 +229,7 @@ function RubricBuilderContent() {
               {isValidTotal ? (
                 <div className="flex items-center gap-2 p-3 bg-teal-50 border border-teal-200 rounded-xl text-xs font-semibold text-teal-800">
                   <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
-                  Rubric is balanced at exactly 100 maximum marks. Ready for Gemini AI code review.
+                  Rubric is balanced at exactly 100 maximum marks. Ready for AI code review.
                 </div>
               ) : (
                 <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800">
@@ -258,7 +258,7 @@ function RubricBuilderContent() {
               Evaluation Criteria ({criteria.length})
             </h2>
             <p className="text-xs text-muted-foreground">
-              Each criterion defines max marks and evaluation instructions that Gemini AI analyzes in repository code.
+              Each criterion defines max marks and evaluation instructions that AI analyzes in repository code.
             </p>
           </div>
           <Button
@@ -340,7 +340,7 @@ function RubricBuilderContent() {
                       handleUpdateCriterion(index, { evaluationInstructions: e.target.value })
                     }
                     className="w-full px-3 py-2 bg-muted border border-border rounded-xl text-xs text-foreground focus:bg-muted focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent resize-none"
-                    placeholder="Specific instructions telling Gemini what functions, checks, or files to inspect..."
+                    placeholder="Specific instructions telling the AI what functions, checks, or files to inspect..."
                   />
                 </div>
               </div>

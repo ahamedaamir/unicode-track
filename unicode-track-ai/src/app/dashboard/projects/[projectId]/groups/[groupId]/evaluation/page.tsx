@@ -209,7 +209,7 @@ function EvaluationReviewContent() {
       const newEvaluation: ProjectEvaluation = data.evaluation;
       setEvaluation(newEvaluation);
       saveEvaluation(newEvaluation);
-      showToast("Gemini AI code review successfully completed!", "success");
+      showToast("AI code review successfully completed!", "success");
     } catch (err: any) {
       console.error("AI Evaluation error:", err);
       showToast(err.message || "Failed to execute AI code review.", "error");
@@ -273,7 +273,7 @@ function EvaluationReviewContent() {
     });
   };
 
-  // Run Gemini ER Diagram and SQL Schema Analysis
+  // Run AI ER Diagram and SQL Schema Analysis
   const handleRunAIERAnalysis = async (focusSqlOnly = false) => {
     if (!group) return;
 
@@ -300,7 +300,7 @@ function EvaluationReviewContent() {
     setErAnalysisProgress(
       focusSqlOnly
         ? "Comparing ER diagram entities and keys with GitHub SQL schema (database/schema.sql)..."
-        : "Gemini 2.5 Flash analyzing ER entities, primary keys, cardinalities, and normal forms..."
+        : "AI analyzing ER entities, primary keys, cardinalities, and normal forms..."
     );
 
     try {
@@ -346,7 +346,7 @@ function EvaluationReviewContent() {
       showToast(
         focusSqlOnly
           ? "ER Diagram successfully cross-verified against GitHub SQL schemas!"
-          : "Gemini ER diagram analysis completed successfully!",
+          : "ER diagram analysis completed successfully!",
         "success"
       );
     } catch (err: any) {
@@ -486,7 +486,7 @@ function EvaluationReviewContent() {
             AI Code Review & Rubric Evaluation
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Gemini 2.5 Flash academic code evaluation against rubric criteria for{" "}
+            Academic code evaluation against rubric criteria for{" "}
             <span className="font-semibold text-foreground">{group.groupName}</span>.
           </p>
         </div>
@@ -505,7 +505,7 @@ function EvaluationReviewContent() {
             className="flex items-center gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-sm font-semibold"
           >
             <Sparkles className={`w-4 h-4 ${isAnalyzing ? "animate-spin" : ""}`} />
-            {isAnalyzing ? "Analyzing Code..." : "Review Code with Gemini AI"}
+            {isAnalyzing ? "Analyzing Code..." : "Review Code with AI"}
           </Button>
 
           {evaluation && evaluation.status !== "published" && (
@@ -534,7 +534,7 @@ function EvaluationReviewContent() {
         </div>
       </div>
 
-      {/* Progress Message Banner during Gemini Analysis */}
+      {/* Progress Message Banner during AI Analysis */}
       {isAnalyzing && (
         <div className="p-4 bg-teal-50 border border-teal-200 rounded-[16px] flex items-center gap-3 text-teal-900 animate-pulse">
           <Sparkles className="w-5 h-5 text-teal-600 animate-spin shrink-0" />
@@ -635,10 +635,10 @@ function EvaluationReviewContent() {
             <div className="p-3.5 bg-muted rounded-xl border border-border text-xs text-foreground leading-relaxed">
               <strong className="text-foreground block mb-1 flex items-center gap-1.5 font-semibold">
                 <Sparkles className="w-3.5 h-3.5 text-teal-600" />
-                Gemini Academic Code Critique:
+                AI Academic Code Critique:
               </strong>
               {evaluation?.summary ||
-                "Run 'Review Code with Gemini AI' to perform automated code inspection against this project rubric."}
+                "Run 'Review Code with AI' to perform automated code inspection against this project rubric."}
             </div>
           </div>
 
@@ -749,7 +749,7 @@ function EvaluationReviewContent() {
               aiScore: 0,
               finalScore: 0,
               percentage: 0,
-              explanation: "Click 'Review Code with Gemini AI' to generate academic analysis.",
+              explanation: "Click 'Review Code with AI' to generate academic analysis.",
               evidence: [],
               suggestions: [],
             }))).map((scoreItem, idx) => (
@@ -863,7 +863,7 @@ function EvaluationReviewContent() {
               Requirements Specification Coverage
             </h2>
             <p className="text-xs text-muted-foreground mt-1">
-              Gemini comparison between declared academic project requirements and actual implemented C codebase routines.
+              Automated AI comparison between declared academic project requirements and actual implemented C codebase routines.
             </p>
           </div>
 
@@ -980,7 +980,7 @@ function EvaluationReviewContent() {
             <div className="lg:col-span-2 bg-card rounded-[16px] border border-border p-6 shadow-sm space-y-4">
               <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-teal-600" />
-                Gemini Qualitative Git Analysis
+                AI Qualitative Git Analysis
               </h3>
               <p className="text-xs text-foreground leading-relaxed bg-muted p-4 rounded-xl border border-border">
                 {evaluation?.gitTelemetryAnalysis ||
@@ -1279,7 +1279,7 @@ function EvaluationReviewContent() {
             <div className="mt-4 p-4 bg-muted rounded-xl border border-border text-xs text-foreground leading-relaxed">
               <strong className="text-foreground block mb-1 flex items-center gap-1.5 font-semibold">
                 <Sparkles className="w-3.5 h-3.5 text-teal-600" />
-                Gemini ER & Database Architecture Evaluation:
+                AI ER & Database Architecture Evaluation:
               </strong>
               {currentERSubmission?.aiAnalysis?.summary ||
                 "Comprehensive relational architecture modeling symposium events, real-time sensor telemetry, and attendee registrations. Normalization conforms to 3NF standards with well-isolated attributes. Please review foreign key constraints and index coverage in database/schema.sql."}
@@ -1686,7 +1686,7 @@ function EvaluationReviewContent() {
                   Code Snippet / Architectural Context
                 </h4>
                 <div className="p-3 bg-slate-950 text-slate-100 rounded-xl font-mono text-xs overflow-x-auto">
-                  <pre>{inspectingEvidence.snippet || "// Routine verified under Gemini AST code review."}</pre>
+                  <pre>{inspectingEvidence.snippet || "// Routine verified under AI AST code review."}</pre>
                 </div>
               </div>
 
