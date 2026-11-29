@@ -986,7 +986,7 @@ export default function DashboardOverviewPage() {
                     {pendingPasswordCount} pending 1st login
                   </span>
                 ) : (
-                  <span className="text-xs text-accent font-medium">100% verified</span>
+                  <span className="text-xs text-muted-foreground">Faculty staff</span>
                 )}
               </div>
               <div className="mt-3 pt-3 border-t border-border flex items-center justify-between text-xs text-accent font-semibold group-hover:text-accent-hover">
@@ -1011,7 +1011,7 @@ export default function DashboardOverviewPage() {
                 <span className="text-3xl font-extrabold text-foreground font-mono tabular-nums tracking-tight">
                   {students.length}
                 </span>
-                <span className="text-xs text-accent font-medium">Enrolled</span>
+                <span className="text-xs text-muted-foreground">Enrolled</span>
               </div>
               <div className="mt-3 pt-3 border-t border-border flex items-center justify-between text-xs text-accent font-semibold group-hover:text-accent-hover">
                 <span>Student directory</span>
