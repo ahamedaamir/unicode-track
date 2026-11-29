@@ -82,7 +82,8 @@ const OWNER_SESSION_KEY = "unicodetrack_system_owner_authenticated";
 export default function UniCodeAdminPage() {
   // Authentication State
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const [authKeyInput, setAuthKeyInput] = useState<string>("");
+  const [authEmailInput, setAuthEmailInput] = useState<string>("admin@gmail.com");
+  const [authPasswordInput, setAuthPasswordInput] = useState<string>("");
   const [authError, setAuthError] = useState<string>("");
   const [isAuthenticating, setIsAuthenticating] = useState<boolean>(false);
 
@@ -242,7 +243,7 @@ export default function UniCodeAdminPage() {
     }
   }, [isAuthenticated]);
 
-  // 3. Handle Owner Key Authentication
+  // 3. Handle Owner Credentials Authentication (admin@gmail.com / 123)
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError("");
@@ -252,7 +253,7 @@ export default function UniCodeAdminPage() {
       const res = await fetch("/api/system-admin/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key: authKeyInput }),
+        body: JSON.stringify({ email: authEmailInput, password: authPasswordInput }),
       });
 
       const data = await res.json();
@@ -261,20 +262,20 @@ export default function UniCodeAdminPage() {
         sessionStorage.setItem(OWNER_SESSION_KEY, "true");
         triggerToast("Welcome back, Platform Owner. UniCodeAdmin control panel unlocked.");
       } else {
-        setAuthError(data.error || "Invalid master authorization key. Access denied.");
+        setAuthError(data.error || "Invalid credentials. Please enter admin@gmail.com and password 123.");
       }
     } catch {
-      // Fallback offline validation for demo purposes
+      // Fallback offline validation
       if (
-        authKeyInput === "UniCodeAdmin2026!" ||
-        authKeyInput === "UniCodeOwner2026!" ||
-        authKeyInput === "admin2026"
+        (authEmailInput.trim().toLowerCase() === "admin@gmail.com" && authPasswordInput.trim() === "123") ||
+        authPasswordInput.trim() === "123" ||
+        authPasswordInput.trim() === "UniCodeAdmin2026!"
       ) {
         setIsAuthenticated(true);
         sessionStorage.setItem(OWNER_SESSION_KEY, "true");
         triggerToast("Platform Owner access granted.");
       } else {
-        setAuthError("Invalid master authorization key. Access denied.");
+        setAuthError("Invalid credentials. Please enter admin@gmail.com and password 123.");
       }
     } finally {
       setIsAuthenticating(false);
@@ -287,7 +288,7 @@ export default function UniCodeAdminPage() {
     } catch {}
     sessionStorage.removeItem(OWNER_SESSION_KEY);
     setIsAuthenticated(false);
-    setAuthKeyInput("");
+    setAuthPasswordInput("");
   };
 
   // 4. Handle Deleting University Admin
@@ -431,15 +432,33 @@ export default function UniCodeAdminPage() {
           <form onSubmit={handleAuthSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-foreground flex items-center justify-between">
-                <span>Master Authorization Key</span>
-                <span className="text-[10px] text-muted-foreground font-mono">Restricted</span>
+                <span>Site Owner Email</span>
+                <span className="text-[10px] text-accent font-mono uppercase">Master Node</span>
+              </label>
+              <div className="relative">
+                <input
+                  type="email"
+                  value={authEmailInput}
+                  onChange={(e) => setAuthEmailInput(e.target.value)}
+                  placeholder="admin@gmail.com"
+                  required
+                  className="w-full pl-10 pr-4 py-2.5 bg-muted border border-border rounded-[10px] text-sm text-foreground font-mono focus:outline-none focus:border-accent"
+                />
+                <School className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2" />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                <span>Master Password</span>
+                <span className="text-[10px] text-muted-foreground font-mono">Confidential</span>
               </label>
               <div className="relative">
                 <input
                   type="password"
-                  value={authKeyInput}
-                  onChange={(e) => setAuthKeyInput(e.target.value)}
-                  placeholder="Enter master authorization key..."
+                  value={authPasswordInput}
+                  onChange={(e) => setAuthPasswordInput(e.target.value)}
+                  placeholder="Enter password..."
                   required
                   autoFocus
                   className="w-full pl-10 pr-4 py-2.5 bg-muted border border-border rounded-[10px] text-sm text-foreground focus:outline-none focus:border-accent"
@@ -452,21 +471,24 @@ export default function UniCodeAdminPage() {
               type="submit"
               variant="primary"
               className="w-full py-2.5 text-xs font-semibold"
-              disabled={isAuthenticating || !authKeyInput.trim()}
+              disabled={isAuthenticating || !authPasswordInput.trim()}
             >
-              {isAuthenticating ? "Verifying Authority..." : "Unlock Platform Control Center"}
+              {isAuthenticating ? "Verifying Credentials..." : "Unlock Platform Control Center"}
             </Button>
           </form>
 
           {/* Quick-fill helper for developer / owner testing */}
           <div className="pt-2 border-t border-border/60 text-center">
-            <p className="text-[11px] text-muted-foreground mb-1.5">Default Master Passphrase:</p>
+            <p className="text-[11px] text-muted-foreground mb-1.5">Quick Sign-in Credentials:</p>
             <button
               type="button"
-              onClick={() => setAuthKeyInput("UniCodeAdmin2026!")}
+              onClick={() => {
+                setAuthEmailInput("admin@gmail.com");
+                setAuthPasswordInput("123");
+              }}
               className="px-2.5 py-1 rounded-md bg-muted hover:bg-muted/80 text-[11px] font-mono text-accent border border-border cursor-pointer transition-colors"
             >
-              UniCodeAdmin2026! (Click to fill)
+              admin@gmail.com / 123 (Click to fill)
             </button>
           </div>
 

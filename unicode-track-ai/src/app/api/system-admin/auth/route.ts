@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createSessionToken } from "@/lib/auth/session";
 
 const OWNER_PASSWORDS = [
+  "123",
   process.env.SYSTEM_OWNER_KEY,
   "UniCodeAdmin2026!",
   "UniCodeOwner2026!",
@@ -12,22 +13,27 @@ const OWNER_PASSWORDS = [
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { key, email } = body;
+    const { key, password, email } = body;
 
-    const providedKey = (key || "").trim();
-    const providedEmail = (email || "owner@unicodetrack.com").trim().toLowerCase();
+    const providedPassword = (password || key || "").trim();
+    const providedEmail = (email || "").trim().toLowerCase();
 
-    const isValid = OWNER_PASSWORDS.some((p) => p === providedKey);
+    // Owner credentials requested: admin@gmail.com and password 123
+    const isDirectMatch =
+      (providedEmail === "admin@gmail.com" || !providedEmail || providedEmail === "owner@unicodetrack.com") &&
+      (providedPassword === "123" || OWNER_PASSWORDS.some((p) => p === providedPassword));
 
-    if (!isValid) {
+    const isKeyValid = isDirectMatch || OWNER_PASSWORDS.some((p) => p === providedPassword);
+
+    if (!isKeyValid) {
       return NextResponse.json(
-        { success: false, error: "Invalid master authorization key. Access denied." },
+        { success: false, error: "Invalid credentials. Please enter admin@gmail.com and password 123." },
         { status: 401 }
       );
     }
 
     const token = await createSessionToken({
-      email: providedEmail,
+      email: providedEmail || "admin@gmail.com",
       role: "admin",
       name: "UniCodeTrack Platform Owner",
       universityName: "UniCodeTrack Global Platform",
@@ -39,7 +45,7 @@ export async function POST(req: NextRequest) {
       message: "Platform Owner authenticated successfully.",
       user: {
         role: "system_owner",
-        email: providedEmail,
+        email: providedEmail || "admin@gmail.com",
         name: "UniCodeTrack Platform Owner",
         authenticatedAt: new Date().toISOString(),
       },
