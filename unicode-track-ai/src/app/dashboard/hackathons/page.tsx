@@ -1873,7 +1873,7 @@ function SubmitProjectModal({
                     handleAddTech();
                   }
                 }}
-                placeholder="Add tech (e.g. Gemini 1.5, PyTorch, Docker)"
+                placeholder="Add tech (e.g. Next.js, PyTorch, Docker)"
                 className="flex-1 bg-muted border border-border rounded-[10px] px-3 py-1.5 text-xs text-foreground focus:outline-none focus:border-accent"
               />
               <Button type="button" variant="secondary" size="sm" onClick={handleAddTech}>

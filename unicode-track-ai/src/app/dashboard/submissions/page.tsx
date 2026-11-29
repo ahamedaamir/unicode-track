@@ -350,7 +350,7 @@ export default function SubmissionsPage() {
                           </span>
                         )}
                         {sub.aiAnalyzed && (
-                          <span className="text-[10px] bg-purple-50 text-purple-700 px-1.5 py-0.5 rounded border border-purple-200 font-semibold" title="Gemini AI Analysis Ready">
+                          <span className="text-[10px] bg-purple-50 text-purple-700 px-1.5 py-0.5 rounded border border-purple-200 font-semibold" title="AI Analysis Ready">
                             AI
                           </span>
                         )}
@@ -452,7 +452,7 @@ export default function SubmissionsPage() {
                 <div className="flex items-center justify-between">
                   <span className="font-bold flex items-center gap-1.5">
                     <Sparkles className="w-4 h-4 text-purple-600" />
-                    Gemini 2.5 Flash Evaluation Summary
+                    UniCodeTrack AI Evaluation Summary
                   </span>
                   <span className="font-mono text-purple-700 font-bold">Suggested: 92/100</span>
                 </div>

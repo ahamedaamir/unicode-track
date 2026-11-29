@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
     const apiKey = getGeminiApiKey();
     if (!apiKey) {
       return NextResponse.json(
-        { success: false, error: "Gemini API key is not configured in environment variables." },
+        { success: false, error: "AI Evaluation API key is not configured in environment variables." },
         { status: 500 }
       );
     }
@@ -106,7 +106,7 @@ Return STRICTLY a JSON object matching this schema (no markdown formatting, no b
 
     if (!result?.text) {
       return NextResponse.json(
-        { success: false, error: "Empty response from Gemini AI during evaluation." },
+        { success: false, error: "Empty response from AI engine during evaluation." },
         { status: 500 }
       );
     }
@@ -137,7 +137,7 @@ Return STRICTLY a JSON object matching this schema (no markdown formatting, no b
   } catch (error: any) {
     console.error("Evaluation API error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to evaluate project with Gemini AI." },
+      { success: false, error: error.message || "Failed to evaluate project with AI engine." },
       { status: 500 }
     );
   }

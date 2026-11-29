@@ -1252,7 +1252,7 @@ export default function UniCodeAdminPage() {
                     <Sparkles className="w-4 h-4 text-purple-400" />
                   </div>
                   <p className="text-[11px] text-muted-foreground">
-                    Google Gemini 2.5/3.5 Flash for automated code grading & marks evaluation.
+                    Advanced AI Engine for automated code grading & marks evaluation.
                   </p>
                   <span className="inline-block mt-2 px-2 py-0.5 rounded text-[10px] bg-purple-500/10 text-purple-400 font-mono">
                     OPERATIONAL

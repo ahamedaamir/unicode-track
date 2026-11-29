@@ -100,7 +100,7 @@ export const STUDENT_NOTIFICATIONS = [
   {
     id: "n1",
     title: "AI Advisory Review Ready for CS3021",
-    desc: "Gemini generated 5 advisory observations on your latest pull request.",
+    desc: "AI generated 5 advisory observations on your latest pull request.",
     time: "18m ago",
     unread: true,
     category: "AI Review",

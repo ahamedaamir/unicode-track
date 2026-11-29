@@ -117,7 +117,7 @@ export default function EvaluationsAndMarksPage() {
   // File Code Inspector State
   const [activeFileIndex, setActiveFileIndex] = useState<number>(0);
 
-  // Gemini Auto-Detect Runner State
+  // AI Auto-Detect Runner State
   const [isRunnerActive, setIsRunnerActive] = useState<boolean>(false);
   const [detectedLanguage, setDetectedLanguage] = useState<string | null>(null);
   const [terminalOutput, setTerminalOutput] = useState<string>("$ \n");
@@ -207,17 +207,17 @@ export default function EvaluationsAndMarksPage() {
   };
 
   // --------------------------------------------------------------------------
-  // GEMINI AUTO-DETECT LANGUAGE & RUN IN SANDBOX
+  // AI AUTO-DETECT LANGUAGE & RUN IN SANDBOX
   // --------------------------------------------------------------------------
-  const runProjectWithGeminiAutoDetect = async () => {
+  const runProjectWithAiAutoDetect = async () => {
     if (!currentProject || !currentProject.files.length) return;
 
     setIsRunnerActive(true);
     setTerminalOutput(
-      `$ [Gemini AI Language Detective]: Inspecting repository files...\n`
+      `$ [UniCodeTrack AI Detective]: Inspecting repository files...\n`
     );
 
-    // 1. Analyze files to infer language (Gemini thinking simulation)
+    // 1. Analyze files to infer language (AI thinking simulation)
     const files = currentProject.files;
     const hasC = files.some((f) => f.name.endsWith(".c") || f.name.endsWith(".h"));
     const hasPy = files.some((f) => f.name.endsWith(".py"));
@@ -242,11 +242,11 @@ export default function EvaluationsAndMarksPage() {
 
     setDetectedLanguage(langName);
 
-    // Step 2: Display Gemini AI analysis in terminal
+    // Step 2: Display AI analysis in terminal
     await new Promise((r) => setTimeout(r, 600));
 
     const initialLog =
-      `$ [Gemini AI Language Detective]: Inspected files (${files.map((f) => f.name).join(", ")})\n` +
+      `$ [UniCodeTrack AI Detective]: Inspected files (${files.map((f) => f.name).join(", ")})\n` +
       `$ Inferred Target Runtime: ${langName}\n` +
       `$ ${commandStr}\n` +
       `Compiling and executing in sandbox...\n\n`;
@@ -294,7 +294,7 @@ export default function EvaluationsAndMarksPage() {
   };
 
   // --------------------------------------------------------------------------
-  // AI EVALUATION: 3-SECOND LOADER WITH GEMINI CRITERIA MATCHING
+  // AI EVALUATION: 3-SECOND LOADER WITH AI CRITERIA MATCHING
   // --------------------------------------------------------------------------
   const runAiEvaluation = () => {
     if (!currentProject || !selectedTarget) return;
@@ -907,17 +907,17 @@ export default function EvaluationsAndMarksPage() {
             </p>
             <button className="proj-btn p text-xs font-semibold px-4 py-2 opacity-85 cursor-not-allowed">
               <span className="sp2"></span>
-              Evaluating with Gemini AI…
+              Evaluating with AI Engine…
             </button>
           </div>
         ) : !targetResult ? (
           <div className="py-6 space-y-3">
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Gemini compares each requirement with this{" "}
+              The AI engine compares each requirement with this{" "}
               {isGroup ? "group" : "student"}&apos;s code and reports, then suggests marks.
             </p>
             <button className="proj-btn p text-xs font-semibold" onClick={runAiEvaluation}>
-              Evaluate with Gemini
+              Evaluate with AI
             </button>
           </div>
         ) : (
@@ -1115,8 +1115,8 @@ export default function EvaluationsAndMarksPage() {
           </pre>
         </div>
 
-        {/* 5. Gemini AI Auto-Detect Runtime Runner & Terminal Console */}
-        <div className="proj-sec">Run Project (Gemini Auto-Detect)</div>
+        {/* 5. AI Auto-Detect Runtime Runner & Terminal Console */}
+        <div className="proj-sec">Run Project (AI Auto-Detect)</div>
         <div className="proj-card mb-6">
           <div className="proj-row mb-3">
             <div className="flex items-center gap-2">
@@ -1130,7 +1130,7 @@ export default function EvaluationsAndMarksPage() {
               </span>
             ) : (
               <span className="proj-tag" style={{ margin: 0 }}>
-                Gemini Auto-Detect Ready
+                AI Auto-Detect Ready
               </span>
             )}
           </div>
@@ -1146,12 +1146,12 @@ export default function EvaluationsAndMarksPage() {
             <button
               className="proj-btn p flex items-center gap-1.5"
               disabled={isRunnerActive}
-              onClick={runProjectWithGeminiAutoDetect}
+              onClick={runProjectWithAiAutoDetect}
             >
               <Play className={`w-3.5 h-3.5 fill-current ${isRunnerActive ? "animate-spin" : ""}`} />
               {isRunnerActive
-                ? "Gemini Analyzing & Executing..."
-                : "▶ Run Project (Gemini Auto-Detect)"}
+                ? "AI Analyzing & Executing..."
+                : "▶ Run Project (AI Auto-Detect)"}
             </button>
             <button
               className="proj-btn"

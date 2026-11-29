@@ -108,7 +108,7 @@ export function CreateProjectPrototypeForm({
         );
       }
     } catch (err: any) {
-      setExtractionError(err?.message || "Failed to extract student groups with Gemini AI.");
+      setExtractionError(err?.message || "Failed to extract student groups with AI.");
     } finally {
       setIsExtractingPdf(false);
     }
@@ -335,7 +335,7 @@ export function CreateProjectPrototypeForm({
 
       const newProjectId = result.project.id;
 
-      // If group project: seed initial group workspaces using real groups extracted from PDF by Gemini AI
+      // If group project: seed initial group workspaces using real groups extracted from PDF by AI
       if (type === "group" && setProjectGroups) {
         let groupsToUse = extractedGroups;
 
@@ -708,7 +708,7 @@ export function CreateProjectPrototypeForm({
             <br />
             <span className="text-muted-foreground text-xs">
               {isExtractingPdf
-                ? "Scanning and extracting groups with Gemini AI..."
+                ? "Scanning and extracting groups with AI..."
                 : pdfName
                 ? "Click to replace PDF or Image"
                 : "Click to choose a PDF or Image file (PNG, JPG, WEBP)"}
@@ -719,7 +719,7 @@ export function CreateProjectPrototypeForm({
             <div className="p-4 rounded-[12px] bg-accent/10 border border-accent/30 text-accent flex items-center gap-3 animate-pulse">
               <span className="w-2.5 h-2.5 rounded-full bg-accent animate-ping" />
               <div className="text-xs">
-                <p className="font-semibold">Gemini AI is reading and scanning the group roster / image table...</p>
+                <p className="font-semibold">AI is reading and scanning the group roster / image table...</p>
                 <p className="text-muted-foreground text-[11px]">Extracting student groups, IDs, and team members.</p>
               </div>
             </div>
@@ -735,7 +735,7 @@ export function CreateProjectPrototypeForm({
             <div className="p-4 rounded-[14px] bg-card border border-emerald-500/30 text-foreground space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="text-emerald-400 font-bold text-sm">✓ Gemini AI Extracted</span>
+                  <span className="text-emerald-400 font-bold text-sm">✓ AI Auto-Extracted</span>
                   <span className="text-xs text-muted-foreground">
                     ({extractedGroups.length} groups, {extractedGroups.reduce((acc, g) => acc + (g.members?.length || 0), 0)} students)
                   </span>

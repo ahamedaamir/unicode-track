@@ -554,7 +554,7 @@ function ProjectDetailContent() {
               {project.requirementsSource === "ai" ? (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30">
                   <Sparkles className="w-3.5 h-3.5 text-teal-400" />
-                  Gemini 2.5 Flash Generated
+                  UniCodeTrack AI Generated
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-950/60 text-indigo-300 border border-indigo-800/60">

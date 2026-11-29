@@ -24,7 +24,7 @@ const FEEDBACK_ITEMS = [
   {
     id: "fb-2",
     project: "CS3021 • Distributed Campus Library",
-    author: "Gemini AI Reviewer",
+    author: "UniCodeTrack AI Reviewer",
     type: "ai" as const,
     time: "3 hours ago",
     message:

@@ -206,7 +206,7 @@ Ensure "awardedMarks" is an integer or float between 0 and "maxMarks" for that q
     });
   } catch (err: any) {
     return NextResponse.json(
-      { success: false, error: err?.message || "Internal server error during quiz evaluation with Gemini AI." },
+      { success: false, error: err?.message || "Internal server error during quiz evaluation with AI engine." },
       { status: 500 }
     );
   }
