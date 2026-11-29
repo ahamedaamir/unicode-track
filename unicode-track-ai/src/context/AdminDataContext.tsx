@@ -246,8 +246,14 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
             setActiveAdminEmail(parsed.email.trim().toLowerCase());
           } else if (parsed.role === "lecturer") {
             setActiveLecturerEmail(parsed.email.trim().toLowerCase());
+            if (parsed.adminEmail) {
+              setActiveAdminEmail(parsed.adminEmail.trim().toLowerCase());
+            }
           } else if (parsed.role === "student") {
             setActiveStudentEmail(parsed.email.trim().toLowerCase());
+            if (parsed.adminEmail) {
+              setActiveAdminEmail(parsed.adminEmail.trim().toLowerCase());
+            }
           }
         }
       }
@@ -395,7 +401,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
               hasChangedDefaultPassword: Boolean(l.has_changed_default_password),
               defaultPassword: l.default_password || "",
               createdAt: l.created_at ? l.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
-              adminEmail: l.admin_email || "admin@university.edu",
+              adminEmail: l.admin_email || "",
             }));
           if (dbLecturers.length > 0) {
             setMasterLecturers((prev) => {

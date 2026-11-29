@@ -105,8 +105,18 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             if (data.user.role) {
               sessionStorage.setItem("unicodetrack_pending_user_role", data.user.role);
             }
-            if (data.user.email && data.user.role === "admin") {
-              sessionStorage.setItem("unicodetrack_active_admin_email", data.user.email);
+            if (data.user.role === "admin") {
+              sessionStorage.setItem("unicodetrack_active_admin_email", data.user.email || "");
+            } else if (data.user.role === "lecturer") {
+              sessionStorage.setItem("unicodetrack_active_lecturer_email", data.user.email || "");
+              if (data.user.adminEmail) {
+                sessionStorage.setItem("unicodetrack_active_admin_email", data.user.adminEmail);
+              }
+            } else if (data.user.role === "student") {
+              sessionStorage.setItem("unicodetrack_active_student_email", data.user.email || "");
+              if (data.user.adminEmail) {
+                sessionStorage.setItem("unicodetrack_active_admin_email", data.user.adminEmail);
+              }
             }
           } catch {}
 

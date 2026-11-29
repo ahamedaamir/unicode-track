@@ -11,9 +11,8 @@ export async function middleware(req: NextRequest) {
 
   // 1. Check if accessing protected dashboard routes
   const isDashboardRoute = pathname === "/dashboard" || pathname.startsWith("/dashboard/");
-  const isChangePasswordRoute = pathname === "/change-password";
 
-  if (isDashboardRoute || isChangePasswordRoute) {
+  if (isDashboardRoute) {
     const sessionCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
     const session = sessionCookie ? await verifySessionToken(sessionCookie) : null;
 
@@ -87,7 +86,6 @@ export const config = {
   matcher: [
     "/dashboard",
     "/dashboard/:path*",
-    "/change-password",
     "/login",
     "/register",
   ],

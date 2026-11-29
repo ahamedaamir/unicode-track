@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
               email: trimmedEmail,
               role: "lecturer",
               name: lecturerData.name || "Academic Lecturer",
-              adminEmail: lecturerData.admin_email || "admin@university.edu",
+              adminEmail: lecturerData.admin_email || "",
             });
 
             const response = NextResponse.json({
@@ -128,7 +128,7 @@ export async function POST(req: NextRequest) {
                 role: "lecturer",
                 name: lecturerData.name || "Academic Lecturer",
                 position: lecturerData.position,
-                adminEmail: lecturerData.admin_email || "admin@university.edu",
+                adminEmail: lecturerData.admin_email || "",
                 hasChangedDefaultPassword: Boolean(lecturerData.has_changed_default_password),
               },
             });
