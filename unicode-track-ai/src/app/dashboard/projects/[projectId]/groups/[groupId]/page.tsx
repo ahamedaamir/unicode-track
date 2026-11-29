@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -41,11 +41,7 @@ import {
 import { useAdminData } from "@/context/AdminDataContext";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
-import { 
-  SAMPLE_C_PROJECT_FILES, 
-  SAMPLE_PULL_REQUESTS,
-  RepositoryFileNode 
-} from "@/services/github/repositories";
+import { RepositoryFileNode } from "@/services/github/repositories";
 
 function LecturerGroupReviewContent() {
   const params = useParams();
@@ -100,138 +96,201 @@ function LecturerGroupReviewContent() {
   const [feedbackScore, setFeedbackScore] = useState("92");
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
+  // ---- Real GitHub data state ----
+  const [realBranches, setRealBranches] = useState<{
+    name: string;
+    isDefault: boolean;
+    latestCommitHash: string;
+    latestCommitMessage: string;
+    updatedAt: string;
+  }[]>([]);
+  const [realCommits, setRealCommits] = useState<{
+    hash: string;
+    shortHash: string;
+    message: string;
+    author: string;
+    date: string;
+    branch: string;
+  }[]>([]);
+  const [realPullRequests, setRealPullRequests] = useState<{
+    id: string;
+    number: number;
+    title: string;
+    description: string;
+    status: "open" | "merged" | "closed";
+    reviewStatus: "approved" | "changes_requested" | "pending";
+    author: string;
+    sourceBranch: string;
+    targetBranch: string;
+    additions: number;
+    deletions: number;
+    changedFilesCount: number;
+    reviewer?: string;
+    reviewComments?: string;
+  }[]>([]);
+  const [realActivityEvents, setRealActivityEvents] = useState<{
+    id: string;
+    user: string;
+    role: string;
+    action: string;
+    target: string;
+    time: string;
+    icon: "commit" | "pr" | "review" | "repo";
+    detail: string;
+  }[]>([]);
+  const [realFileTree, setRealFileTree] = useState<RepositoryFileNode[]>([]);
+  const [isLoadingGitHub, setIsLoadingGitHub] = useState(false);
+
+  // Fetch real GitHub data when group has a repoUrl
+  const fetchRealGitHubData = useCallback(async () => {
+    const repoUrl = (targetGroup?.repoUrl || "").trim();
+    if (!repoUrl) return;
+    setIsLoadingGitHub(true);
+    try {
+      const res = await fetch(
+        `/api/github/repository?repoUrl=${encodeURIComponent(repoUrl)}`
+      );
+      const json = await res.json();
+      if (json.success && json.data) {
+        const data = json.data;
+
+        // Map branches
+        if (Array.isArray(data.branches) && data.branches.length > 0) {
+          setRealBranches(
+            data.branches.map((b: { name: string; isDefault: boolean; latestCommit?: { sha?: string; message?: string; date?: string } }) => ({
+              name: b.name,
+              isDefault: b.isDefault,
+              latestCommitHash: b.latestCommit?.sha?.slice(0, 7) || "",
+              latestCommitMessage: b.latestCommit?.message || "",
+              updatedAt: b.latestCommit?.date
+                ? new Date(b.latestCommit.date).toLocaleString()
+                : "",
+            }))
+          );
+        }
+
+        // Map commits
+        if (Array.isArray(data.commits) && data.commits.length > 0) {
+          setRealCommits(
+            data.commits.map((c: { sha: string; message: string; author?: { name?: string; login?: string }; date: string }) => ({
+              hash: c.sha,
+              shortHash: c.sha.slice(0, 7),
+              message: c.message,
+              author: c.author?.name || c.author?.login || "Unknown",
+              date: c.date,
+              branch: data.repository?.defaultBranch || "main",
+            }))
+          );
+        }
+
+        // Map pull requests
+        if (Array.isArray(data.pullRequests) && data.pullRequests.length > 0) {
+          setRealPullRequests(
+            data.pullRequests.map((pr: { id?: string | number; number: number; title: string; body?: string; state: string; merged?: boolean; user?: { login?: string }; head?: { ref?: string }; base?: { ref?: string }; additions?: number; deletions?: number; changed_files?: number; changedFiles?: number; reviewComments?: string }) => ({
+              id: String(pr.id || pr.number),
+              number: pr.number,
+              title: pr.title,
+              description: pr.body || "",
+              status: pr.merged
+                ? ("merged" as const)
+                : pr.state === "open"
+                ? ("open" as const)
+                : ("closed" as const),
+              reviewStatus: "pending" as const,
+              author: pr.user?.login || "Unknown",
+              sourceBranch: pr.head?.ref || "feature",
+              targetBranch: pr.base?.ref || "main",
+              additions: pr.additions || 0,
+              deletions: pr.deletions || 0,
+              changedFilesCount: pr.changed_files || pr.changedFiles || 0,
+              reviewComments: pr.reviewComments,
+            }))
+          );
+        }
+
+        // Map activity events from commits
+        if (Array.isArray(data.commits) && data.commits.length > 0) {
+          setRealActivityEvents(
+            data.commits.slice(0, 10).map((c: { sha: string; message: string; author?: { name?: string; login?: string }; date: string }, i: number) => ({
+              id: `act-${i}`,
+              user: c.author?.name || c.author?.login || "Unknown",
+              role: i === 0 ? "Team Lead" : "Member",
+              action: "pushed commit to",
+              target: `branch: ${data.repository?.defaultBranch || "main"}`,
+              time: new Date(c.date).toLocaleString(),
+              icon: "commit" as const,
+              detail: `Commit: "${c.message}" (${c.sha.slice(0, 7)})`,
+            }))
+          );
+        }
+
+        // Map file tree
+        if (Array.isArray(data.files) && data.files.length > 0) {
+          setRealFileTree(data.files);
+          // Auto-select first file
+          const findFirst = (nodes: RepositoryFileNode[]): RepositoryFileNode | null => {
+            for (const n of nodes) {
+              if (n.type === "file") return n;
+              if (n.children) {
+                const found = findFirst(n.children);
+                if (found) return found;
+              }
+            }
+            return null;
+          };
+          const firstFile = findFirst(data.files);
+          if (firstFile) setSelectedFile(firstFile);
+        }
+      }
+    } catch (err) {
+      console.warn("Failed to fetch real GitHub data:", err);
+    } finally {
+      setIsLoadingGitHub(false);
+    }
+  }, [targetGroup?.repoUrl]);
+
+  useEffect(() => {
+    fetchRealGitHubData();
+  }, [fetchRealGitHubData]);
+  // ---- End real GitHub data ----
+
   // Code review file tree state
-  const [selectedFile, setSelectedFile] = useState<RepositoryFileNode>(
-    SAMPLE_C_PROJECT_FILES[0]?.children?.[0] || SAMPLE_C_PROJECT_FILES[0]
-  );
+  const [selectedFile, setSelectedFile] = useState<RepositoryFileNode | null>(null);
   const [selectedBranch, setSelectedBranch] = useState("main");
   const [copiedCode, setCopiedCode] = useState(false);
 
   // Copy code handler
   const handleCopyCode = () => {
-    if (!selectedFile.content) return;
+    if (!selectedFile?.content) return;
     navigator.clipboard.writeText(selectedFile.content);
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  // Branches dataset
-  const branches = (group?.branches && group.branches.length > 0) ? group.branches : [
-    {
-      name: "main",
-      isDefault: true,
-      latestCommitHash: "7b4c89a",
-      latestCommitMessage: "feat(core): implement high-throughput circular queue buffer",
-      updatedAt: "2 hours ago",
-    },
-    {
-      name: "feature/telemetry-buffer",
-      isDefault: false,
-      latestCommitHash: "4e9d12f",
-      latestCommitMessage: "feat(scanner): edge packet validation routine",
-      updatedAt: "5 hours ago",
-    },
-    {
-      name: "dev",
-      isDefault: false,
-      latestCommitHash: "1a8e34c",
-      latestCommitMessage: "test: unit tests for packet serialization in C",
-      updatedAt: "1 day ago",
-    },
-  ];
+  // Branches dataset - use real data, fall back to group data, then empty
+  const branches = realBranches.length > 0 ? realBranches : (group?.branches && group.branches.length > 0) ? group.branches.map(b => ({
+    name: b.name,
+    isDefault: b.isDefault,
+    latestCommitHash: b.latestCommitHash || "",
+    latestCommitMessage: b.latestCommitMessage || "",
+    updatedAt: b.updatedAt || "",
+  })) : [];
 
-  // Commits dataset
-  const commits = (group?.commits && group.commits.length > 0) ? group.commits : [
-    {
-      hash: "7b4c89a123f0",
-      shortHash: "7b4c89a",
-      message: "feat(core): implement high-throughput circular queue buffer",
-      author: group?.members[0]?.fullName || "Alex Chen",
-      date: "2026-11-28T16:00:00.000Z",
-      branch: "main",
-    },
-    {
-      hash: "4e9d12f8821b",
-      shortHash: "4e9d12f",
-      message: "feat(db): symposium schema DDL with foreign key constraints",
-      author: group?.members[1]?.fullName || "Sarah Lin",
-      date: "2026-11-28T13:00:00.000Z",
-      branch: "main",
-    },
-    {
-      hash: "1a8e34c9902d",
-      shortHash: "1a8e34c",
-      message: "test: unit tests for packet serialization in C",
-      author: group?.members[2]?.fullName || "Priya Patel",
-      date: "2026-11-27T18:00:00.000Z",
-      branch: "dev",
-    },
-    {
-      hash: "9f3b21c441a0",
-      shortHash: "9f3b21c",
-      message: "docs: update system architecture and C API telemetry guide",
-      author: group?.members[0]?.fullName || "Alex Chen",
-      date: "2026-11-26T18:00:00.000Z",
-      branch: "main",
-    },
-  ];
+  // Commits dataset - use real data, fall back to group data, then empty
+  const commits = realCommits.length > 0 ? realCommits : (group?.commits && group.commits.length > 0) ? group.commits.map(c => ({
+    hash: c.hash,
+    shortHash: c.shortHash,
+    message: c.message,
+    author: c.author,
+    date: c.date,
+    branch: c.branch || group?.defaultBranch || "main",
+  })) : [];
 
-  // Pull Requests dataset
-  const pullRequests = (group?.pullRequests && group.pullRequests.length > 0) ? group.pullRequests : SAMPLE_PULL_REQUESTS;
+  // Pull Requests dataset - use real data, fall back to group data, then empty
+  const pullRequests = realPullRequests.length > 0 ? realPullRequests : (group?.pullRequests && group.pullRequests.length > 0) ? group.pullRequests : [];
 
-  // Real-time activity updates stream
-  const activityEvents = [
-    {
-      id: "act-1",
-      user: group?.members[0]?.fullName || "Alex Chen",
-      role: "Team Lead",
-      action: "pushed 4 new commits to",
-      target: `branch: ${selectedBranch}`,
-      time: "25 mins ago",
-      icon: "commit" as const,
-      detail: 'Latest commit: "feat(core): circular buffer overflow check and CRC16 checksum"',
-    },
-    {
-      id: "act-2",
-      user: group?.members[2]?.fullName || "Priya Patel",
-      role: "Member",
-      action: "opened Pull Request #16:",
-      target: '"feat(qr): edge sensor anomaly alert routine"',
-      time: "2 hours ago",
-      icon: "pr" as const,
-      detail: "Requested review from Course Supervisor. 2 files changed (+64 / -12).",
-    },
-    {
-      id: "act-3",
-      user: "Course Supervisor",
-      role: "Course Supervisor",
-      action: "approved Pull Request #14:",
-      target: '"feat(core): implement circular buffer packet enqueue"',
-      time: "1 day ago",
-      icon: "review" as const,
-      detail: "Code review passed: Clean memory bounds checking.",
-    },
-    {
-      id: "act-4",
-      user: group?.members[1]?.fullName || "Sarah Lin",
-      role: "Member",
-      action: "pushed DDL schema script to",
-      target: "branch: feature/db-schema",
-      time: "2 days ago",
-      icon: "commit" as const,
-      detail: "Relational database schema with attendees, events, and foreign key cascades.",
-    },
-    {
-      id: "act-5",
-      user: group?.members[0]?.fullName || "Alex Chen",
-      role: "Team Lead",
-      action: "connected GitHub repository",
-      target: group?.repoUrl || "https://github.com/unicodetrack-demo/cybernova-event-hub",
-      time: "5 days ago",
-      icon: "repo" as const,
-      detail: "Repository linked with automatic sync webhook active.",
-    },
-  ];
+  // Real-time activity updates stream - use real data, fall back to empty
+  const activityEvents = realActivityEvents.length > 0 ? realActivityEvents : [];
 
   // C Program execution state
   const [stdinInput, setStdinInput] = useState("");
@@ -312,12 +371,14 @@ function LecturerGroupReviewContent() {
   const handleSync = async () => {
     setIsSyncing(true);
     await syncGroupRepo(group.id);
+    // Also re-fetch real GitHub data
+    await fetchRealGitHubData();
     setIsSyncing(false);
   };
 
   // Handle running C program
   const handleRunCProgram = async () => {
-    if (!selectedFile.content) {
+    if (!selectedFile?.content) {
       alert("Please select a valid C source file (.c) to execute.");
       return;
     }
@@ -330,9 +391,9 @@ function LecturerGroupReviewContent() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          sourceCode: selectedFile.content,
+          sourceCode: selectedFile?.content,
           stdin: stdinInput,
-          filename: selectedFile.name,
+          filename: selectedFile?.name,
         }),
       });
 
@@ -789,6 +850,14 @@ function LecturerGroupReviewContent() {
         </div>
       </div>
 
+      {/* GitHub Loading Indicator */}
+      {isLoadingGitHub && group.repoUrl && (
+        <div className="flex items-center gap-2 px-4 py-2 bg-teal-50 border border-teal-200 rounded-xl text-xs text-teal-800 font-medium">
+          <RefreshCw className="w-3.5 h-3.5 animate-spin text-teal-600" />
+          Fetching live GitHub repository data…
+        </div>
+      )}
+
       {/* ============================================================== */}
       {/* TAB 1: OVERVIEW & PROPOSAL EVALUATION                          */}
       {/* ============================================================== */}
@@ -1212,7 +1281,14 @@ function LecturerGroupReviewContent() {
 
           {/* Commits List */}
           <div className="space-y-2.5">
-            {commits.map((commit) => (
+            {commits.length === 0 ? (
+              <div className="p-8 text-center bg-muted rounded-xl border border-dashed border-border">
+                <GitCommit className="w-7 h-7 text-muted-foreground mx-auto mb-2" />
+                <p className="text-xs font-semibold text-foreground">
+                  {group.repoUrl ? (isLoadingGitHub ? "Loading commits from GitHub…" : "No commits found in this repository.") : "No GitHub repository connected yet."}
+                </p>
+              </div>
+            ) : commits.map((commit) => (
               <div
                 key={commit.hash}
                 className="p-4 rounded-xl border border-border bg-card hover:border-border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
@@ -1246,8 +1322,7 @@ function LecturerGroupReviewContent() {
                   </a>
                 </div>
               </div>
-            ))}
-          </div>
+            ))}          </div>
         </div>
       )}
 
@@ -1407,7 +1482,7 @@ function LecturerGroupReviewContent() {
               </div>
 
               <div className="space-y-1 text-xs font-mono">
-                {SAMPLE_C_PROJECT_FILES.map((node) => {
+                {(realFileTree.length > 0 ? realFileTree : []).map((node) => {
                   if (node.type === "dir") {
                     return (
                       <div key={node.path} className="space-y-1">
@@ -1421,7 +1496,7 @@ function LecturerGroupReviewContent() {
                               key={child.path}
                               onClick={() => setSelectedFile(child)}
                               className={`w-full text-left px-2 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors ${
-                                selectedFile.path === child.path
+                                selectedFile?.path === child.path
                                   ? "bg-teal-50 text-teal-800 font-bold border border-teal-200"
                                   : "text-muted-foreground hover:bg-muted"
                               }`}
@@ -1440,7 +1515,7 @@ function LecturerGroupReviewContent() {
                       key={node.path}
                       onClick={() => setSelectedFile(node)}
                       className={`w-full text-left px-2 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors ${
-                        selectedFile.path === node.path
+                        selectedFile?.path === node.path
                           ? "bg-teal-50 text-teal-800 font-bold border border-teal-200"
                           : "text-muted-foreground hover:bg-muted"
                       }`}
@@ -1450,6 +1525,11 @@ function LecturerGroupReviewContent() {
                     </button>
                   );
                 })}
+                {realFileTree.length === 0 && !isLoadingGitHub && (
+                  <p className="text-muted-foreground text-[11px] px-2 py-3">
+                    {group.repoUrl ? "Loading repository files..." : "No repository connected."}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -1458,14 +1538,14 @@ function LecturerGroupReviewContent() {
               {/* Code Viewer Header */}
               <div className="p-3.5 bg-muted border-b border-border flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono font-bold text-foreground">{selectedFile.path}</span>
+                  <span className="font-mono font-bold text-foreground">{selectedFile?.path || "No file selected"}</span>
                   <span className="text-[10px] uppercase font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
-                    {selectedFile.language || "c"}
+                    {selectedFile?.language || "—"}
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {group.repoUrl && (
+                  {group.repoUrl && selectedFile && (
                     <a
                       href={`${group.repoUrl}/blob/${selectedBranch}/${selectedFile.path}`}
                       target="_blank"
@@ -1491,7 +1571,7 @@ function LecturerGroupReviewContent() {
               {/* Code Lines Display */}
               <div className="p-5 font-mono text-xs bg-[#0B1220] text-slate-100 overflow-x-auto max-h-[460px] overflow-y-auto leading-relaxed">
                 <pre>
-                  <code>{selectedFile.content || "// Select a file to inspect source"}</code>
+                  <code>{selectedFile?.content || "// Select a file from the tree to inspect source"}</code>
                 </pre>
               </div>
             </div>
@@ -1503,7 +1583,7 @@ function LecturerGroupReviewContent() {
               <div className="flex items-center gap-2.5">
                 <Terminal className="w-5 h-5 text-teal-400" />
                 <h4 className="font-bold text-sm text-white">
-                  Sandboxed C Execution Terminal ({selectedFile.name})
+                  Sandboxed C Execution Terminal ({selectedFile?.name || "No file"})
                 </h4>
               </div>
 
@@ -1576,7 +1656,7 @@ function LecturerGroupReviewContent() {
               </div>
             ) : (
               <div className="p-6 text-center text-muted-foreground font-mono text-xs border border-dashed border-slate-800 rounded-xl">
-                Click &ldquo;Run C Program&rdquo; to compile and execute <strong>{selectedFile.name}</strong> inside the secure sandbox environment.
+                Click &ldquo;Run C Program&rdquo; to compile and execute <strong>{selectedFile?.name || "selected file"}</strong> inside the secure sandbox environment.
               </div>
             )}
           </div>

@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
-import Link from "next/link";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   FolderGit2,
   GitBranch,
@@ -18,10 +17,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Users,
-  Terminal,
-  Play,
-  Download,
-  Info,
   ChevronRight,
   ShieldCheck,
   Folder,
@@ -29,15 +24,21 @@ import {
   Code2,
   Crown,
   Sparkles,
+  GitFork,
+  Star,
+  FileSearch,
 } from "lucide-react";
 import { ProjectGroup, GroupMember } from "@/types/project";
 import { Project } from "@/types/admin";
+import { RepositoryFileNode } from "@/services/github/repositories";
 import {
-  SAMPLE_C_PROJECT_FILES,
-  SAMPLE_PULL_REQUESTS,
-  RepositoryFileNode,
-} from "@/services/github/repositories";
-import { Button } from "@/components/ui/Button";
+  FullGitHubRepositoryData,
+  GitHubRepoDetails,
+  GitHubContributor,
+  GitHubPullRequest,
+  GitHubActivityEvent,
+} from "@/services/github/client";
+import { GitHubBranch, GitHubCommit } from "@/types/project";
 import { Badge } from "@/components/ui/Badge";
 
 interface LecturerRepositoryViewerProps {
@@ -59,172 +60,178 @@ export function LecturerRepositoryViewer({
     "summary" | "branches" | "commits" | "contributions" | "source_code" | "pull_requests" | "activity"
   >(defaultTab);
 
-  const [selectedBranch, setSelectedBranch] = useState("main");
-  const [selectedFile, setSelectedFile] = useState<RepositoryFileNode>(
-    SAMPLE_C_PROJECT_FILES[0]?.children?.[0] || SAMPLE_C_PROJECT_FILES[0]
-  );
+  // Live GitHub repository state
+  const [repoData, setRepoData] = useState<FullGitHubRepositoryData | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  // Active branch & code browser state
+  const [selectedBranch, setSelectedBranch] = useState<string>(group.defaultBranch || "main");
+  const [selectedFile, setSelectedFile] = useState<RepositoryFileNode | null>(null);
+  const [fileContentCache, setFileContentCache] = useState<Record<string, string>>({});
+  const [isLoadingFile, setIsLoadingFile] = useState(false);
+
+  // Copy buttons
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
-  const [isSyncing, setIsSyncing] = useState(false);
 
-  // Branches data
-  const branches =
-    group.branches && group.branches.length > 0
-      ? group.branches
-      : [
-          {
-            name: "main",
-            isDefault: true,
-            latestCommitHash: "7b4c89a",
-            latestCommitMessage: "feat(core): implement circular buffer queue & telemetry verification",
-            updatedAt: "2 hours ago",
-          },
-          {
-            name: "feature/telemetry-sensor",
-            isDefault: false,
-            latestCommitHash: "4e9d12f",
-            latestCommitMessage: "fix(sensor): calibration routine for raw ADC temperature telemetry",
-            updatedAt: "5 hours ago",
-          },
-          {
-            name: "dev",
-            isDefault: false,
-            latestCommitHash: "1a8e34c",
-            latestCommitMessage: "test: unit tests for packet serialization in C",
-            updatedAt: "1 day ago",
-          },
-        ];
+  const rawRepoUrl = (group.repoUrl || "").trim();
 
-  // Commits data
-  const commits =
-    group.commits && group.commits.length > 0
-      ? group.commits
-      : [
-          {
-            hash: "7b4c89a24fd5e6718a23d45678901234567890ab",
-            shortHash: "7b4c89a",
-            message: "feat(core): implement high-throughput circular queue buffer",
-            author: group.members[0]?.fullName || "Alex Chen",
-            date: "2026-11-28T16:00:00.000Z",
-            branch: "main",
-          },
-          {
-            hash: "4e9d12f89cde789012345678901234567890abcd",
-            shortHash: "4e9d12f",
-            message: "feat(telemetry): add multi-sensor packet serialization in C",
-            author: group.members[1]?.fullName || "Sarah Lin",
-            date: "2026-11-28T13:00:00.000Z",
-            branch: "main",
-          },
-          {
-            hash: "a31f78bcde901234567890123456789012345678",
-            shortHash: "a31f78b",
-            message: "refactor(memory): eliminate pointer leaks in dynamic node cleanup",
-            author: group.members[2]?.fullName || "Priya Patel",
-            date: "2026-11-27T18:00:00.000Z",
-            branch: "dev",
-          },
-          {
-            hash: "8c4d21e012345678901234567890123456789012",
-            shortHash: "8c4d21e",
-            message: "docs(rubric): update README with compilation instructions & Makefile",
-            author: group.members[3]?.fullName || "Liam Davis",
-            date: "2026-11-26T18:00:00.000Z",
-            branch: "main",
-          },
-        ];
+  // Helper to fetch full repository data
+  const loadRepositoryData = useCallback(async (branchToUse?: string, isManualSync = false) => {
+    if (!rawRepoUrl) return;
 
-  // Pull Requests data
-  const pullRequests =
-    group.pullRequests && group.pullRequests.length > 0
-      ? group.pullRequests
-      : SAMPLE_PULL_REQUESTS;
+    if (isManualSync) setIsSyncing(true);
+    else setIsLoading(true);
+    setFetchError(null);
 
-  // Real-time activity events
-  const activityEvents = [
-    {
-      id: "act-1",
-      user: group.members[0]?.fullName || "Alex Chen",
-      role: "Team Lead",
-      action: "pushed 4 new commits to",
-      target: `branch: ${selectedBranch}`,
-      time: "25 mins ago",
-      icon: "commit" as const,
-      detail: 'Latest commit: "feat(core): circular buffer overflow check and CRC16 checksum"',
-    },
-    {
-      id: "act-2",
-      user: group.members[2]?.fullName || "Priya Patel",
-      role: "Member",
-      action: "opened Pull Request #16:",
-      target: '"feat(qr): edge sensor anomaly alert routine"',
-      time: "2 hours ago",
-      icon: "pr" as const,
-      detail: "Requested review from Course Supervisor. 2 files changed (+64 / -12).",
-    },
-    {
-      id: "act-3",
-      user: project?.lecturerName || "Course Supervisor",
-      role: "Course Supervisor",
-      action: "approved Pull Request #14:",
-      target: '"feat(core): implement circular buffer packet enqueue"',
-      time: "1 day ago",
-      icon: "review" as const,
-      detail: "Code review passed: Clean memory bounds checking.",
-    },
-    {
-      id: "act-4",
-      user: group.members[1]?.fullName || "Sarah Lin",
-      role: "Member",
-      action: "pushed DDL schema script to",
-      target: "branch: feature/db-schema",
-      time: "2 days ago",
-      icon: "commit" as const,
-      detail: "Relational database schema with attendees, events, and foreign key cascades.",
-    },
-    {
-      id: "act-5",
-      user: group.members[0]?.fullName || "Alex Chen",
-      role: "Team Lead",
-      action: "connected GitHub repository",
-      target: group.repoUrl || "https://github.com/unicodetrack-demo/cybernova-event-hub",
-      time: "5 days ago",
-      icon: "repo" as const,
-      detail: "Repository linked with automatic sync webhook active.",
-    },
-  ];
+    try {
+      const targetBranch = branchToUse || selectedBranch;
+      const res = await fetch(
+        `/api/github/repository?repoUrl=${encodeURIComponent(rawRepoUrl)}${
+          targetBranch ? `&branch=${encodeURIComponent(targetBranch)}` : ""
+        }`
+      );
+      const json = await res.json();
 
-  const repoUrl =
-    group.repoUrl ||
-    `https://github.com/${group.repoOwner || "unicodetrack-demo"}/${group.repoName || "project-repository"}`;
-  const repoName = group.repoName || "cybernova-event-hub";
-  const repoOwner = group.repoOwner || "unicodetrack-demo";
+      if (json.success && json.data) {
+        setRepoData(json.data);
+        if (json.data.repository?.defaultBranch && !branchToUse) {
+          setSelectedBranch(json.data.repository.defaultBranch);
+        }
 
-  // Handlers
+        // Auto-select first viewable file if not already selected
+        if (json.data.files && json.data.files.length > 0) {
+          const firstFile = findFirstFile(json.data.files);
+          if (firstFile) {
+            setSelectedFile(firstFile);
+            // Pre-fetch its content if not cached
+            loadFileContent(firstFile.path, targetBranch || json.data.repository?.defaultBranch || "main");
+          }
+        }
+      } else {
+        setFetchError(json.error || "Unable to load live GitHub repository details.");
+      }
+    } catch (err: any) {
+      console.warn("Failed to load GitHub repository details:", err);
+      setFetchError(err.message || "Network error loading GitHub repository telemetry.");
+    } finally {
+      setIsLoading(false);
+      setIsSyncing(false);
+    }
+  }, [rawRepoUrl, selectedBranch]);
+
+  // Load repository data on mount or when repoUrl changes
+  useEffect(() => {
+    if (rawRepoUrl) {
+      loadRepositoryData();
+    } else {
+      setRepoData(null);
+    }
+  }, [rawRepoUrl]);
+
+  // Helper to fetch individual file content from GitHub
+  const loadFileContent = async (filePath: string, branchName?: string) => {
+    if (!rawRepoUrl || !filePath) return;
+
+    if (fileContentCache[filePath]) {
+      return;
+    }
+
+    setIsLoadingFile(true);
+    try {
+      const activeB = branchName || selectedBranch || repoData?.repository?.defaultBranch || "main";
+      const res = await fetch(
+        `/api/github/repository?repoUrl=${encodeURIComponent(rawRepoUrl)}&path=${encodeURIComponent(
+          filePath
+        )}&branch=${encodeURIComponent(activeB)}`
+      );
+      const json = await res.json();
+
+      if (json.success && json.content !== undefined) {
+        setFileContentCache((prev) => ({ ...prev, [filePath]: json.content }));
+      }
+    } catch (err) {
+      console.warn(`Failed to fetch file content for ${filePath}:`, err);
+    } finally {
+      setIsLoadingFile(false);
+    }
+  };
+
+  // When a user selects a file from the tree
+  const handleSelectFile = (fileNode: RepositoryFileNode) => {
+    if (fileNode.type === "file") {
+      setSelectedFile(fileNode);
+      loadFileContent(fileNode.path);
+    }
+  };
+
+  // Switch branch and re-fetch tree / commits
+  const handleBranchChange = (branchName: string) => {
+    setSelectedBranch(branchName);
+    loadRepositoryData(branchName);
+  };
+
+  // Copy code handler
   const handleCopyCode = () => {
-    if (!selectedFile.content) return;
-    navigator.clipboard.writeText(selectedFile.content);
+    const content = (selectedFile && fileContentCache[selectedFile.path]) || selectedFile?.content || "";
+    if (!content) return;
+    navigator.clipboard.writeText(content);
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
+  // Copy repo URL handler
   const handleCopyUrl = () => {
-    navigator.clipboard.writeText(repoUrl);
+    if (!rawRepoUrl) return;
+    navigator.clipboard.writeText(rawRepoUrl);
     setCopiedUrl(true);
     setTimeout(() => setCopiedUrl(false), 2000);
-  };
-
-  const handleSyncRepo = () => {
-    setIsSyncing(true);
-    setTimeout(() => {
-      setIsSyncing(false);
-    }, 1200);
   };
 
   const switchToCodeTab = () => {
     setActiveTab("source_code");
     if (onBrowseCodeClick) onBrowseCodeClick();
   };
+
+  // Derived real data
+  const repoDetails: GitHubRepoDetails | null = repoData?.repository || null;
+  const branches: GitHubBranch[] = repoData?.branches || (group.branches && group.branches.length > 0 ? group.branches : []);
+  const commits: GitHubCommit[] = repoData?.commits || (group.commits && group.commits.length > 0 ? group.commits : []);
+  const contributors: GitHubContributor[] = repoData?.contributors || [];
+  const pullRequests: GitHubPullRequest[] = repoData?.pullRequests || [];
+  const fileTree: RepositoryFileNode[] = repoData?.files || [];
+  const activityEvents: GitHubActivityEvent[] = repoData?.activity || [];
+  const totalCommitsCount = repoData?.totalCommits || group.totalCommits || commits.length;
+
+  // Active file content resolution
+  const activeFileContent = selectedFile
+    ? fileContentCache[selectedFile.path] ?? selectedFile.content ?? ""
+    : "";
+
+  // --------------------------------------------------------------------------
+  // RENDER: EMPTY STATE IF NO REPOSITORY CONNECTED
+  // --------------------------------------------------------------------------
+  if (!rawRepoUrl) {
+    return (
+      <div className={`p-8 sm:p-12 text-center bg-card rounded-[18px] border border-dashed border-border space-y-4 ${className}`}>
+        <div className="w-16 h-16 rounded-2xl bg-muted/60 border border-border text-muted-foreground flex items-center justify-center mx-auto">
+          <FolderGit2 className="w-8 h-8 opacity-60" />
+        </div>
+        <div className="max-w-md mx-auto space-y-1.5">
+          <h3 className="text-base font-bold text-foreground">No GitHub Repository Connected</h3>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Students or team members have not uploaded their project repository link yet. Once linked in their workspace, live GitHub commit statistics, contributors, branches, source code, and pull requests will appear here automatically.
+          </p>
+        </div>
+        <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/50 px-3 py-1.5 rounded-full border border-border font-mono">
+          <span>Target Workspace:</span>
+          <strong className="text-foreground">{group.groupName}</strong>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`space-y-6 ${className}`}>
@@ -239,32 +246,31 @@ export function LecturerRepositoryViewer({
                 <FolderGit2 className="w-4 h-4" />
               </span>
               <span className="font-mono text-xs text-teal-400 font-bold tracking-wide">
-                {repoOwner} /
+                {repoDetails?.owner || group.repoOwner || "github"} /
               </span>
-              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white font-mono">
-                {repoName}
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-foreground font-mono">
+                {repoDetails?.name || group.repoName || rawRepoUrl.split("/").slice(-1)[0]}
               </h2>
 
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Live Sync Active
+                Live GitHub Sync Active
               </span>
             </div>
 
-            <p className="text-xs text-muted-foreground/60 font-sans max-w-2xl">
-              Connected student group repository for <strong className="text-white">{group.groupName}</strong>.
-              Supervising lecturers can view repository metadata, available branches, commit streams, team member contribution velocity, source code files, pull request reviews, and real-time activity updates.
+            <p className="text-xs text-muted-foreground font-sans max-w-2xl leading-relaxed">
+              {repoDetails?.description || `Connected student repository for ${group.groupName}.`}
             </p>
           </div>
 
           {/* TWO PRIMARY ACTIONS: Open directly on GitHub OR Browse code inside UniCodeTrack AI */}
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {/* ACTION 1: The lecturer can open the repository directly */}
+            {/* ACTION 1: Open repository directly on GitHub */}
             <a
-              href={repoUrl}
+              href={rawRepoUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm border border-slate-700"
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-muted hover:bg-muted/80 text-foreground rounded-xl text-xs font-bold transition-all shadow-sm border border-border"
               title="Open repository directly on GitHub in a new tab"
             >
               <FolderGit2 className="w-4 h-4 text-teal-400" />
@@ -272,47 +278,56 @@ export function LecturerRepositoryViewer({
               <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
             </a>
 
-            {/* ACTION 2: The lecturer can browse its code inside UniCodeTrack AI */}
+            {/* ACTION 2: Browse its code inside UniCodeTrack AI */}
             <button
               type="button"
               onClick={switchToCodeTab}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-bold transition-all shadow-sm shadow-teal-600/30"
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-accent hover:bg-accent/90 text-background rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer"
               title="Browse files and syntax-highlighted code inside UniCodeTrack AI"
             >
               <FileCode2 className="w-4 h-4" />
-              <span>Browse Code inside UniCodeTrack AI</span>
+              <span>Browse Real Code</span>
             </button>
           </div>
         </div>
 
         {/* Quick Telemetry Pill Bar */}
-        <div className="pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground font-mono">
+        <div className="pt-4 border-t border-border flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground font-mono">
           <div className="flex flex-wrap items-center gap-4">
             <span className="flex items-center gap-1.5">
               <GitBranch className="w-3.5 h-3.5 text-teal-400" />
-              Default Branch: <strong className="text-slate-200">main</strong>
+              Default Branch: <strong className="text-foreground">{repoDetails?.defaultBranch || selectedBranch}</strong>
             </span>
             <span>•</span>
             <span className="flex items-center gap-1.5">
               <GitCommit className="w-3.5 h-3.5 text-teal-400" />
-              Commits: <strong className="text-slate-200">{group.totalCommits || commits.length}</strong>
+              Commits: <strong className="text-foreground">{totalCommitsCount}</strong>
             </span>
             <span>•</span>
             <span className="flex items-center gap-1.5">
               <GitPullRequest className="w-3.5 h-3.5 text-teal-400" />
-              Pull Requests: <strong className="text-slate-200">{pullRequests.length}</strong>
+              Pull Requests: <strong className="text-foreground">{pullRequests.length}</strong>
             </span>
             <span>•</span>
             <span className="flex items-center gap-1.5">
               <Users className="w-3.5 h-3.5 text-teal-400" />
-              Contributors: <strong className="text-slate-200">{group.members.length} students</strong>
+              Contributors: <strong className="text-foreground">{contributors.length || group.members.length} members</strong>
             </span>
+            {repoDetails?.starsCount ? (
+              <>
+                <span>•</span>
+                <span className="flex items-center gap-1">
+                  <Star className="w-3.5 h-3.5 text-amber-400" />
+                  {repoDetails.starsCount} stars
+                </span>
+              </>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-2 text-[11px]">
             <button
               onClick={handleCopyUrl}
-              className="hover:text-teal-400 transition-colors flex items-center gap-1 font-mono"
+              className="hover:text-teal-400 transition-colors flex items-center gap-1 font-mono cursor-pointer"
             >
               {copiedUrl ? (
                 <>
@@ -328,15 +343,22 @@ export function LecturerRepositoryViewer({
             </button>
             <span>•</span>
             <button
-              onClick={handleSyncRepo}
+              onClick={() => loadRepositoryData(selectedBranch, true)}
               disabled={isSyncing}
-              className="hover:text-teal-400 transition-colors flex items-center gap-1 font-mono"
+              className="hover:text-teal-400 transition-colors flex items-center gap-1 font-mono cursor-pointer disabled:opacity-60"
             >
               <RefreshCw className={`w-3 h-3 ${isSyncing ? "animate-spin text-teal-400" : ""}`} />
-              <span>{isSyncing ? "Syncing..." : "Sync Webhook"}</span>
+              <span>{isSyncing ? "Syncing..." : "Sync Live Data"}</span>
             </button>
           </div>
         </div>
+
+        {fetchError && (
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{fetchError}</span>
+          </div>
+        )}
       </div>
 
       {/* ============================================================== */}
@@ -346,9 +368,9 @@ export function LecturerRepositoryViewer({
         {[
           { id: "summary", label: "Overview Checklist", icon: ShieldCheck, count: null },
           { id: "branches", label: "Branches", icon: GitBranch, count: branches.length },
-          { id: "commits", label: "Commits", icon: GitCommit, count: group.totalCommits || commits.length },
-          { id: "contributions", label: "Contributions", icon: BarChart3, count: group.members.length },
-          { id: "source_code", label: "Source Code", icon: FileCode2, count: null },
+          { id: "commits", label: "Commits", icon: GitCommit, count: totalCommitsCount },
+          { id: "contributions", label: "Contributions", icon: BarChart3, count: contributors.length || group.members.length },
+          { id: "source_code", label: "Source Code", icon: FileCode2, count: fileTree.length > 0 ? fileTree.length : null },
           { id: "pull_requests", label: "Pull Requests", icon: GitPullRequest, count: pullRequests.length },
           { id: "activity", label: "Latest Activity", icon: Activity, count: null },
         ].map((tab) => {
@@ -359,18 +381,18 @@ export function LecturerRepositoryViewer({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id as typeof activeTab)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 isActive
-                  ? "bg-card text-foreground shadow-xs border border-border"
+                  ? "bg-muted text-accent shadow-xs border border-accent/20"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
               }`}
             >
-              <Icon className={`w-3.5 h-3.5 ${isActive ? "text-teal-400" : "text-muted-foreground"}`} />
+              <Icon className={`w-3.5 h-3.5 ${isActive ? "text-accent" : "text-muted-foreground"}`} />
               <span>{tab.label}</span>
               {tab.count !== null && (
                 <span
                   className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                    isActive ? "bg-teal-500/20 text-teal-300 border border-teal-400/20" : "bg-muted text-muted-foreground"
+                    isActive ? "bg-accent/20 text-accent border border-accent/30" : "bg-muted text-muted-foreground"
                   }`}
                 >
                   {tab.count}
@@ -381,25 +403,33 @@ export function LecturerRepositoryViewer({
         })}
       </div>
 
+      {/* Loader indicator while refreshing live GitHub data */}
+      {isLoading && (
+        <div className="p-8 text-center bg-card rounded-[16px] border border-border space-y-3">
+          <RefreshCw className="w-6 h-6 animate-spin text-teal-400 mx-auto" />
+          <p className="text-xs text-muted-foreground font-mono">Fetching real repository telemetry from GitHub API...</p>
+        </div>
+      )}
+
       {/* ============================================================== */}
-      {/* TAB 1: SUMMARY SPECIFICATION TABLE (Image 2 Match)              */}
+      {/* TAB 1: SUMMARY SPECIFICATION TABLE                             */}
       {/* ============================================================== */}
-      {activeTab === "summary" && (
+      {!isLoading && activeTab === "summary" && (
         <div className="bg-card rounded-[16px] border border-border shadow-2xs p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
             <div>
               <h3 className="text-base font-bold text-foreground flex items-center gap-2">
                 <FolderGit2 className="w-5 h-5 text-teal-600" />
-                When students connect their group&apos;s GitHub repository, the lecturer can view:
+                Live GitHub Repository Inspection Overview
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Full 7-point academic inspection matrix for <strong className="text-foreground">{group.groupName}</strong> ({group.repoName})
+                Real-time academic inspection matrix for <strong className="text-foreground">{group.groupName}</strong>
               </p>
             </div>
 
             <div className="flex items-center gap-2">
               <a
-                href={repoUrl}
+                href={rawRepoUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted text-foreground rounded-xl text-xs font-semibold transition-all"
@@ -410,9 +440,9 @@ export function LecturerRepositoryViewer({
               <button
                 type="button"
                 onClick={switchToCodeTab}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-xl text-xs font-semibold transition-all"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-teal-500/10 hover:bg-teal-500/20 text-teal-400 border border-teal-500/30 rounded-xl text-xs font-semibold transition-all cursor-pointer"
               >
-                <FileCode2 className="w-3.5 h-3.5 text-teal-600" />
+                <FileCode2 className="w-3.5 h-3.5 text-teal-400" />
                 <span>Browse Code</span>
               </button>
             </div>
@@ -436,20 +466,20 @@ export function LecturerRepositoryViewer({
                   </td>
                   <td className="py-3.5 px-4 text-foreground">
                     <div className="space-y-1">
-                      <div className="font-mono font-bold text-foreground text-xs">{repoName}</div>
+                      <div className="font-mono font-bold text-foreground text-xs">{repoDetails?.fullName || rawRepoUrl.replace(/^https?:\/\/github\.com\//, "")}</div>
                       <a
-                        href={repoUrl}
+                        href={rawRepoUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-teal-700 hover:underline font-mono text-[11px] inline-flex items-center gap-1"
+                        className="text-teal-400 hover:underline font-mono text-[11px] inline-flex items-center gap-1"
                       >
-                        {repoUrl} <ExternalLink className="w-3 h-3" />
+                        {rawRepoUrl} <ExternalLink className="w-3 h-3" />
                       </a>
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right">
                     <a
-                      href={repoUrl}
+                      href={rawRepoUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 px-3 py-1.5 bg-foreground hover:bg-foreground/90 text-background rounded-[10px] text-xs font-bold transition-all shadow-2xs"
@@ -468,18 +498,18 @@ export function LecturerRepositoryViewer({
                   </td>
                   <td className="py-3.5 px-4 text-foreground">
                     <div>
-                      <span className="font-bold text-foreground">{branches.length} Available branches:</span>{" "}
-                      <span className="font-mono text-foreground">
+                      <span className="font-bold text-foreground">{branches.length} available branches:</span>{" "}
+                      <span className="font-mono text-muted-foreground">
                         {branches.map((b) => b.name).join(", ")}
                       </span>{" "}
-                      (Default: <strong className="text-teal-700 font-mono">main</strong>)
+                      (Default: <strong className="text-teal-400 font-mono">{repoDetails?.defaultBranch || "main"}</strong>)
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right">
                     <button
                       type="button"
                       onClick={() => setActiveTab("branches")}
-                      className="text-xs font-bold text-teal-700 hover:text-accent-hover hover:underline"
+                      className="text-xs font-bold text-teal-400 hover:underline cursor-pointer"
                     >
                       View Branches &rarr;
                     </button>
@@ -494,17 +524,23 @@ export function LecturerRepositoryViewer({
                   </td>
                   <td className="py-3.5 px-4 text-foreground">
                     <div>
-                      <span className="font-bold text-foreground">{group.totalCommits || commits.length} commits</span>.
-                      Latest: &ldquo;{commits[0]?.message}&rdquo; by{" "}
-                      <strong className="text-foreground">{commits[0]?.author}</strong> (
-                      <span className="font-mono text-teal-700 font-bold">{commits[0]?.shortHash}</span>)
+                      <span className="font-bold text-foreground">{totalCommitsCount} commits</span>.
+                      {commits.length > 0 ? (
+                        <>
+                          {" "}Latest: &ldquo;{commits[0]?.message}&rdquo; by{" "}
+                          <strong className="text-foreground">{commits[0]?.author}</strong> (
+                          <span className="font-mono text-teal-400 font-bold">{commits[0]?.shortHash}</span>)
+                        </>
+                      ) : (
+                        " Commits synchronized from GitHub."
+                      )}
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right">
                     <button
                       type="button"
                       onClick={() => setActiveTab("commits")}
-                      className="text-xs font-bold text-teal-700 hover:text-accent-hover hover:underline"
+                      className="text-xs font-bold text-teal-400 hover:underline cursor-pointer"
                     >
                       View Commits &rarr;
                     </button>
@@ -519,17 +555,23 @@ export function LecturerRepositoryViewer({
                   </td>
                   <td className="py-3.5 px-4 text-foreground">
                     <div>
-                      Activity by group member:{" "}
-                      <span className="font-medium text-foreground">
-                        {group.members.map((m) => `${m.fullName} (${m.commitsCount} commits)`).join(", ")}
-                      </span>
+                      {contributors.length > 0 ? (
+                        <span>
+                          {contributors.length} active contributors:{" "}
+                          {contributors.map((c) => `${c.login} (${c.contributions} commits)`).join(", ")}
+                        </span>
+                      ) : (
+                        <span>
+                          {group.members.map((m) => `${m.fullName} (${m.commitsCount} commits)`).join(", ")}
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right">
                     <button
                       type="button"
                       onClick={() => setActiveTab("contributions")}
-                      className="text-xs font-bold text-teal-700 hover:text-accent-hover hover:underline"
+                      className="text-xs font-bold text-teal-400 hover:underline cursor-pointer"
                     >
                       Breakdown &rarr;
                     </button>
@@ -544,14 +586,14 @@ export function LecturerRepositoryViewer({
                   </td>
                   <td className="py-3.5 px-4 text-foreground">
                     <div>
-                      Repository files and code: browsable file tree with syntax-highlighted editor, headers, DDL schemas, and live execution
+                      Repository source tree from GitHub ({fileTree.length} items): browsable file tree with live syntax viewer and code inspection.
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right">
                     <button
                       type="button"
                       onClick={switchToCodeTab}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition-all shadow-2xs"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-accent hover:bg-accent/90 text-background rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer"
                     >
                       <span>Browse Code</span>
                       <ChevronRight className="w-3 h-3" />
@@ -568,14 +610,16 @@ export function LecturerRepositoryViewer({
                   <td className="py-3.5 px-4 text-foreground">
                     <div>
                       <span className="font-bold text-foreground">{pullRequests.length} pull requests</span> —
-                      Submitted changes, code review approvals, source/target branches, and review status
+                      {pullRequests.length > 0
+                        ? " Submitted code revisions, approvals, branch targets, and review status."
+                        : " No pull requests currently opened."}
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right">
                     <button
                       type="button"
                       onClick={() => setActiveTab("pull_requests")}
-                      className="text-xs font-bold text-teal-700 hover:text-accent-hover hover:underline"
+                      className="text-xs font-bold text-teal-400 hover:underline cursor-pointer"
                     >
                       Inspect PRs &rarr;
                     </button>
@@ -590,16 +634,21 @@ export function LecturerRepositoryViewer({
                   </td>
                   <td className="py-3.5 px-4 text-foreground">
                     <div>
-                      Latest repository updates:{" "}
-                      <strong className="text-foreground">{activityEvents[0]?.user}</strong>{" "}
-                      {activityEvents[0]?.action} <span className="font-mono">{activityEvents[0]?.target}</span> ({activityEvents[0]?.time})
+                      {activityEvents.length > 0 ? (
+                        <span>
+                          Latest update: <strong className="text-foreground">{activityEvents[0]?.user}</strong>{" "}
+                          {activityEvents[0]?.action} <span className="font-mono">{activityEvents[0]?.target}</span> ({activityEvents[0]?.time})
+                        </span>
+                      ) : (
+                        "Synchronized real-time Git history."
+                      )}
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right">
                     <button
                       type="button"
                       onClick={() => setActiveTab("activity")}
-                      className="text-xs font-bold text-teal-700 hover:text-accent-hover hover:underline"
+                      className="text-xs font-bold text-teal-400 hover:underline cursor-pointer"
                     >
                       Activity Log &rarr;
                     </button>
@@ -608,21 +657,13 @@ export function LecturerRepositoryViewer({
               </tbody>
             </table>
           </div>
-
-          <div className="p-4 rounded-xl bg-muted border border-border text-xs text-muted-foreground flex items-center justify-between">
-            <span className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-teal-600" />
-              <span>The lecturer can open the repository directly or browse its code inside UniCodeTrack AI.</span>
-            </span>
-            <span className="font-mono text-teal-700 font-bold">Automated Webhooks Synchronized</span>
-          </div>
         </div>
       )}
 
       {/* ============================================================== */}
-      {/* TAB 2: BRANCHES (Available Branches)                           */}
+      {/* TAB 2: BRANCHES                                                */}
       {/* ============================================================== */}
-      {activeTab === "branches" && (
+      {!isLoading && activeTab === "branches" && (
         <div className="bg-card rounded-[16px] border border-border shadow-2xs p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
             <div>
@@ -635,17 +676,15 @@ export function LecturerRepositoryViewer({
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
-              <a
-                href={`${repoUrl}/branches`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted text-foreground rounded-xl text-xs font-semibold transition-all"
-              >
-                <span>View Branches on GitHub</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
+            <a
+              href={`${rawRepoUrl}/branches`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted text-foreground rounded-xl text-xs font-semibold transition-all"
+            >
+              <span>View Branches on GitHub</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -656,24 +695,24 @@ export function LecturerRepositoryViewer({
                   key={b.name}
                   className={`p-5 rounded-[16px] border transition-all flex flex-col justify-between gap-4 ${
                     isSelected
-                      ? "border-teal-500 bg-teal-50/20 shadow-sm"
+                      ? "border-accent/40 bg-accent/5 shadow-sm"
                       : "border-border bg-card hover:border-border"
                   }`}
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <GitBranch className="w-4 h-4 text-teal-600 shrink-0" />
+                        <GitBranch className="w-4 h-4 text-teal-400 shrink-0" />
                         <span className="font-mono font-bold text-foreground text-sm truncate">{b.name}</span>
                       </div>
                       <div className="flex items-center gap-1">
                         {b.isDefault && (
-                          <span className="text-[10px] font-bold bg-teal-100 text-teal-800 px-2 py-0.5 rounded-full border border-teal-200">
+                          <span className="text-[10px] font-bold bg-teal-500/20 text-teal-400 px-2 py-0.5 rounded-full border border-teal-500/30">
                             default
                           </span>
                         )}
                         {isSelected && (
-                          <span className="text-[10px] font-bold bg-slate-900 text-white px-2 py-0.5 rounded-full">
+                          <span className="text-[10px] font-bold bg-foreground text-background px-2 py-0.5 rounded-full">
                             active
                           </span>
                         )}
@@ -681,11 +720,10 @@ export function LecturerRepositoryViewer({
                     </div>
 
                     <div className="p-3 bg-muted rounded-xl border border-border text-xs space-y-1">
-                      <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Latest Commit</div>
-                      <p className="font-medium text-foreground line-clamp-2">{b.latestCommitMessage}</p>
+                      <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Latest Commit Hash</div>
                       <div className="pt-1 flex items-center justify-between text-[11px] font-mono text-muted-foreground">
-                        <span className="text-teal-700 font-semibold">{b.latestCommitHash}</span>
-                        <span>{b.updatedAt}</span>
+                        <span className="text-teal-400 font-semibold">{b.latestCommitHash}</span>
+                        <span>{b.updatedAt || "Active"}</span>
                       </div>
                     </div>
                   </div>
@@ -693,16 +731,13 @@ export function LecturerRepositoryViewer({
                   <div className="flex items-center gap-2 pt-2 border-t border-border">
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedBranch(b.name);
-                        switchToCodeTab();
-                      }}
-                      className="flex-1 py-1.5 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition-colors text-center"
+                      onClick={() => handleBranchChange(b.name)}
+                      className="flex-1 py-1.5 px-3 bg-accent hover:bg-accent/90 text-background rounded-xl text-xs font-bold transition-colors text-center cursor-pointer"
                     >
                       Browse Code in {b.name}
                     </button>
                     <a
-                      href={`${repoUrl}/tree/${b.name}`}
+                      href={`${rawRepoUrl}/tree/${b.name}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="p-1.5 bg-muted hover:bg-muted text-foreground rounded-xl transition-colors shrink-0"
@@ -719,23 +754,23 @@ export function LecturerRepositoryViewer({
       )}
 
       {/* ============================================================== */}
-      {/* TAB 3: COMMITS (Commit messages, dates, authors)                */}
+      {/* TAB 3: COMMITS                                                 */}
       {/* ============================================================== */}
-      {activeTab === "commits" && (
+      {!isLoading && activeTab === "commits" && (
         <div className="bg-card rounded-[16px] border border-border shadow-2xs p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
             <div>
               <h3 className="text-base font-bold text-foreground flex items-center gap-2">
                 <GitCommit className="w-5 h-5 text-teal-600" />
-                Commit Stream ({commits.length})
+                Real Commit Stream ({commits.length})
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Inspect commit messages, commit dates, author identity, and cryptographic short hashes.
+                Commit messages, dates, authors, and cryptographic hashes live from {rawRepoUrl}.
               </p>
             </div>
 
             <a
-              href={`${repoUrl}/commits/${selectedBranch}`}
+              href={`${rawRepoUrl}/commits/${selectedBranch}`}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted text-foreground rounded-xl text-xs font-semibold transition-all self-start"
@@ -745,180 +780,256 @@ export function LecturerRepositoryViewer({
             </a>
           </div>
 
-          <div className="space-y-3">
-            {commits.map((c) => (
-              <div
-                key={c.hash}
-                className="p-4 rounded-xl border border-border hover:border-border hover:bg-muted transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-              >
-                <div className="space-y-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono font-bold text-foreground text-xs bg-muted px-2 py-0.5 rounded border border-border">
-                      {c.shortHash}
-                    </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200 font-mono">
-                      {c.branch}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground flex items-center gap-1 font-sans">
-                      <Clock className="w-3 h-3" />
-                      {new Date(c.date).toLocaleString("en-US", {
-                        month: "short",
-                        day: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
+          {commits.length === 0 ? (
+            <div className="p-8 text-center text-xs text-muted-foreground">
+              No commits found for branch &ldquo;{selectedBranch}&rdquo;.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {commits.map((c) => (
+                <div
+                  key={c.hash}
+                  className="p-4 rounded-xl border border-border hover:border-accent/40 hover:bg-muted/40 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono font-bold text-teal-400 text-xs bg-muted px-2 py-0.5 rounded border border-border">
+                        {c.shortHash}
+                      </span>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-500/10 text-teal-400 border border-teal-500/20 font-mono">
+                        {c.branch || selectedBranch}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground flex items-center gap-1 font-sans">
+                        <Clock className="w-3 h-3" />
+                        {new Date(c.date).toLocaleString()}
+                      </span>
+                    </div>
+
+                    <p className="font-bold text-foreground text-sm">{c.message}</p>
+
+                    <div className="flex items-center gap-2 text-[11px] text-muted-foreground font-sans">
+                      <span>Committed by:</span>
+                      <strong className="text-foreground font-semibold">{c.author}</strong>
+                      {c.authorEmail && <span className="text-muted-foreground font-mono">({c.authorEmail})</span>}
+                    </div>
                   </div>
 
-                  <p className="font-bold text-foreground text-sm">{c.message}</p>
-
-                  <div className="flex items-center gap-2 text-[11px] text-muted-foreground font-sans">
-                    <span>Committed by:</span>
-                    <strong className="text-foreground font-semibold">{c.author}</strong>
-                    {c.authorEmail && <span className="text-muted-foreground font-mono">({c.authorEmail})</span>}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(c.hash);
+                      }}
+                      className="p-2 bg-muted hover:bg-muted/80 text-foreground rounded-lg text-xs font-mono transition-colors cursor-pointer"
+                      title="Copy full SHA"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    <a
+                      href={`${rawRepoUrl}/commit/${c.hash}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-foreground hover:bg-foreground/90 text-background rounded-[10px] text-xs font-bold transition-all shadow-2xs"
+                    >
+                      <span>Diff</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(c.hash);
-                      alert(`Copied commit SHA: ${c.hash}`);
-                    }}
-                    className="p-2 bg-muted hover:bg-muted text-foreground rounded-lg text-xs font-mono transition-colors"
-                    title="Copy full SHA"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
-                  <a
-                    href={`${repoUrl}/commit/${c.hash}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-foreground hover:bg-foreground/90 text-background rounded-[10px] text-xs font-bold transition-all shadow-2xs"
-                  >
-                    <span>Diff</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
       {/* ============================================================== */}
-      {/* TAB 4: CONTRIBUTIONS (Activity by group member)                */}
+      {/* TAB 4: CONTRIBUTIONS                                           */}
       {/* ============================================================== */}
-      {activeTab === "contributions" && (
+      {!isLoading && activeTab === "contributions" && (
         <div className="bg-card rounded-[16px] border border-border shadow-2xs p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
             <div>
               <h3 className="text-base font-bold text-foreground flex items-center gap-2">
                 <BarChart3 className="w-5 h-5 text-teal-600" />
-                Activity by Group Member ({group.members.length})
+                Live Contributors & Commit Breakdown ({contributors.length || group.members.length})
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Evaluation metrics on team collaboration velocity, commit volume distribution, and individual participation.
+                Evaluation metrics on team collaboration velocity, individual participation, and GitHub commits.
               </p>
             </div>
 
-            <span className="font-mono text-xs font-bold text-teal-700 bg-teal-50 px-3 py-1 rounded-full border border-teal-200">
-              Total Commits: {group.totalCommits || commits.length}
+            <span className="font-mono text-xs font-bold text-teal-400 bg-teal-500/10 px-3 py-1 rounded-full border border-teal-500/20">
+              Total Commits: {totalCommitsCount}
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {group.members.map((member, idx) => {
-              const total = group.totalCommits || commits.length || 1;
-              const pct = Math.min(100, Math.round((member.commitsCount / total) * 100));
-              const isLead = member.role === "Team Lead";
+            {contributors.length > 0 ? (
+              contributors.map((contrib, idx) => {
+                const total = totalCommitsCount || 1;
+                const pct = Math.min(100, Math.round((contrib.contributions / total) * 100));
 
-              return (
-                <div
-                  key={member.email || idx}
-                  className="p-5 rounded-[16px] border border-border bg-card hover:border-border transition-all space-y-4"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div
-                        className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center text-xs shrink-0 ${
-                          isLead ? "bg-teal-600 text-white shadow-2xs" : "bg-muted text-foreground"
-                        }`}
-                      >
-                        {member.fullName.slice(0, 2).toUpperCase()}
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <h4 className="font-bold text-foreground text-sm">{member.fullName}</h4>
-                          {isLead && <Crown className="w-3.5 h-3.5 text-amber-500" />}
+                // Match with registered group member if available
+                const matchedMember = group.members.find(
+                  (m) =>
+                    m.githubUsername?.toLowerCase() === contrib.login.toLowerCase() ||
+                    m.fullName.toLowerCase().includes(contrib.login.toLowerCase())
+                );
+
+                return (
+                  <div
+                    key={contrib.login || idx}
+                    className="p-5 rounded-[16px] border border-border bg-card hover:border-accent/40 transition-all space-y-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        {contrib.avatarUrl ? (
+                          <img
+                            src={contrib.avatarUrl}
+                            alt={contrib.login}
+                            className="w-10 h-10 rounded-xl object-cover border border-border"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-xl font-bold flex items-center justify-center text-xs bg-muted text-foreground">
+                            {contrib.login.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <h4 className="font-bold text-foreground text-sm">
+                              {matchedMember ? matchedMember.fullName : contrib.login}
+                            </h4>
+                            {matchedMember?.role === "Team Lead" && <Crown className="w-3.5 h-3.5 text-amber-500" />}
+                          </div>
+                          <p className="text-xs text-muted-foreground font-mono">@{contrib.login}</p>
+                          {matchedMember && (
+                            <p className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                              ID: <strong className="text-foreground">{matchedMember.studentId}</strong>
+                            </p>
+                          )}
                         </div>
-                        <p className="text-xs text-muted-foreground">{member.email}</p>
-                        <p className="text-[11px] font-mono text-muted-foreground mt-0.5">
-                          ID: <strong className="text-foreground">{member.studentId || `CS202300${idx + 1}`}</strong>
-                          {member.githubUsername && ` • @${member.githubUsername}`}
-                        </p>
+                      </div>
+
+                      <Badge variant="teal" size="sm">
+                        {contrib.contributions} Commits
+                      </Badge>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-muted-foreground font-medium">Commit Contribution Velocity</span>
+                        <span className="font-mono text-teal-400 font-bold">
+                          {contrib.contributions} commits ({pct}%)
+                        </span>
+                      </div>
+                      <div className="w-full bg-muted h-2.5 rounded-full overflow-hidden">
+                        <div
+                          className="bg-accent h-full rounded-full transition-all duration-500"
+                          style={{ width: `${pct}%` }}
+                        />
                       </div>
                     </div>
 
-                    <Badge variant={isLead ? "teal" : "default"} size="sm">
-                      {member.role}
-                    </Badge>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="text-muted-foreground font-medium">Commit Contribution Velocity</span>
-                      <span className="font-mono text-teal-700 font-bold">
-                        {member.commitsCount} commits ({pct}%)
-                      </span>
-                    </div>
-                    <div className="w-full bg-muted h-2.5 rounded-full overflow-hidden">
-                      <div
-                        className="bg-teal-500 h-full rounded-full transition-all duration-500"
-                        style={{ width: `${pct}%` }}
-                      />
+                    <div className="pt-3 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground font-mono">
+                      <span>Contributor Profile</span>
+                      <a
+                        href={contrib.htmlUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-teal-400 hover:underline inline-flex items-center gap-1 font-sans font-semibold"
+                      >
+                        GitHub Profile <ExternalLink className="w-3 h-3" />
+                      </a>
                     </div>
                   </div>
+                );
+              })
+            ) : (
+              // Fallback to group members list
+              group.members.map((member, idx) => {
+                const total = totalCommitsCount || 1;
+                const pct = Math.min(100, Math.round((member.commitsCount / total) * 100));
+                const isLead = member.role === "Team Lead";
 
-                  <div className="pt-3 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground font-mono">
-                    <span>Department: {member.department ? member.department.replace("Department of ", "") : "Computing"}</span>
-                    <a
-                      href={`${repoUrl}/commits?author=${member.githubUsername || member.fullName.toLowerCase().replace(/\s+/g, "")}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-teal-700 hover:underline inline-flex items-center gap-1 font-sans font-semibold"
-                    >
-                      Member commits <ExternalLink className="w-3 h-3" />
-                    </a>
+                return (
+                  <div
+                    key={member.email || idx}
+                    className="p-5 rounded-[16px] border border-border bg-card hover:border-accent/40 transition-all space-y-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div
+                          className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center text-xs shrink-0 ${
+                            isLead ? "bg-accent text-background shadow-2xs" : "bg-muted text-foreground"
+                          }`}
+                        >
+                          {member.fullName.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <h4 className="font-bold text-foreground text-sm">{member.fullName}</h4>
+                            {isLead && <Crown className="w-3.5 h-3.5 text-amber-500" />}
+                          </div>
+                          <p className="text-xs text-muted-foreground">{member.email}</p>
+                          <p className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                            ID: <strong className="text-foreground">{member.studentId}</strong>
+                            {member.githubUsername && ` • @${member.githubUsername}`}
+                          </p>
+                        </div>
+                      </div>
+
+                      <Badge variant={isLead ? "teal" : "default"} size="sm">
+                        {member.role}
+                      </Badge>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-muted-foreground font-medium">Commit Contribution Velocity</span>
+                        <span className="font-mono text-teal-400 font-bold">
+                          {member.commitsCount} commits ({pct}%)
+                        </span>
+                      </div>
+                      <div className="w-full bg-muted h-2.5 rounded-full overflow-hidden">
+                        <div
+                          className="bg-accent h-full rounded-full transition-all duration-500"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground font-mono">
+                      <span>Department: {member.department || "Computing"}</span>
+                      <a
+                        href={`${rawRepoUrl}/commits?author=${member.githubUsername || member.fullName.toLowerCase().replace(/\s+/g, "")}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-teal-400 hover:underline inline-flex items-center gap-1 font-sans font-semibold"
+                      >
+                        Member commits <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-950 flex items-start gap-2.5">
-            <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <p className="leading-relaxed">
-              <strong>Academic Advisory:</strong> Git contribution metrics provide transparency on participation and development cadence. Lecturers are encouraged to holistically evaluate viva voce, architecture design, and final reports alongside raw commit counts.
-            </p>
+                );
+              })
+            )}
           </div>
         </div>
       )}
 
       {/* ============================================================== */}
-      {/* TAB 5: SOURCE CODE (Repository files and code)                 */}
+      {/* TAB 5: SOURCE CODE (Real file tree and live file viewer)        */}
       {/* ============================================================== */}
-      {activeTab === "source_code" && (
+      {!isLoading && activeTab === "source_code" && (
         <div className="bg-card rounded-[16px] border border-border shadow-2xs p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
             <div>
               <h3 className="text-base font-bold text-foreground flex items-center gap-2">
                 <FileCode2 className="w-5 h-5 text-teal-600" />
-                Browse Code inside UniCodeTrack AI
+                Live Repository Source Code
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Browse repository files, inspection of C source code, telemetry headers, Makefiles, and database DDL schemas.
+                Browse repository files, inspection of source code, headers, scripts, and schemas live from GitHub.
               </p>
             </div>
 
@@ -927,7 +1038,7 @@ export function LecturerRepositoryViewer({
                 Branch: <strong className="text-foreground">{selectedBranch}</strong>
               </span>
               <a
-                href={`${repoUrl}/tree/${selectedBranch}`}
+                href={`${rawRepoUrl}/tree/${selectedBranch}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted text-foreground rounded-xl text-xs font-semibold transition-all"
@@ -938,136 +1049,113 @@ export function LecturerRepositoryViewer({
             </div>
           </div>
 
-          {/* Interactive Code Browser Layout */}
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
-            {/* Left: File Tree Explorer */}
-            <div className="lg:col-span-1 bg-muted border border-border rounded-[16px] p-4 space-y-3">
-              <div className="flex items-center justify-between text-xs font-bold text-foreground pb-2 border-b border-border">
-                <span className="flex items-center gap-1.5">
-                  <Folder className="w-4 h-4 text-teal-600" />
-                  Repository Files
-                </span>
-                <span className="text-[10px] font-mono text-muted-foreground">Tree View</span>
-              </div>
-
-              <div className="space-y-1 text-xs font-mono">
-                {SAMPLE_C_PROJECT_FILES.map((node) => {
-                  if (node.type === "dir") {
-                    return (
-                      <div key={node.path} className="space-y-1">
-                        <div className="flex items-center gap-1.5 font-bold text-foreground py-1 px-2 rounded hover:bg-muted/60">
-                          <Folder className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                          <span>{node.name}/</span>
-                        </div>
-                        <div className="pl-4 space-y-1 border-l border-border ml-2">
-                          {node.children?.map((child) => (
-                            <button
-                              key={child.path}
-                              type="button"
-                              onClick={() => setSelectedFile(child)}
-                              className={`w-full text-left py-1 px-2 rounded flex items-center gap-1.5 transition-colors ${
-                                selectedFile.path === child.path
-                                  ? "bg-teal-600 text-white font-bold"
-                                  : "text-foreground hover:bg-muted/70"
-                              }`}
-                            >
-                              <FileText className="w-3 h-3 shrink-0" />
-                              <span className="truncate">{child.name}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <button
-                      key={node.path}
-                      type="button"
-                      onClick={() => setSelectedFile(node)}
-                      className={`w-full text-left py-1.5 px-2 rounded flex items-center gap-1.5 transition-colors ${
-                        selectedFile.path === node.path
-                          ? "bg-teal-600 text-white font-bold"
-                          : "text-foreground hover:bg-muted/70"
-                      }`}
-                    >
-                      <FileText className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{node.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
+          {fileTree.length === 0 ? (
+            <div className="p-12 text-center text-xs text-muted-foreground space-y-2">
+              <FileSearch className="w-8 h-8 text-muted-foreground mx-auto" />
+              <p>No browsable files found in branch &ldquo;{selectedBranch}&rdquo; or repository is empty.</p>
             </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+              {/* Left: Real File Tree Explorer */}
+              <div className="lg:col-span-1 bg-muted/40 border border-border rounded-[16px] p-4 space-y-3 max-h-[550px] overflow-y-auto">
+                <div className="flex items-center justify-between text-xs font-bold text-foreground pb-2 border-b border-border">
+                  <span className="flex items-center gap-1.5">
+                    <Folder className="w-4 h-4 text-teal-400" />
+                    Repository Files
+                  </span>
+                  <span className="text-[10px] font-mono text-muted-foreground">{fileTree.length} items</span>
+                </div>
 
-            {/* Right: Monaco-styled Code Viewer */}
-            <div className="lg:col-span-3 space-y-3">
-              <div className="bg-card rounded-[16px] overflow-hidden border border-border shadow-md">
-                {/* File Header Tab */}
-                <div className="px-4 py-2.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                    <span className="ml-2 font-mono text-muted-foreground/60 font-bold flex items-center gap-1.5">
-                      <Code2 className="w-3.5 h-3.5 text-teal-400" />
-                      {selectedFile.path}
-                    </span>
-                    <span className="text-[10px] font-mono text-muted-foreground bg-slate-800 px-2 py-0.5 rounded">
-                      {selectedFile.language?.toUpperCase() || "C"} • {selectedFile.size || 1024} bytes
-                    </span>
-                  </div>
+                <div className="space-y-1 text-xs font-mono">
+                  {renderFileTreeNodes(fileTree, selectedFile, handleSelectFile)}
+                </div>
+              </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleCopyCode}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-mono transition-colors"
-                    >
-                      {copiedCode ? (
-                        <>
-                          <Check className="w-3 h-3 text-emerald-400" />
-                          <span className="text-emerald-400">Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" />
-                          <span>Copy</span>
-                        </>
+              {/* Right: Code Viewer */}
+              <div className="lg:col-span-3 space-y-3">
+                <div className="bg-card rounded-[16px] overflow-hidden border border-border shadow-md">
+                  {/* File Header Tab */}
+                  <div className="px-4 py-2.5 bg-muted/60 border-b border-border flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                      <span className="ml-2 font-mono text-foreground font-bold flex items-center gap-1.5 truncate">
+                        <Code2 className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                        <span className="truncate">{selectedFile?.path || "Select a file"}</span>
+                      </span>
+                      {selectedFile && (
+                        <span className="text-[10px] font-mono text-muted-foreground bg-muted px-2 py-0.5 rounded shrink-0">
+                          {selectedFile.language?.toUpperCase() || "FILE"} • {selectedFile.size || activeFileContent.length || 0} bytes
+                        </span>
                       )}
-                    </button>
-                    <a
-                      href={`${repoUrl}/blob/${selectedBranch}/${selectedFile.path}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="p-1 hover:text-teal-400 text-muted-foreground transition-colors"
-                      title="View file on GitHub"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  </div>
-                </div>
+                    </div>
 
-                {/* Code Content with Line Numbers */}
-                <div className="p-4 overflow-x-auto max-h-[500px] overflow-y-auto font-mono text-xs text-muted-foreground/60 leading-relaxed">
-                  <pre className="grid grid-cols-[auto_1fr] gap-4">
-                    <code className="text-muted-foreground select-none text-right pr-2 border-r border-slate-800">
-                      {selectedFile.content
-                        ? selectedFile.content.split("\n").map((_, i) => `${i + 1}\n`)
-                        : "1"}
-                    </code>
-                    <code>{selectedFile.content || "// Select a file from the explorer tree to view code"}</code>
-                  </pre>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleCopyCode}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-muted hover:bg-muted/80 text-foreground rounded-lg text-xs font-mono transition-colors cursor-pointer"
+                      >
+                        {copiedCode ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-400" />
+                            <span className="text-emerald-400">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                      {selectedFile && (
+                        <a
+                          href={`${rawRepoUrl}/blob/${selectedBranch}/${selectedFile.path}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1 hover:text-teal-400 text-muted-foreground transition-colors"
+                          title="View file on GitHub"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Code Content */}
+                  <div className="p-4 overflow-x-auto max-h-[500px] overflow-y-auto font-mono text-xs text-foreground/90 leading-relaxed bg-background/50">
+                    {isLoadingFile ? (
+                      <div className="py-16 text-center text-muted-foreground flex items-center justify-center gap-2">
+                        <RefreshCw className="w-4 h-4 animate-spin text-teal-400" />
+                        <span>Loading file content from GitHub...</span>
+                      </div>
+                    ) : selectedFile ? (
+                      <pre className="grid grid-cols-[auto_1fr] gap-4">
+                        <code className="text-muted-foreground/60 select-none text-right pr-3 border-r border-border">
+                          {activeFileContent
+                            ? activeFileContent.split("\n").map((_, i) => `${i + 1}\n`)
+                            : "1\n"}
+                        </code>
+                        <code>{activeFileContent || "// File is empty"}</code>
+                      </pre>
+                    ) : (
+                      <div className="py-12 text-center text-muted-foreground">
+                        Select a file from the explorer tree to view its content.
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 
       {/* ============================================================== */}
-      {/* TAB 6: PULL REQUESTS (Submitted changes and review status)     */}
+      {/* TAB 6: PULL REQUESTS                                           */}
       {/* ============================================================== */}
-      {activeTab === "pull_requests" && (
+      {!isLoading && activeTab === "pull_requests" && (
         <div className="bg-card rounded-[16px] border border-border shadow-2xs p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
             <div>
@@ -1076,12 +1164,12 @@ export function LecturerRepositoryViewer({
                 Submitted Pull Requests ({pullRequests.length})
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Review submitted code changes, peer review statuses, approvals, and branches.
+                Review submitted code changes, pull request discussions, and branch merges live from GitHub.
               </p>
             </div>
 
             <a
-              href={`${repoUrl}/pulls`}
+              href={`${rawRepoUrl}/pulls`}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted text-foreground rounded-xl text-xs font-semibold transition-all"
@@ -1091,86 +1179,70 @@ export function LecturerRepositoryViewer({
             </a>
           </div>
 
-          <div className="space-y-4">
-            {pullRequests.map((pr) => (
-              <div
-                key={pr.id}
-                className="p-5 rounded-[16px] border border-border hover:border-border transition-all space-y-3"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-200 text-xs">
-                        #{pr.number}
-                      </span>
-                      <h4 className="font-bold text-foreground text-sm">{pr.title}</h4>
-                      <Badge
-                        variant={pr.status === "merged" ? "teal" : pr.status === "open" ? "warning" : "default"}
-                        size="sm"
-                      >
-                        {pr.status.toUpperCase()}
-                      </Badge>
+          {pullRequests.length === 0 ? (
+            <div className="p-8 text-center text-xs text-muted-foreground bg-muted/20 border border-border rounded-xl">
+              No pull requests have been submitted to this repository yet.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {pullRequests.map((pr) => (
+                <div
+                  key={pr.id}
+                  className="p-5 rounded-[16px] border border-border hover:border-accent/40 transition-all space-y-3"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono font-bold text-teal-400 bg-teal-500/10 px-2 py-0.5 rounded border border-teal-500/20 text-xs">
+                          #{pr.number}
+                        </span>
+                        <h4 className="font-bold text-foreground text-sm">{pr.title}</h4>
+                        <Badge
+                          variant={pr.status === "merged" ? "teal" : pr.status === "open" ? "warning" : "default"}
+                          size="sm"
+                        >
+                          {pr.status.toUpperCase()}
+                        </Badge>
+                      </div>
+
+                      <p className="text-xs text-muted-foreground">{pr.description}</p>
                     </div>
 
-                    <p className="text-xs text-muted-foreground">{pr.description}</p>
+                    <a
+                      href={pr.htmlUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-teal-400 hover:underline shrink-0"
+                    >
+                      <span>Review on GitHub</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
-                        pr.reviewStatus === "approved"
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                          : pr.reviewStatus === "changes_requested"
-                          ? "bg-rose-50 text-rose-700 border border-rose-200"
-                          : "bg-amber-50 text-amber-700 border border-amber-200"
-                      }`}
-                    >
-                      {pr.reviewStatus === "approved" ? (
-                        <>
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Approved</span>
-                        </>
-                      ) : pr.reviewStatus === "changes_requested" ? (
-                        <>
-                          <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
-                          <span>Changes Requested</span>
-                        </>
-                      ) : (
-                        <>
-                          <Clock className="w-3.5 h-3.5 text-amber-600" />
-                          <span>Pending Review</span>
-                        </>
-                      )}
+                  <div className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground font-mono">
+                    <div className="flex items-center gap-3">
+                      <span>Author: <strong className="text-foreground">{pr.author}</strong></span>
+                      <span>•</span>
+                      <span>Branch: <span className="text-teal-400 font-semibold">{pr.sourceBranch}</span> &rarr; {pr.targetBranch}</span>
+                      {pr.additions > 0 && <span className="text-emerald-400 font-bold">+{pr.additions}</span>}
+                      {pr.deletions > 0 && <span className="text-rose-400 font-bold">-{pr.deletions}</span>}
+                    </div>
+
+                    <span className="text-[11px] text-muted-foreground">
+                      Updated {new Date(pr.updatedAt).toLocaleDateString()}
                     </span>
                   </div>
                 </div>
-
-                <div className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground font-mono">
-                  <div className="flex items-center gap-3">
-                    <span>Author: <strong className="text-foreground">{pr.author}</strong></span>
-                    <span>•</span>
-                    <span>Branch: <span className="text-teal-700 font-semibold">{pr.sourceBranch}</span> &rarr; {pr.targetBranch}</span>
-                    <span>•</span>
-                    <span className="text-emerald-700 font-bold">+{pr.additions}</span>
-                    <span className="text-rose-600 font-bold">-{pr.deletions}</span>
-                  </div>
-
-                  {pr.reviewComments && (
-                    <div className="text-[11px] text-muted-foreground font-sans italic bg-muted px-2.5 py-1 rounded-lg border border-border">
-                      Supervisor Note: &ldquo;{pr.reviewComments}&rdquo;
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
       {/* ============================================================== */}
-      {/* TAB 7: ACTIVITY (Latest repository updates)                    */}
+      {/* TAB 7: ACTIVITY                                                */}
       {/* ============================================================== */}
-      {activeTab === "activity" && (
+      {!isLoading && activeTab === "activity" && (
         <div className="bg-card rounded-[16px] border border-border shadow-2xs p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
             <div>
@@ -1179,39 +1251,98 @@ export function LecturerRepositoryViewer({
                 Latest Repository Updates
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Real-time chronological timeline of commits, PR submissions, reviews, and repository synchronizations.
+                Real-time chronological timeline of commits, PR submissions, and repository updates.
               </p>
             </div>
 
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-xs font-semibold">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              Real-time Webhook Live
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-full text-xs font-semibold">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              Real-time Git Updates Live
             </span>
           </div>
 
-          <div className="relative pl-6 space-y-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-muted">
-            {activityEvents.map((act) => (
-              <div key={act.id} className="relative group">
-                <div className="absolute -left-6 top-1 w-4 h-4 rounded-full bg-card border-2 border-teal-600 group-hover:scale-125 transition-transform" />
-                <div className="bg-muted hover:bg-muted/70 p-4 rounded-xl border border-border transition-all space-y-1 text-xs">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <strong className="text-foreground font-bold">{act.user}</strong>
-                      <span className="text-[10px] text-teal-800 bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200">
-                        {act.role}
-                      </span>
-                      <span className="text-muted-foreground">{act.action}</span>
-                      <span className="font-mono font-bold text-foreground">{act.target}</span>
+          {activityEvents.length === 0 ? (
+            <div className="p-8 text-center text-xs text-muted-foreground">
+              No recent git activity recorded.
+            </div>
+          ) : (
+            <div className="relative pl-6 space-y-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-border">
+              {activityEvents.map((act) => (
+                <div key={act.id} className="relative group">
+                  <div className="absolute -left-6 top-1 w-4 h-4 rounded-full bg-card border-2 border-accent group-hover:scale-125 transition-transform" />
+                  <div className="bg-muted/40 hover:bg-muted p-4 rounded-xl border border-border transition-all space-y-1 text-xs">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <strong className="text-foreground font-bold">{act.user}</strong>
+                        <span className="text-muted-foreground">{act.action}</span>
+                        <span className="font-mono font-bold text-teal-400">{act.target}</span>
+                      </div>
+                      <span className="text-[11px] text-muted-foreground font-mono">{act.time}</span>
                     </div>
-                    <span className="text-[11px] text-muted-foreground font-mono">{act.time}</span>
+                    <p className="text-[11px] text-muted-foreground">{act.detail}</p>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">{act.detail}</p>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
   );
+}
+
+// ----------------------------------------------------------------------------
+// HELPER: RENDER RECURSIVE FILE TREE NODES
+// ----------------------------------------------------------------------------
+function renderFileTreeNodes(
+  nodes: RepositoryFileNode[],
+  selectedFile: RepositoryFileNode | null,
+  onSelect: (node: RepositoryFileNode) => void
+): React.ReactNode {
+  return nodes.map((node) => {
+    if (node.type === "dir") {
+      return (
+        <div key={node.path} className="space-y-1">
+          <div className="flex items-center gap-1.5 font-bold text-foreground py-1 px-2 rounded hover:bg-muted/60">
+            <Folder className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+            <span className="truncate">{node.name}/</span>
+          </div>
+          {node.children && node.children.length > 0 && (
+            <div className="pl-3 space-y-1 border-l border-border ml-2">
+              {renderFileTreeNodes(node.children, selectedFile, onSelect)}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const isSelected = selectedFile?.path === node.path;
+    return (
+      <button
+        key={node.path}
+        type="button"
+        onClick={() => onSelect(node)}
+        className={`w-full text-left py-1.5 px-2 rounded flex items-center gap-1.5 transition-colors cursor-pointer ${
+          isSelected
+            ? "bg-accent text-background font-bold"
+            : "text-foreground hover:bg-muted"
+        }`}
+      >
+        <FileText className="w-3.5 h-3.5 shrink-0 opacity-70" />
+        <span className="truncate">{node.name}</span>
+      </button>
+    );
+  });
+}
+
+// Helper to find the first viewable file in a tree
+function findFirstFile(nodes: RepositoryFileNode[]): RepositoryFileNode | null {
+  for (const n of nodes) {
+    if (n.type === "file") return n;
+    if (n.children && n.children.length > 0) {
+      const found = findFirstFile(n.children);
+      if (found) return found;
+    }
+  }
+  return null;
 }
