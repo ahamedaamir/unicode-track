@@ -1040,9 +1040,9 @@ export default function UniCodeAdminPage() {
                   <div className="text-[11px] space-y-1">
                     <span className="text-muted-foreground font-semibold">Assigned University Admins:</span>
                     <div className="flex flex-wrap gap-1">
-                      {uni.adminEmails.map((email) => (
+                      {uni.adminEmails.map((email, eIdx) => (
                         <span
-                          key={email}
+                          key={email || `admin-email-${eIdx}`}
                           className="px-2 py-0.5 rounded bg-muted text-[10px] font-mono text-muted-foreground border border-border"
                         >
                           {email}

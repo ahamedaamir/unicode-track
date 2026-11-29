@@ -875,9 +875,9 @@ function LecturerGroupReviewContent() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                {group.members.map((member) => (
+                {group.members.map((member, idx) => (
                   <div
-                    key={member.email}
+                    key={member.email || member.studentId || `member-${idx}`}
                     className="p-3.5 rounded-xl bg-muted border border-border flex items-start gap-3"
                   >
                     <div className="w-9 h-9 rounded-xl bg-teal-600 text-white font-bold flex items-center justify-center text-xs shrink-0">
@@ -1068,12 +1068,12 @@ function LecturerGroupReviewContent() {
               </div>
 
               <div className="space-y-3">
-                {group.members.map((m) => {
+                {group.members.map((m, idx) => {
                   const total = group.totalCommits || 1;
                   const pct = Math.min(100, Math.round((m.commitsCount / total) * 100));
 
                   return (
-                    <div key={m.email} className="space-y-1">
+                    <div key={m.email || m.studentId || `telemetry-member-${idx}`} className="space-y-1">
                       <div className="flex justify-between items-center text-xs">
                         <span className="font-bold text-foreground">{m.fullName}</span>
                         <span className="font-mono text-teal-700 font-semibold">{m.commitsCount} commits ({pct}%)</span>
@@ -1360,7 +1360,7 @@ function LecturerGroupReviewContent() {
 
               return (
                 <div
-                  key={member.email}
+                  key={member.email || member.studentId || `contrib-member-${idx}`}
                   className="p-5 rounded-[16px] border border-border bg-card hover:border-border transition-all space-y-4 shadow-2xs"
                 >
                   <div className="flex items-start justify-between gap-3">
