@@ -33,6 +33,7 @@ import {
   School,
   X,
   Eye,
+  RotateCcw,
   Check
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -125,6 +126,10 @@ export default function UniCodeAdminPage() {
   const [createAdminError, setCreateAdminError] = useState<string>("");
   const [isCreating, setIsCreating] = useState<boolean>(false);
 
+  // Fresh Start Database Wipe Modal State
+  const [showResetModal, setShowResetModal] = useState<boolean>(false);
+  const [isResetting, setIsResetting] = useState<boolean>(false);
+
   // 1. Initial Session Verification
   useEffect(() => {
     try {
@@ -177,9 +182,9 @@ export default function UniCodeAdminPage() {
                 status: "Verified",
                 registeredAt: la.registeredAt || new Date().toISOString(),
                 source: "local",
-                lecturersCount: 2,
-                studentsCount: 5,
-                departmentsCount: 1,
+                lecturersCount: 0,
+                studentsCount: 0,
+                departmentsCount: 0,
               });
             }
           }
@@ -201,7 +206,7 @@ export default function UniCodeAdminPage() {
             lecturersCount: 0,
             studentsCount: 0,
             departmentsCount: 0,
-            coursesCount: 4,
+            coursesCount: 0,
           };
         }
 
@@ -371,6 +376,32 @@ export default function UniCodeAdminPage() {
       setCreateAdminError("Network error occurred while creating administrator.");
     } finally {
       setIsCreating(false);
+    }
+  };
+
+  // 6. Handle Fresh Start (Wiping All Database Tables)
+  const handleFreshStartWipe = async () => {
+    setIsResetting(true);
+    try {
+      const res = await fetch("/api/system-admin/reset-database", { method: "POST" });
+      const data = await res.json();
+
+      try {
+        localStorage.removeItem("unicodetrack_data_store_v1");
+        localStorage.removeItem("unicodetrack_quizzes_store_v2");
+        localStorage.removeItem("unicodetrack_student_assignments_v1");
+        localStorage.removeItem("unicodetrack_rubrics_store");
+        localStorage.removeItem("unicodetrack_evaluations_store");
+        localStorage.removeItem("unicodetrack_er_submissions_store");
+      } catch {}
+
+      triggerToast("All database tables wiped successfully. System is completely fresh and ready for new data insertion.");
+      setShowResetModal(false);
+      fetchSystemData();
+    } catch {
+      triggerToast("Error resetting database tables.");
+    } finally {
+      setIsResetting(false);
     }
   };
 
@@ -556,6 +587,17 @@ export default function UniCodeAdminPage() {
             >
               <Plus className="w-3.5 h-3.5 mr-1.5" />
               Onboard Admin
+            </Button>
+
+            <Button
+              onClick={() => setShowResetModal(true)}
+              variant="outline"
+              size="sm"
+              className="text-xs text-danger hover:bg-danger-soft border-red-900/60 font-semibold"
+              title="Wipe Database Tables for Fresh Start"
+            >
+              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+              Fresh Start
             </Button>
 
             <ModeToggle compact />
@@ -1358,6 +1400,60 @@ export default function UniCodeAdminPage() {
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------- */}
+      {/* MODAL 3: Confirm Fresh Start / Wipe Database Tables Modal */}
+      {/* ------------------------------------------------------------- */}
+      {showResetModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="w-full max-w-md bg-card border border-red-900/60 rounded-[20px] p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-200 text-xs">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-danger-soft border border-red-900/60 text-danger flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-danger" />
+              </div>
+              <div>
+                <h3 className="font-bold text-sm text-foreground">
+                  Reset Database for Fresh Start?
+                </h3>
+                <p className="text-muted-foreground mt-0.5 text-[11px]">
+                  This action permanently empties all data tables in Supabase (departments, courses, lecturers, students, and projects) and clears local cache so you can freshly insert real data.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-[12px] bg-muted/60 border border-border space-y-1.5 text-muted-foreground">
+              <p className="font-semibold text-foreground">Tables to be emptied:</p>
+              <ul className="list-disc list-inside space-y-0.5 text-[11px] font-mono">
+                <li>projects</li>
+                <li>students</li>
+                <li>lecturers</li>
+                <li>courses</li>
+                <li>departments</li>
+              </ul>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <Button
+                onClick={() => setShowResetModal(false)}
+                variant="outline"
+                size="sm"
+                disabled={isResetting}
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleFreshStartWipe}
+                variant="primary"
+                size="sm"
+                disabled={isResetting}
+                className="bg-danger hover:bg-danger/90 text-white font-semibold"
+              >
+                {isResetting ? "Wiping Tables..." : "Wipe Tables & Start Fresh"}
+              </Button>
+            </div>
           </div>
         </div>
       )}
