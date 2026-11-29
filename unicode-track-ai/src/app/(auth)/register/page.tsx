@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import {
   Code2,
@@ -27,6 +27,21 @@ import { ModeToggle } from "@/components/layout/ModeToggle";
 
 export default function UniversityAdminRegisterPage() {
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
+
+  // Guarantee clean registration state: clear any stale cookies & session storage on mount
+  useEffect(() => {
+    fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    try {
+      sessionStorage.removeItem("unicodetrack_authenticated_user");
+      sessionStorage.removeItem("unicodetrack_pending_user_role");
+      sessionStorage.removeItem("unicodetrack_active_admin_email");
+      sessionStorage.removeItem("unicodetrack_active_lecturer_email");
+      sessionStorage.removeItem("unicodetrack_active_student_email");
+      sessionStorage.removeItem("unicodetrack_pending_student_email");
+      sessionStorage.removeItem("unicodetrack_pending_lecturer_email");
+      localStorage.removeItem("unicodetrack_registered_admins");
+    } catch {}
+  }, []);
 
   // Form State preserved across all steps
   const [formData, setFormData] = useState({

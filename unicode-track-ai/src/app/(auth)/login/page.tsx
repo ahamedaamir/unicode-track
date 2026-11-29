@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { 
@@ -28,6 +28,24 @@ function LoginContent() {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Guarantee clean login state: clear any stale cookies & session storage on mount
+  useEffect(() => {
+    fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    try {
+      sessionStorage.removeItem("unicodetrack_authenticated_user");
+      sessionStorage.removeItem("unicodetrack_pending_user_role");
+      sessionStorage.removeItem("unicodetrack_active_admin_email");
+      sessionStorage.removeItem("unicodetrack_active_lecturer_email");
+      sessionStorage.removeItem("unicodetrack_active_student_email");
+      sessionStorage.removeItem("unicodetrack_pending_student_email");
+      sessionStorage.removeItem("unicodetrack_pending_lecturer_email");
+      localStorage.removeItem("unicodetrack_registered_admins");
+    } catch {}
+    setActiveRole("admin");
+    setActiveAdminEmail("");
+    setActiveLecturerEmail("");
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

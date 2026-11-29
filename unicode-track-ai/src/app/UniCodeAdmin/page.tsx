@@ -388,6 +388,7 @@ export default function UniCodeAdminPage() {
     try {
       const res = await fetch("/api/system-admin/reset-database", { method: "POST" });
       const data = await res.json();
+      await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
 
       try {
         localStorage.removeItem("unicodetrack_registered_admins");
@@ -400,6 +401,11 @@ export default function UniCodeAdminPage() {
         localStorage.removeItem("unicodetrack_active_admin_email");
         localStorage.removeItem("unicodetrack_active_lecturer_email");
         localStorage.removeItem("unicodetrack_active_student_email");
+        sessionStorage.removeItem("unicodetrack_authenticated_user");
+        sessionStorage.removeItem("unicodetrack_pending_user_role");
+        sessionStorage.removeItem("unicodetrack_active_admin_email");
+        sessionStorage.removeItem("unicodetrack_active_lecturer_email");
+        sessionStorage.removeItem("unicodetrack_active_student_email");
       } catch {}
 
       setAdmins([]);

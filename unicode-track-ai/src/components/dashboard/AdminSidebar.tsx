@@ -67,7 +67,7 @@ export function AdminSidebar({
   }, []);
 
   const adminDisplayName = sessionAdmin?.name || "University Administrator";
-  const adminDisplayEmail = sessionAdmin?.email || activeAdminEmail || "admin@university.edu";
+  const adminDisplayEmail = sessionAdmin?.email || activeAdminEmail || "";
   const adminInitials = adminDisplayName
     .split(" ")
     .filter(Boolean)
