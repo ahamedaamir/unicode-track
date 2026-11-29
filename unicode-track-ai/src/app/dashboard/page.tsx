@@ -60,7 +60,8 @@ export default function DashboardOverviewPage() {
   const studentCourses = React.useMemo(() => {
     return courses.filter((c) =>
       Number(c.academicYear || 1) === Number(currentStudent?.academicYear || 1) &&
-      Number(c.semester || 1) === Number(currentStudent?.semester || 1)
+      Number(c.semester || 1) === Number(currentStudent?.semester || 1) &&
+      (!c.departmentId || !currentStudent?.departmentId || c.departmentId === currentStudent.departmentId)
     );
   }, [courses, currentStudent]);
   const studentAssignedGroups = groups.filter((g) =>

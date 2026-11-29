@@ -1637,44 +1637,28 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
 
     const studentYear = Number(currentStudent?.academicYear || 1);
     const studentSem = Number(currentStudent?.semester || 1);
-    const studentBatchVal = studentYear * 10 + studentSem;
-
-    // Get enrolled course codes for this student's year and semester (and past semesters)
-    const studentEnrolledCourseCodes = new Set(
-      masterCourses
-        .filter((c) => {
-          const cYear = Number(c.academicYear || 1);
-          const cSem = Number(c.semester || 1);
-          const cBatchVal = cYear * 10 + cSem;
-          return cBatchVal <= studentBatchVal;
-        })
-        .map((c) => (c.code || "").toLowerCase().trim())
-    );
+    const studentDeptId = currentStudent?.departmentId;
 
     return projects.filter((p) => {
-      const pYear = Number(p.academicYear || 1);
-      const pSem = Number(p.semester || 1);
-      const pBatchVal = pYear * 10 + pSem;
-
-      // Student can ONLY view current and past projects, NEVER future batches
-      if (pBatchVal > studentBatchVal) {
-        return false;
-      }
-
-      // 1. Direct group or individual assignment
-      if (assignedProjectIds.has(p.id) || individualAssignedProjectIds.has(p.id)) return true;
-
-      // 2. Project for an enrolled course for this student's current or past batches
-      if (p.courseCode && studentEnrolledCourseCodes.has(p.courseCode.toLowerCase().trim())) {
+      // 1. Direct group or individual workspace assignment explicitly assigned to this student
+      if (assignedProjectIds.has(p.id) || individualAssignedProjectIds.has(p.id)) {
         return true;
       }
 
-      // 3. Published project for their current or past enrolled cohort
-      if (
-        (p.status === "Published" || (p.status as any) === "Active") &&
-        currentStudent &&
-        pBatchVal <= studentBatchVal
-      ) {
+      // 2. Published or Active projects strictly for this student's given batch and department
+      if (p.status === "Published" || (p.status as any) === "Active") {
+        const pYear = Number(p.academicYear || 1);
+        const pSem = Number(p.semester || 1);
+
+        // Strict batch check: project's batch must match student's exact batch
+        const isSameBatch = pYear === studentYear && pSem === studentSem;
+        if (!isSameBatch) return false;
+
+        // Department check: if project has departmentId, it must match student's department
+        if (p.departmentId && studentDeptId && p.departmentId !== studentDeptId) {
+          return false;
+        }
+
         return true;
       }
 
@@ -1711,10 +1695,13 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     const email = (studentEmail || activeStudentEmail).toLowerCase().trim();
     const currentStudent = masterStudents.find((s) => s.email.toLowerCase() === email) || masterStudents[0];
     if (!currentStudent) return courses;
-    return courses.filter((c) =>
-      Number(c.academicYear || 1) === Number(currentStudent.academicYear || 1) &&
-      Number(c.semester || 1) === Number(currentStudent.semester || 1)
-    );
+    return courses.filter((c) => {
+      const matchBatch =
+        Number(c.academicYear || 1) === Number(currentStudent.academicYear || 1) &&
+        Number(c.semester || 1) === Number(currentStudent.semester || 1);
+      const matchDept = !c.departmentId || !currentStudent.departmentId || c.departmentId === currentStudent.departmentId;
+      return matchBatch && matchDept;
+    });
   };
 
   const archiveProject = (id: string) => {

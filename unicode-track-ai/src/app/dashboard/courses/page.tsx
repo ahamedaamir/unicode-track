@@ -71,7 +71,8 @@ export default function CoursesPage() {
   const baseCourses = isStudent
     ? courses.filter((c) =>
         Number(c.academicYear || 1) === Number(currentStudent?.academicYear || 1) &&
-        Number(c.semester || 1) === Number(currentStudent?.semester || 1)
+        Number(c.semester || 1) === Number(currentStudent?.semester || 1) &&
+        (!c.departmentId || !currentStudent?.departmentId || c.departmentId === currentStudent?.departmentId)
       )
     : isLecturer
     ? courses.filter((c) => currentLecturer ? currentLecturer.assignedCourses.includes(c.code) : true)
