@@ -2138,13 +2138,34 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       let defaultBranch = "main";
       let branches = data?.branches;
       let commits = data?.commits;
-      let totalCommits = data?.totalCommits || 24;
+      let totalCommits = data?.totalCommits || 0;
 
       if (res.ok && data.success && data.repository) {
         repoName = data.repository.repoName || repoName;
         repoOwner = data.repository.repoOwner || repoOwner;
         defaultBranch = data.repository.defaultBranch || defaultBranch;
       }
+
+      // Map real GitHub contributors to group members
+      const contributors = Array.isArray(data?.contributors) ? data.contributors : [];
+      const updatedMembers = (grp.members || []).map((m) => {
+        const normName = m.fullName.toLowerCase();
+        const normEmail = (m.email || "").toLowerCase().split("@")[0];
+        const normId = (m.studentId || "").toLowerCase();
+        const tokens = normName.split(/\s+/).filter((t: string) => t.length >= 3);
+
+        const match = contributors.find((c: any) => {
+          const login = c.login.toLowerCase();
+          if (normEmail && (login === normEmail || login.includes(normEmail) || normEmail.includes(login))) return true;
+          if (normId && login.includes(normId)) return true;
+          return tokens.some((token: string) => login.includes(token));
+        });
+
+        return {
+          ...m,
+          commitsCount: match ? match.contributions : m.commitsCount || 0,
+        };
+      });
 
       const repoDeliverable: any = {
         id: `deliv-repo-${Date.now()}`,
@@ -2176,6 +2197,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
                   totalCommits: totalCommits,
                   branches: branches || g.branches,
                   commits: commits || g.commits,
+                  members: updatedMembers.length > 0 ? updatedMembers : g.members,
                 }
               : g
           )
@@ -2196,6 +2218,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
               totalCommits: totalCommits,
               branches: branches || grp.branches,
               commits: commits || grp.commits,
+              members: updatedMembers.length > 0 ? updatedMembers : grp.members,
             },
           ];
 
@@ -2569,6 +2592,27 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         return { success: false, error: data.error || "Sync failed" };
       }
 
+      // Map real GitHub contributors to group members
+      const contributors = Array.isArray(data?.contributors) ? data.contributors : [];
+      const updatedMembers = (grp.members || []).map((m) => {
+        const normName = m.fullName.toLowerCase();
+        const normEmail = (m.email || "").toLowerCase().split("@")[0];
+        const normId = (m.studentId || "").toLowerCase();
+        const tokens = normName.split(/\s+/).filter((t: string) => t.length >= 3);
+
+        const match = contributors.find((c: any) => {
+          const login = c.login.toLowerCase();
+          if (normEmail && (login === normEmail || login.includes(normEmail) || normEmail.includes(login))) return true;
+          if (normId && login.includes(normId)) return true;
+          return tokens.some((token: string) => login.includes(token));
+        });
+
+        return {
+          ...m,
+          commitsCount: match ? match.contributions : m.commitsCount || 0,
+        };
+      });
+
       const updatedGroups = groups.map((g) =>
         g.id === groupId
           ? {
@@ -2577,10 +2621,12 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
             totalCommits: data.totalCommits || g.totalCommits,
             branches: data.branches || g.branches,
             commits: data.commits || g.commits,
+            members: updatedMembers.length > 0 ? updatedMembers : g.members,
           }
           : g
       );
       setGroups(updatedGroups);
+      persist(masterDepartments, masterCourses, masterLecturers, masterStudents, masterActivities, masterProjects, updatedGroups, timelineActivities);
 
       showToast(`Repository synced (${data.totalCommits} commits).`, "success");
       return { success: true };
