@@ -1646,9 +1646,9 @@ function RegisterTeamModal({
 
               {/* Members List */}
               <div className="space-y-1.5">
-                {selectedMembers.map((m) => (
+                {selectedMembers.map((m, idx) => (
                   <div
-                    key={m.email}
+                    key={m.email || `team-member-${idx}`}
                     className="p-2 rounded-lg bg-card border border-border flex items-center justify-between text-xs"
                   >
                     <div>

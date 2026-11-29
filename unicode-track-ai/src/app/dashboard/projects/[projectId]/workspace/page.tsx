@@ -986,9 +986,9 @@ function GroupWorkspaceContent() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {group?.members.map((member) => (
+            {group?.members.map((member, idx) => (
               <div
-                key={member.email}
+                key={member.email || member.studentId || `member-${idx}`}
                 className="p-4 rounded-xl border border-border bg-muted hover:bg-card hover:shadow-xs transition-all flex items-start gap-3.5"
               >
                 <div className="w-11 h-11 rounded-xl bg-teal-600 text-white font-bold flex items-center justify-center text-sm shrink-0 shadow-xs">
@@ -1521,12 +1521,12 @@ function GroupWorkspaceContent() {
               Contribution Distribution by Student Member
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {group?.members.map((m) => {
+              {group?.members.map((m, idx) => {
                 const total = group.totalCommits || 1;
                 const pct = Math.min(100, Math.round((m.commitsCount / total) * 100));
 
                 return (
-                  <div key={m.email} className="p-3 bg-card rounded-xl border border-border space-y-1.5">
+                  <div key={m.email || m.studentId || `member-stat-${idx}`} className="p-3 bg-card rounded-xl border border-border space-y-1.5">
                     <div className="flex justify-between items-center text-xs">
                       <span className="font-bold text-foreground truncate">{m.fullName.split(" ")[0]}</span>
                       <span className="font-mono text-teal-700 font-semibold">{m.commitsCount} commits</span>
