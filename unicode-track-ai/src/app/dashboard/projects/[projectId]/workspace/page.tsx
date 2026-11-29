@@ -58,6 +58,7 @@ function GroupWorkspaceContent() {
     submitProposal,
     activeRole,
     activeStudentEmail,
+    getStudentAssignedGroup,
     getEvaluationForGroup,
     getERSubmissionForGroup,
     submitERDiagram,
@@ -81,17 +82,18 @@ function GroupWorkspaceContent() {
   const normCurrentStudentSysId = (currentStudent?.id || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
   // Check student membership in group project by email OR by index number / studentId
-  const studentAssignedGroup = projectGroups.find((g) =>
-    g.members.some((m) => {
-      const mEmail = (m.email || "").toLowerCase().trim();
-      const mId = (m.studentId || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-      const matchesEmail = activeStudentEmail && mEmail === activeStudentEmail.toLowerCase().trim();
-      const matchesId =
-        (normCurrentStudentId && mId && (mId === normCurrentStudentId || mId.endsWith(normCurrentStudentId) || normCurrentStudentId.endsWith(mId))) ||
-        (normCurrentStudentSysId && mId && mId === normCurrentStudentSysId);
-      return matchesEmail || matchesId;
-    })
-  );
+  const studentAssignedGroup =
+    projectGroups.find((g) =>
+      g.members.some((m) => {
+        const mEmail = (m.email || "").toLowerCase().trim();
+        const mId = (m.studentId || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        const matchesEmail = activeStudentEmail && mEmail === activeStudentEmail.toLowerCase().trim();
+        const matchesId =
+          (normCurrentStudentId && mId && (mId === normCurrentStudentId || mId.endsWith(normCurrentStudentId) || normCurrentStudentId.endsWith(mId))) ||
+          (normCurrentStudentSysId && mId && mId === normCurrentStudentSysId);
+        return matchesEmail || matchesId;
+      })
+    ) || getStudentAssignedGroup(projectId, activeStudentEmail);
 
   // Check student assignment in individual project by email OR by index number / studentId
   const studentAssignedIndividual = projectAssignments.find((a) => {
@@ -110,61 +112,28 @@ function GroupWorkspaceContent() {
     id: `grp-${projectId}-1`,
     projectId: projectId,
     groupNumber: 1,
-    groupName: isIndividual ? "Personal Project Workspace" : "Group 01 — Academic Workspace",
+    groupName: isIndividual ? "Personal Project Workspace" : "Group 01 — Project Workspace",
     workspaceId: isIndividual ? `ws-ind-${projectId}-default` : `ws-${projectId}-1`,
-    members: [
-      {
-        studentId: currentStudent?.studentId || "TG/2021/042",
-        fullName: activeRole === "student" ? (currentStudent?.fullName || "Student") : (currentStudent?.fullName ? `${currentStudent.fullName} (Lead)` : "Team Lead"),
-        email: activeStudentEmail,
-        department: "Computer Science & Engineering",
-        academicYear: 4,
-        semester: 2,
-        role: "Team Lead",
-        commitsCount: 16,
-      },
-      {
-        studentId: "tg/2004/2005",
-        fullName: "Sarah Lin",
-        email: "sarah.lin@university.edu",
-        department: "Computer Science & Engineering",
-        academicYear: 4,
-        semester: 2,
-        role: "Member",
-        commitsCount: 9,
-      },
-      {
-        studentId: "tg/2004/2006",
-        fullName: "Priya Patel",
-        email: "priya.patel@university.edu",
-        department: "Computer Science & Engineering",
-        academicYear: 4,
-        semester: 2,
-        role: "Member",
-        commitsCount: 7,
-      },
-    ],
-    repoStatus: "connected",
-    repoName: "unicodetrack-demo/cybernova-embedded-c",
-    repoUrl: "https://github.com/unicodetrack-demo/cybernova-embedded-c",
+    members: currentStudent
+      ? [
+          {
+            studentId: currentStudent.studentId || "TG/2024/001",
+            fullName: currentStudent.fullName || "Student",
+            email: currentStudent.email || activeStudentEmail,
+            department: currentStudent.departmentId || "Academic Department",
+            academicYear: currentStudent.academicYear || 1,
+            semester: currentStudent.semester || 1,
+            role: "Team Lead",
+            commitsCount: 0,
+          },
+        ]
+      : [],
+    repoStatus: "disconnected",
     defaultBranch: "main",
-    totalCommits: 32,
+    totalCommits: 0,
     status: "active",
-    progress: 75,
-    proposalStatus: "approved",
-    proposal: {
-      id: "prop-demo-1",
-      groupId: `grp-${projectId}-1`,
-      title: "Real-Time Embedded Telemetry Pipeline in C",
-      description: "High-throughput circular buffer queue, CRC16 verification, and relational database logging.",
-      fileName: "CS492_Group01_Proposal.pdf",
-      fileSize: "1.4 MB",
-      submittedBy: "Alex Chen",
-      submittedByEmail: "alex.chen@university.edu",
-      submittedAt: "Nov 18, 2026",
-      status: "approved",
-      version: 1,
-    },
+    progress: 0,
+    proposalStatus: "submitted",
     createdAt: new Date().toISOString(),
   };
 

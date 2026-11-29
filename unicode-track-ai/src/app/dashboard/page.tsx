@@ -340,7 +340,7 @@ export default function DashboardOverviewPage() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Enrolled Projects
+                  My Projects
                 </span>
                 <div className="w-9 h-9 rounded-xl bg-accent/10 text-accent flex items-center justify-center group-hover:scale-105 transition-transform border border-accent/20">
                   <FolderGit2 className="w-4 h-4" />
@@ -350,139 +350,57 @@ export default function DashboardOverviewPage() {
                 <span className="text-3xl font-extrabold text-foreground font-mono tabular-nums tracking-tight">
                   {studentProjects.length}
                 </span>
-                <span className="text-xs text-accent font-medium">Assigned</span>
+                <span className="text-xs text-accent font-medium">
+                  {studentProjects.length === 1 ? "Project Assigned" : "Projects Assigned"}
+                </span>
               </div>
               <div className="mt-3 pt-3 border-t border-border flex items-center justify-between text-xs text-accent font-semibold group-hover:text-accent-hover">
-                <span>View workspace</span>
+                <span>View academic projects</span>
                 <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
               </div>
             </Link>
 
             <Link
-              href="/dashboard/courses"
+              href="/dashboard/projects"
               className="bg-card p-5 rounded-[16px] border border-border hover:border-accent/40 transition-all duration-200 group"
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  My Courses
+                  Group Workspaces
                 </span>
-                <div className="w-9 h-9 rounded-xl bg-muted text-foreground flex items-center justify-center group-hover:scale-105 transition-transform border border-border">
-                  <BookOpen className="w-4 h-4" />
+                <div className="w-9 h-9 rounded-xl bg-accent/10 text-accent flex items-center justify-center group-hover:scale-105 transition-transform border border-accent/20">
+                  <Users className="w-4 h-4" />
                 </div>
               </div>
               <div className="mt-3 flex items-baseline gap-2">
                 <span className="text-3xl font-extrabold text-foreground font-mono tabular-nums tracking-tight">
-                  {studentCourses.length}
+                  {studentProjects.length > 0 ? studentProjects.length : 0}
                 </span>
                 <span className="text-xs text-accent font-medium">
-                  Year {currentStudent?.academicYear || 1} · Sem {currentStudent?.semester || 1}
+                  {studentProjects.length > 0 ? "Active Team Access" : "Pending Project Assignment"}
                 </span>
               </div>
               <div className="mt-3 pt-3 border-t border-border flex items-center justify-between text-xs text-accent font-semibold group-hover:text-accent-hover">
-                <span>View my courses</span>
+                <span>Access assigned workspace</span>
                 <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
               </div>
             </Link>
-          </div>
-
-          {/* Enrolled Courses Section */}
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-bold text-foreground">My Enrolled Courses</h3>
-                <p className="text-xs text-muted-foreground">
-                  Official curriculum courses registered for Year {currentStudent?.academicYear || 1}, Semester {currentStudent?.semester || 1}.
-                </p>
-              </div>
-              <Link
-                href="/dashboard/courses"
-                className="text-xs font-semibold text-accent hover:text-accent-hover flex items-center gap-1"
-              >
-                <span>View all courses</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-
-            {studentCourses.length === 0 ? (
-              <div className="bg-card p-10 rounded-[16px] border border-dashed border-border text-center space-y-3">
-                <div className="w-12 h-12 rounded-xl bg-accent-soft border border-accent-border flex items-center justify-center text-accent mx-auto">
-                  <BookOpen className="w-6 h-6" />
-                </div>
-                <h4 className="text-sm font-bold text-foreground">No Enrolled Courses Found</h4>
-                <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                  No courses are currently registered for Year {currentStudent?.academicYear || 1}, Semester {currentStudent?.semester || 1}.
-                </p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {studentCourses.map((crs) => {
-                  const dept = departments.find((d) => d.id === crs.departmentId);
-                  const courseProjCount = studentProjects.filter(
-                    (p) => p.courseCode?.toLowerCase().trim() === crs.code?.toLowerCase().trim()
-                  ).length;
-
-                  return (
-                    <div
-                      key={crs.id}
-                      className="bg-card rounded-[16px] border border-border p-5 hover:border-accent/40 transition-all flex flex-col justify-between space-y-4 group"
-                    >
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-xs font-bold text-accent bg-accent/10 px-2.5 py-1 rounded border border-accent/20">
-                            {crs.code}
-                          </span>
-                          <span className="text-[11px] font-semibold text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border">
-                            Year {crs.academicYear || 1} • Sem {crs.semester || 1}
-                          </span>
-                        </div>
-
-                        <div>
-                          <h4 className="font-bold text-sm text-foreground group-hover:text-accent transition-colors line-clamp-1">
-                            {crs.name}
-                          </h4>
-                          <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                            {dept?.name || "Official Department Curriculum Course"}
-                          </p>
-                        </div>
-
-                        <div className="pt-2 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
-                          <span>Active Projects:</span>
-                          <span className="font-mono font-semibold text-foreground">
-                            {courseProjCount} {courseProjCount === 1 ? "Project" : "Projects"}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="pt-3 border-t border-border">
-                        <Link
-                          href="/dashboard/courses"
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-muted hover:bg-muted/80 text-foreground rounded-[10px] text-xs font-semibold transition-colors"
-                        >
-                          <span>Review Course Syllabus</span>
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </Link>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
           {/* Student Projects Section */}
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-lg font-bold text-foreground">My Enrolled Projects</h3>
+                <h3 className="text-lg font-bold text-foreground">My Coursework Projects</h3>
                 <p className="text-xs text-muted-foreground">
-                  Academic coursework projects assigned to you for your enrolled curriculum.
+                  Academic coursework projects assigned to you for Batch {currentStudent?.academicYear || 1}.{currentStudent?.semester || 1}.
                 </p>
               </div>
               <Link
                 href="/dashboard/projects"
                 className="text-xs font-semibold text-accent hover:text-accent-hover flex items-center gap-1"
               >
-                <span>View all projects</span>
+                <span>View workspace</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </Link>
             </div>
@@ -492,9 +410,9 @@ export default function DashboardOverviewPage() {
                 <div className="w-12 h-12 rounded-xl bg-accent-soft border border-accent-border flex items-center justify-center text-accent mx-auto">
                   <FolderGit2 className="w-6 h-6" />
                 </div>
-                <h4 className="text-sm font-bold text-foreground">No Enrolled Projects Currently Active</h4>
+                <h4 className="text-sm font-bold text-foreground">No Coursework Projects Assigned Yet</h4>
                 <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                  You are not currently assigned to any active projects for Year {currentStudent?.academicYear || 1}, Semester {currentStudent?.semester || 1}. When your lecturer assigns a coursework project, it will appear here.
+                  You are not currently assigned to any active projects for Year {currentStudent?.academicYear || 1}, Semester {currentStudent?.semester || 1}. When your course lecturer creates a project for your batch and department, it will appear here automatically with your assigned workspace.
                 </p>
               </div>
             ) : (
