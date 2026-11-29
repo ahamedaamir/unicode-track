@@ -1035,7 +1035,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     if (!trimmedName) return { success: false, error: "Lecturer Name is required" };
     if (!trimmedEmail) return { success: false, error: "Email Address is required" };
 
-    const emailRegex = /^[^s@]+@[^s@]+.[^s@]+$/;
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(trimmedEmail)) {
       return { success: false, error: "Please enter a valid institutional email" };
     }
@@ -1243,7 +1243,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: "Full Name is required" };
     }
 
-    const emailRegex = /^[^s@]+@[^s@]+.[^s@]+$/;
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!trimmedEmail || !emailRegex.test(trimmedEmail)) {
       return { success: false, error: "Please enter a valid university email address" };
     }
@@ -1349,7 +1349,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
 
     if (updates.email) {
       const trimmedEmail = updates.email.trim().toLowerCase();
-      const emailRegex = /^[^s@]+@[^s@]+.[^s@]+$/;
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(trimmedEmail)) {
         return { success: false, error: "Please enter a valid university email address" };
       }
