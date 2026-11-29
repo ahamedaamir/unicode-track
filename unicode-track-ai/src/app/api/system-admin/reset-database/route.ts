@@ -36,19 +36,15 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 2. Wipe all old University Admin Auth accounts (preserving only Site Owner admin@gmail.com)
+    // 2. Wipe all University Admin Auth accounts from Supabase Auth
     let deletedAuthCount = 0;
     try {
       const { data: usersData } = await adminClient.auth.admin.listUsers();
       if (usersData?.users) {
         for (const u of usersData.users) {
-          const email = (u.email || "").toLowerCase();
-          // Never delete the site owner account!
-          if (email !== "admin@gmail.com" && email !== "owner@unicodetrack.com") {
-            const { error: delError } = await adminClient.auth.admin.deleteUser(u.id);
-            if (!delError) {
-              deletedAuthCount++;
-            }
+          const { error: delError } = await adminClient.auth.admin.deleteUser(u.id);
+          if (!delError) {
+            deletedAuthCount++;
           }
         }
       }
