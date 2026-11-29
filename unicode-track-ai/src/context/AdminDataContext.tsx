@@ -297,7 +297,19 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         }
         if (parsed.projects && Array.isArray(parsed.projects)) {
           setMasterProjects(
-            parsed.projects.map((p: Project) => ({ ...p, adminEmail: p.adminEmail || "admin@university.edu" }))
+            parsed.projects.map((p: Project) => {
+              const reqStr = (p.requirements || p.requirementsContent || "").toLowerCase();
+              const onlyRepoInReqs = reqStr.includes("repo") && !reqStr.includes("proposal");
+              return {
+                ...p,
+                adminEmail: p.adminEmail || "admin@university.edu",
+                proposalRequired: onlyRepoInReqs ? false : Boolean(p.proposalRequired),
+                erDiagramRequired: onlyRepoInReqs ? false : Boolean(p.erDiagramRequired),
+                databaseRequired: onlyRepoInReqs ? false : Boolean(p.databaseRequired),
+                finalReportRequired: onlyRepoInReqs ? false : Boolean(p.finalReportRequired),
+                githubRequired: p.githubRequired !== undefined ? Boolean(p.githubRequired) : true,
+              };
+            })
           );
         }
         if (parsed.groups && Array.isArray(parsed.groups)) {
