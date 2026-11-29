@@ -209,9 +209,24 @@ export function AdminSidebar({
     },
   ];
 
-  const isStudent = mounted ? activeRole === "student" : false;
-  const isLecturer = mounted ? activeRole === "lecturer" : false;
+  const isStudent = activeRole === "student";
+  const isLecturer = activeRole === "lecturer";
   const navigation = isStudent ? studentNavigation : isLecturer ? lecturerNavigation : adminNavigation;
+
+  if (!mounted) {
+    return (
+      <aside
+        className={`hidden md:block shrink-0 transition-all duration-200 z-30 ${
+          collapsed ? "w-16" : "w-[252px]"
+        }`}
+      >
+        <div
+          className="fixed top-0 bottom-0 left-0 transition-all duration-200 z-30 bg-background border-r border-border"
+          style={{ width: collapsed ? "4rem" : "252px" }}
+        />
+      </aside>
+    );
+  }
 
   const handleLogout = async () => {
     if (confirm("Are you sure you want to sign out of the university workspace?")) {
@@ -331,9 +346,7 @@ export function AdminSidebar({
 
       {/* Pinned Bottom User Card */}
       <div suppressHydrationWarning className="p-3 border-t border-border space-y-2">
-        {!mounted ? (
-          <div className="h-11" />
-        ) : isLecturer ? (
+        {isLecturer ? (
           <div
             className={`p-2.5 rounded-[12px] bg-card border border-border ${collapsed && !mobileOpen ? "text-center" : ""
               }`}

@@ -99,6 +99,7 @@ export interface QuizItem {
   topic: string;
   courseCode: string;
   batch: string;
+  departmentId?: string;
   joinCode: string;
   evaluationRequirements: string;
   questions: QuizQuestion[];
@@ -155,7 +156,7 @@ const PRESET_EVALUATION_GUIDELINES = [
 ];
 
 function QuizzesContent() {
-  const { students, courses, activeRole, activeStudentEmail } = useAdminData();
+  const { students, courses, departments, activeRole, activeStudentEmail } = useAdminData();
 
   const isLecturerOrAdmin = activeRole === "admin" || activeRole === "lecturer";
 
@@ -180,8 +181,9 @@ function QuizzesContent() {
 
   // Quiz Creation Form State
   const [formTopic, setFormTopic] = useState<string>("");
-  const [formCourse, setFormCourse] = useState<string>("");
+  const [formDepartmentId, setFormDepartmentId] = useState<string>("");
   const [formBatch, setFormBatch] = useState<string>("1.1");
+  const [formCourse, setFormCourse] = useState<string>("");
   const [formDuration, setFormDuration] = useState<number>(15);
   const [formLanguage, setFormLanguage] = useState<"c" | "java" | "python">("c");
   const [formEvaluationReqs, setFormEvaluationReqs] = useState<string>(
@@ -219,15 +221,38 @@ function QuizzesContent() {
     }
   }, [currentStudent]);
 
-  // Auto-select course and corresponding batch
+  // Auto-select first department if available and not set
   useEffect(() => {
-    if (courses.length > 0 && !formCourse) {
-      setFormCourse(courses[0].code);
-      if (courses[0].academicYear && courses[0].semester) {
-        setFormBatch(`${courses[0].academicYear}.${courses[0].semester}`);
-      }
+    if (departments.length > 0 && !formDepartmentId) {
+      setFormDepartmentId(departments[0].id);
     }
-  }, [courses, formCourse]);
+  }, [departments, formDepartmentId]);
+
+  // Available courses strictly for selected Department + selected Batch
+  const availableCreateCourses = useMemo(() => {
+    if (!formDepartmentId || !formBatch) return [];
+    const [yStr, sStr] = formBatch.split(".");
+    const y = Number(yStr) || 1;
+    const s = Number(sStr) || 1;
+
+    return courses.filter(
+      (c) =>
+        c.departmentId === formDepartmentId &&
+        Number(c.academicYear || 1) === y &&
+        Number(c.semester || 1) === s
+    );
+  }, [courses, formDepartmentId, formBatch]);
+
+  // Synchronize selected course when department or batch changes
+  useEffect(() => {
+    if (availableCreateCourses.length > 0) {
+      if (!availableCreateCourses.some((c) => c.code === formCourse)) {
+        setFormCourse(availableCreateCourses[0].code);
+      }
+    } else {
+      setFormCourse("");
+    }
+  }, [availableCreateCourses, formCourse]);
 
   useEffect(() => {
     return () => {
@@ -1000,6 +1025,18 @@ function QuizzesContent() {
       setFormError("Please enter a quiz topic / title, or upload a questions PDF to auto-detect.");
       return;
     }
+    if (!formDepartmentId) {
+      setFormError("Please select an academic department.");
+      return;
+    }
+    if (!formBatch) {
+      setFormError("Please select a target batch.");
+      return;
+    }
+    if (!formCourse) {
+      setFormError("Please select a curriculum course for the chosen department and batch.");
+      return;
+    }
     if (formQuestions.length === 0) {
       setFormError("Please upload a questions PDF so AI can scan and align coding questions.");
       return;
@@ -1015,8 +1052,9 @@ function QuizzesContent() {
       id: `quiz-${Date.now()}`,
       title: formTopic.trim(),
       topic: formTopic.trim(),
-      courseCode: formCourse || (courses.length > 0 ? courses[0].code : "ICT2142"),
+      courseCode: formCourse,
       batch: formBatch,
+      departmentId: formDepartmentId,
       joinCode: randomCode,
       evaluationRequirements:
         formEvaluationReqs.trim() ||
@@ -1489,9 +1527,9 @@ function QuizzesContent() {
             1. Quiz Specification
           </h3>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-            <div className="space-y-1.5 sm:col-span-1">
-              <label className="font-semibold text-foreground">Topic / Title</label>
+          <div className="space-y-4 text-xs">
+            <div className="space-y-1.5">
+              <label className="font-semibold text-foreground">Topic / Title *</label>
               <input
                 type="text"
                 value={formTopic}
@@ -1501,48 +1539,84 @@ function QuizzesContent() {
               />
             </div>
 
-            <div className="space-y-1.5 sm:col-span-1">
-              <label className="font-semibold text-foreground">Target Course</label>
-              <select
-                value={formCourse}
-                onChange={(e) => {
-                  setFormCourse(e.target.value);
-                  const matched = courses.find((c) => c.code === e.target.value);
-                  if (matched?.academicYear && matched?.semester) {
-                    setFormBatch(`${matched.academicYear}.${matched.semester}`);
-                  }
-                }}
-                className="w-full px-3.5 py-2.5 bg-muted border border-border rounded-[10px] text-foreground focus:outline-none focus:border-accent"
-              >
-                {courses.length > 0 ? (
-                  courses.map((c) => (
-                    <option key={c.id} value={c.code}>
-                      {c.code} — {c.name}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {/* 1. Department Selector */}
+              <div className="space-y-1.5 sm:col-span-1">
+                <label className="font-semibold text-foreground">1. Select Department *</label>
+                <select
+                  value={formDepartmentId}
+                  onChange={(e) => {
+                    setFormDepartmentId(e.target.value);
+                    setFormCourse("");
+                  }}
+                  className="w-full px-3.5 py-2.5 bg-muted border border-border rounded-[10px] text-foreground focus:outline-none focus:border-accent"
+                >
+                  <option value="">Select Department...</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
                     </option>
-                  ))
-                ) : (
-                  <option value="ICT2142">ICT2142 — Data Structures & C</option>
-                )}
-              </select>
+                  ))}
+                </select>
+              </div>
+
+              {/* 2. Batch Selector */}
+              <div className="space-y-1.5 sm:col-span-1">
+                <label className="font-semibold text-foreground flex items-center justify-between">
+                  <span>2. Select Batch *</span>
+                  <span className="text-[10px] text-accent font-mono uppercase">Strict Access</span>
+                </label>
+                <select
+                  value={formBatch}
+                  onChange={(e) => {
+                    setFormBatch(e.target.value);
+                    setFormCourse("");
+                  }}
+                  className="w-full px-3.5 py-2.5 bg-muted border border-border rounded-[10px] text-foreground font-mono focus:outline-none focus:border-accent"
+                >
+                  <option value="">Select Batch...</option>
+                  {BATCHES.map((b) => (
+                    <option key={b} value={b}>
+                      Batch {b} (Year {b.split(".")[0]}, Sem {b.split(".")[1]})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 3. Course Selector (Filtered by Department + Batch) */}
+              <div className="space-y-1.5 sm:col-span-1">
+                <label className="font-semibold text-foreground">3. Select Course *</label>
+                <select
+                  value={formCourse}
+                  onChange={(e) => setFormCourse(e.target.value)}
+                  disabled={!formDepartmentId || !formBatch || availableCreateCourses.length === 0}
+                  className="w-full px-3.5 py-2.5 bg-muted border border-border rounded-[10px] text-foreground focus:outline-none focus:border-accent disabled:opacity-50"
+                >
+                  {!formDepartmentId ? (
+                    <option value="">Select Department first...</option>
+                  ) : !formBatch ? (
+                    <option value="">Select Batch first...</option>
+                  ) : availableCreateCourses.length === 0 ? (
+                    <option value="">No courses for this batch</option>
+                  ) : (
+                    availableCreateCourses.map((c) => (
+                      <option key={c.id} value={c.code}>
+                        {c.code} — {c.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
             </div>
 
-            <div className="space-y-1.5 sm:col-span-1">
-              <label className="font-semibold text-foreground flex items-center justify-between">
-                <span>Target Batch</span>
-                <span className="text-[10px] text-accent font-mono uppercase">Strict Access</span>
-              </label>
-              <select
-                value={formBatch}
-                onChange={(e) => setFormBatch(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-muted border border-border rounded-[10px] text-foreground font-mono focus:outline-none focus:border-accent"
-              >
-                {BATCHES.map((b) => (
-                  <option key={b} value={b}>
-                    Batch {b} (Year {b.split(".")[0]}, Sem {b.split(".")[1]})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {formDepartmentId && formBatch && availableCreateCourses.length === 0 && (
+              <div className="p-3 rounded-lg border border-warning/40 bg-warning/10 text-warning text-xs space-y-1">
+                <p className="font-semibold">No courses found for the selected department in Batch {formBatch}.</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Please add curriculum courses for this department and batch under Course Management in Course Catalog.
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
