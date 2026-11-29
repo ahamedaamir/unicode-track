@@ -444,28 +444,42 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       // 5. Fetch projects
       supabase.from("projects").select("*").then(({ data, error }) => {
         if (!error && data && data.length > 0) {
-          const dbProjects: Project[] = data.map((p: any) => ({
-            id: p.id,
-            title: p.title,
-            description: p.description,
-            type: p.type || (p.project_type === "individual" ? "Individual Project" : "Group Project"),
-            departmentId: p.department_id,
-            courseCode: p.course_code,
-            academicYear: p.academic_year || 1,
-            semester: p.semester || 1,
-            deadline: p.deadline,
-            status: p.status || "Draft",
-            lecturerId: p.lecturer_id,
-            lecturerName: p.lecturer_name,
-            requirements: p.requirements,
-            proposalRequired: p.proposal_required !== undefined ? Boolean(p.proposal_required) : undefined,
-            githubRequired: p.github_required !== undefined ? Boolean(p.github_required) : undefined,
-            erDiagramRequired: p.er_diagram_required !== undefined ? Boolean(p.er_diagram_required) : undefined,
-            databaseRequired: p.database_required !== undefined ? Boolean(p.database_required) : undefined,
-            finalReportRequired: p.final_report_required !== undefined ? Boolean(p.final_report_required) : undefined,
-            createdAt: p.created_at ? p.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
-            adminEmail: p.admin_email || "admin@university.edu",
-          }));
+          const dbProjects: Project[] = data.map((p: any) => {
+            const reqStr = (p.requirements || p.requirements_content || "").toLowerCase();
+            const onlyRepoInReqs = reqStr.includes("repo") && reqStr.includes("100") && !reqStr.includes("proposal");
+            const proposalReq = onlyRepoInReqs
+              ? false
+              : p.proposal_required !== undefined
+              ? Boolean(p.proposal_required)
+              : false;
+            const githubReq = p.github_required !== undefined ? Boolean(p.github_required) : true;
+            const erReq = onlyRepoInReqs ? false : p.er_diagram_required !== undefined ? Boolean(p.er_diagram_required) : false;
+            const dbReq = onlyRepoInReqs ? false : p.database_required !== undefined ? Boolean(p.database_required) : false;
+            const reportReq = onlyRepoInReqs ? false : p.final_report_required !== undefined ? Boolean(p.final_report_required) : false;
+
+            return {
+              id: p.id,
+              title: p.title,
+              description: p.description,
+              type: p.type || (p.project_type === "individual" ? "Individual Project" : "Group Project"),
+              departmentId: p.department_id,
+              courseCode: p.course_code,
+              academicYear: p.academic_year || 1,
+              semester: p.semester || 1,
+              deadline: p.deadline,
+              status: p.status || "Draft",
+              lecturerId: p.lecturer_id,
+              lecturerName: p.lecturer_name,
+              requirements: p.requirements,
+              proposalRequired: proposalReq,
+              githubRequired: githubReq,
+              erDiagramRequired: erReq,
+              databaseRequired: dbReq,
+              finalReportRequired: reportReq,
+              createdAt: p.created_at ? p.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
+              adminEmail: p.admin_email || "admin@university.edu",
+            };
+          });
           setMasterProjects((prev) => {
             const map = new Map(prev.map((item) => [item.id, item]));
             dbProjects.forEach((p) => map.set(p.id, { ...map.get(p.id), ...p }));
