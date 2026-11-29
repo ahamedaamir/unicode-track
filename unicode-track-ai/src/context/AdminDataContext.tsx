@@ -1666,8 +1666,11 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         const isSameBatch = pYear === studentYear && pSem === studentSem;
         if (!isSameBatch) return false;
 
-        // Department check: if project has departmentId, it must match student's department
-        if (p.departmentId && studentDeptId && p.departmentId !== studentDeptId) {
+        // Department check: if project has departmentId or resolves via course, it must match student's department
+        const projDept =
+          p.departmentId ||
+          masterCourses.find((c) => c.code?.toLowerCase().trim() === p.courseCode?.toLowerCase().trim())?.departmentId;
+        if (projDept && studentDeptId && projDept !== studentDeptId) {
           return false;
         }
 
@@ -1685,8 +1688,8 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     const normStudentSysId = (currentStudent?.id || "").toLowerCase().replace(/[^a-z0-9]/g, "");
     const normStudentName = (currentStudent?.fullName || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-    // Return strictly the group that this student is assigned to (by index number, email, or name)
-    return groups.find(
+    // 1. Return strictly the group that this student is assigned to (by index number, email, or name)
+    const exactGroup = groups.find(
       (g) =>
         g.projectId === projectId &&
         g.members.some((m) => {
@@ -1701,6 +1704,62 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
           return matchesEmail || matchesId || matchesName;
         })
     );
+    if (exactGroup) return exactGroup;
+
+    // 2. Automatic assignment if student is in the same department and same batch
+    // "if the lecturer created a project the students who are in the same department and the same batch will automally get the project"
+    const proj = masterProjects.find((p) => p.id === projectId);
+    if (proj && currentStudent) {
+      const pYear = Number(proj.academicYear || 1);
+      const pSem = Number(proj.semester || 1);
+      const sYear = Number(currentStudent.academicYear || 1);
+      const sSem = Number(currentStudent.semester || 1);
+      const isSameBatch = pYear === sYear && pSem === sSem;
+      const projDept =
+        proj.departmentId ||
+        masterCourses.find((c) => c.code?.toLowerCase().trim() === proj.courseCode?.toLowerCase().trim())?.departmentId;
+      const isSameDept = !projDept || !currentStudent.departmentId || projDept === currentStudent.departmentId;
+
+      if (isSameBatch && isSameDept) {
+        const projGroups = groups.filter((g) => g.projectId === projectId);
+        if (projGroups.length > 0) {
+          // Deterministically map student to one of the project groups based on student identifier
+          const seed = (normStudentId || email).split("").reduce((acc, char) => acc + char.charCodeAt(0), 0);
+          const assignedIdx = seed % projGroups.length;
+          return projGroups[assignedIdx];
+        } else {
+          // Auto-generate Group 01 workspace for student's cohort
+          const defaultGroup: ProjectGroup = {
+            id: `grp-${projectId}-1`,
+            projectId: projectId,
+            groupNumber: 1,
+            groupName: "Group 01",
+            workspaceId: `ws-${projectId}-1`,
+            members: [
+              {
+                studentId: currentStudent.studentId || "TG/2024/001",
+                fullName: currentStudent.fullName,
+                email: currentStudent.email,
+                department: currentStudent.departmentId,
+                academicYear: sYear,
+                semester: sSem,
+                role: "Team Lead",
+                commitsCount: 0,
+              },
+            ],
+            repoStatus: "disconnected",
+            totalCommits: 0,
+            status: "active",
+            progress: 0,
+            proposalStatus: "approved",
+            createdAt: new Date().toISOString().split("T")[0],
+          };
+          return defaultGroup;
+        }
+      }
+    }
+
+    return undefined;
   };
 
   const getCoursesForStudent = (studentEmail?: string): Course[] => {
