@@ -58,6 +58,10 @@ interface AdminDataContextType {
   deleteStudent: (id: string) => void;
   findStudentByEmail: (email: string) => Student | undefined;
   changeStudentPassword: (email: string, newPass: string) => boolean;
+  isEmailTakenGlobally: (
+    email: string,
+    exclude?: { type: "student" | "lecturer" | "admin"; id?: string }
+  ) => { taken: boolean; existingRole?: string; message?: string };
 
   // Project Management (Lecturer & Admin)
   projects: Project[];
@@ -1037,6 +1041,75 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
   };
 
   // ==========================================
+  // Cross-Role Global Email Uniqueness
+  // ==========================================
+  const getKnownAdminEmails = (): string[] => {
+    const emails = new Set<string>();
+    if (activeAdminEmail) emails.add(activeAdminEmail.toLowerCase().trim());
+    if (typeof window !== "undefined") {
+      try {
+        const saved = JSON.parse(localStorage.getItem("unicodetrack_registered_admins") || "[]");
+        if (Array.isArray(saved)) {
+          saved.forEach((a: any) => {
+            if (a?.email) emails.add(a.email.toLowerCase().trim());
+          });
+        }
+      } catch {}
+      try {
+        const authUser = JSON.parse(sessionStorage.getItem("unicodetrack_authenticated_user") || "null");
+        if (authUser?.role === "admin" && authUser?.email) {
+          emails.add(authUser.email.toLowerCase().trim());
+        }
+      } catch {}
+    }
+    return Array.from(emails);
+  };
+
+  const isEmailTakenGlobally = (
+    email: string,
+    exclude?: { type: "student" | "lecturer" | "admin"; id?: string }
+  ): { taken: boolean; existingRole?: string; message?: string } => {
+    const norm = (email || "").trim().toLowerCase();
+    if (!norm) return { taken: false };
+
+    // 1. Check against students
+    const studentMatch = masterStudents.find(
+      (s) => s.email.trim().toLowerCase() === norm && !(exclude?.type === "student" && s.id === exclude.id)
+    );
+    if (studentMatch) {
+      return {
+        taken: true,
+        existingRole: "Student",
+        message: `A user with email "${norm}" is already registered as a student (${studentMatch.fullName || studentMatch.studentId}). Duplicate users cannot be created.`,
+      };
+    }
+
+    // 2. Check against lecturers
+    const lecturerMatch = masterLecturers.find(
+      (l) => l.email.trim().toLowerCase() === norm && !(exclude?.type === "lecturer" && l.id === exclude.id)
+    );
+    if (lecturerMatch) {
+      return {
+        taken: true,
+        existingRole: "Lecturer",
+        message: `A user with email "${norm}" is already registered as a lecturer (${lecturerMatch.name}). Duplicate users cannot be created.`,
+      };
+    }
+
+    // 3. Check against university administrators
+    const adminEmails = getKnownAdminEmails();
+    if (adminEmails.includes(norm) && !(exclude?.type === "admin")) {
+      return {
+        taken: true,
+        existingRole: "University Administrator",
+        message: `A user with email "${norm}" is already registered as a university administrator. Duplicate users cannot be created.`,
+      };
+    }
+
+    return { taken: false };
+  };
+
+  // ==========================================
   // Lecturer Actions (Admin Only)
   // ==========================================
   const addLecturer = (data: {
@@ -1060,9 +1133,9 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: "Please enter a valid institutional email" };
     }
 
-    const exists = masterLecturers.some((l) => l.email.toLowerCase() === trimmedEmail);
-    if (exists) {
-      return { success: false, error: `Lecturer with email "${trimmedEmail}" already exists` };
+    const check = isEmailTakenGlobally(trimmedEmail);
+    if (check.taken) {
+      return { success: false, error: check.message || `A user with email "${trimmedEmail}" already exists` };
     }
 
     const newLecturer: Lecturer = {
@@ -1115,9 +1188,29 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     if (activeRole !== "admin") {
       return { success: false, error: "Access denied. Only university administrators can edit lecturer accounts." };
     }
+    const lec = masterLecturers.find((l) => l.id === id);
+    if (!lec) return { success: false, error: "Lecturer not found" };
+
+    if (updates.email) {
+      const trimmedEmail = updates.email.trim().toLowerCase();
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(trimmedEmail)) {
+        return { success: false, error: "Please enter a valid institutional email" };
+      }
+      const check = isEmailTakenGlobally(trimmedEmail, { type: "lecturer", id });
+      if (check.taken) {
+        return { success: false, error: check.message || `A user with email "${trimmedEmail}" already exists` };
+      }
+      updates.email = trimmedEmail;
+    }
+
+    if (updates.name) {
+      updates.name = updates.name.trim();
+    }
+
     const updatedLecturers = masterLecturers.map((l) => (l.id === id ? { ...l, ...updates } : l));
     setMasterLecturers(updatedLecturers);
-    const updatedActs = addActivity("updated lecturer record", id, "lecturer");
+    const updatedActs = addActivity("updated lecturer record", updates.name || lec.name, "lecturer");
     persist(masterDepartments, masterCourses, updatedLecturers, masterStudents, updatedActs);
 
     if (isSupabaseConfigured()) {
@@ -1125,6 +1218,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         const supabase = createClient();
         const payload: any = {};
         if (updates.name) payload.name = updates.name;
+        if (updates.email) payload.email = updates.email;
         if (updates.position) payload.position = updates.position;
         if (updates.assignedCourses) payload.assigned_courses = updates.assignedCourses;
         if (updates.status) payload.status = updates.status;
@@ -1268,10 +1362,11 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: "Please enter a valid university email address" };
     }
 
-    if (masterStudents.some((s) => s.email.toLowerCase() === trimmedEmail)) {
+    const check = isEmailTakenGlobally(trimmedEmail);
+    if (check.taken) {
       return {
         success: false,
-        error: `A student with email "${trimmedEmail}" is already registered.`,
+        error: check.message || `A user with email "${trimmedEmail}" is already registered.`,
       };
     }
 
@@ -1373,10 +1468,11 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       if (!emailRegex.test(trimmedEmail)) {
         return { success: false, error: "Please enter a valid university email address" };
       }
-      if (masterStudents.some((s) => s.id !== id && s.email.toLowerCase() === trimmedEmail)) {
+      const check = isEmailTakenGlobally(trimmedEmail, { type: "student", id });
+      if (check.taken) {
         return {
           success: false,
-          error: `Email "${trimmedEmail}" is already used by another student.`,
+          error: check.message || `Email "${trimmedEmail}" is already used by another user.`,
         };
       }
       updates.email = trimmedEmail;
@@ -2923,6 +3019,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         deleteStudent,
         findStudentByEmail,
         changeStudentPassword,
+        isEmailTakenGlobally,
         addProject,
         editProject,
         publishProject,

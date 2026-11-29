@@ -112,6 +112,55 @@ export async function POST(req: NextRequest) {
       const adminClient = createAdminClient();
       if (adminClient) {
         try {
+          // 1. Cross-role check: students
+          const { data: stdMatch } = await adminClient
+            .from("students")
+            .select("id, email, full_name")
+            .ilike("email", trimmedEmail)
+            .maybeSingle();
+
+          if (stdMatch) {
+            return NextResponse.json(
+              {
+                success: false,
+                error: `A user with email '${trimmedEmail}' is already registered as a student (${stdMatch.full_name || "Enrolled Student"}). Duplicate users cannot be created.`,
+              },
+              { status: 400 }
+            );
+          }
+
+          // 2. Cross-role check: lecturers
+          const { data: lecMatch } = await adminClient
+            .from("lecturers")
+            .select("id, email, name")
+            .ilike("email", trimmedEmail)
+            .maybeSingle();
+
+          if (lecMatch) {
+            return NextResponse.json(
+              {
+                success: false,
+                error: `A user with email '${trimmedEmail}' is already registered as a lecturer (${lecMatch.name || "Academic Lecturer"}). Duplicate users cannot be created.`,
+              },
+              { status: 400 }
+            );
+          }
+
+          // 3. Auth list check
+          const { data: existingUsers } = await adminClient.auth.admin.listUsers();
+          const existing = existingUsers?.users?.find(
+            (u) => (u.email || "").toLowerCase() === trimmedEmail
+          );
+          if (existing) {
+            return NextResponse.json(
+              {
+                success: false,
+                error: `An administrator account with email '${trimmedEmail}' already exists. Duplicate users cannot be created.`,
+              },
+              { status: 400 }
+            );
+          }
+
           const { data, error } = await adminClient.auth.admin.createUser({
             email: trimmedEmail,
             password,

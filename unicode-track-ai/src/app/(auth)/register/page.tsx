@@ -39,7 +39,6 @@ export default function UniversityAdminRegisterPage() {
       sessionStorage.removeItem("unicodetrack_active_student_email");
       sessionStorage.removeItem("unicodetrack_pending_student_email");
       sessionStorage.removeItem("unicodetrack_pending_lecturer_email");
-      localStorage.removeItem("unicodetrack_registered_admins");
     } catch {}
   }, []);
 
@@ -114,15 +113,48 @@ export default function UniversityAdminRegisterPage() {
     return Object.keys(errors).length === 0;
   };
 
-  const handleStep1Submit = (e: React.FormEvent) => {
+  const handleStep1Submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (validateStep1()) {
-      setIsLoading(true);
-      setTimeout(() => {
+    if (!validateStep1()) return;
+
+    const trimmedEmail = formData.email.trim().toLowerCase();
+
+    // 1. Check local registered admins
+    try {
+      const savedAdmins = JSON.parse(localStorage.getItem("unicodetrack_registered_admins") || "[]");
+      if (Array.isArray(savedAdmins) && savedAdmins.some((a: any) => a.email?.toLowerCase() === trimmedEmail)) {
+        setStep1Errors({ email: `An administrator account with email "${trimmedEmail}" already exists. Duplicate users cannot be created.` });
+        return;
+      }
+    } catch {}
+
+    // 2. Check local data store (students, lecturers)
+    try {
+      const localStore = JSON.parse(localStorage.getItem("unicodetrack_admin_store_v2") || "{}");
+      if (Array.isArray(localStore.students) && localStore.students.some((s: any) => s.email?.toLowerCase() === trimmedEmail)) {
+        setStep1Errors({ email: `A user with email "${trimmedEmail}" is already registered as a student. Duplicate users cannot be created.` });
+        return;
+      }
+      if (Array.isArray(localStore.lecturers) && localStore.lecturers.some((l: any) => l.email?.toLowerCase() === trimmedEmail)) {
+        setStep1Errors({ email: `A user with email "${trimmedEmail}" is already registered as a lecturer. Duplicate users cannot be created.` });
+        return;
+      }
+    } catch {}
+
+    // 3. Check server-side email availability
+    setIsLoading(true);
+    try {
+      const res = await fetch(`/api/auth/check-email?email=${encodeURIComponent(trimmedEmail)}`);
+      const data = await res.json();
+      if (data?.exists) {
+        setStep1Errors({ email: data.message || `An account with email "${trimmedEmail}" already exists. Duplicate users cannot be created.` });
         setIsLoading(false);
-        setCurrentStep(2);
-      }, 300);
-    }
+        return;
+      }
+    } catch {}
+
+    setIsLoading(false);
+    setCurrentStep(2);
   };
 
   // Step 2 OTP Handlers
@@ -205,11 +237,18 @@ export default function UniversityAdminRegisterPage() {
     setIsLoading(true);
     try {
       // 1. Call server API to create admin account in Supabase Auth & Database
-      await fetch("/api/auth/register-admin", {
+      const res = await fetch("/api/auth/register-admin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),
       });
+
+      const data = await res.json();
+      if (!data.success) {
+        setStep3Errors({ confirmPassword: data.error || "Failed to register administrator account." });
+        setIsLoading(false);
+        return;
+      }
 
       // 2. Persist to synchronized registered admins store
       try {
@@ -236,21 +275,7 @@ export default function UniversityAdminRegisterPage() {
 
       setCurrentStep(4);
     } catch {
-      // Even if network is offline, save locally and advance
-      try {
-        const trimmedEmail = formData.email.trim().toLowerCase();
-        const savedAdmins = JSON.parse(localStorage.getItem("unicodetrack_registered_admins") || "[]");
-        savedAdmins.push({
-          email: trimmedEmail,
-          password: formData.password,
-          universityName: formData.universityName,
-          faculty: formData.faculty,
-          location: formData.location,
-          role: "admin",
-        });
-        localStorage.setItem("unicodetrack_registered_admins", JSON.stringify(savedAdmins));
-      } catch {}
-      setCurrentStep(4);
+      setStep3Errors({ confirmPassword: "Network error occurred. Please try again." });
     } finally {
       setIsLoading(false);
     }

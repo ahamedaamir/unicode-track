@@ -22,7 +22,56 @@ export async function POST(req: NextRequest) {
       try {
         const adminClient = createAdminClient();
         if (adminClient) {
-          // Attempt to create the user with admin privileges and auto-confirmed email
+          // 1. Cross-Role Check: Verify email is not already in students table
+          const { data: stdMatch } = await adminClient
+            .from("students")
+            .select("id, email, full_name")
+            .ilike("email", trimmedEmail)
+            .maybeSingle();
+
+          if (stdMatch) {
+            return NextResponse.json(
+              {
+                success: false,
+                error: `A user with email '${trimmedEmail}' is already registered as a student (${stdMatch.full_name || "Enrolled Student"}). Duplicate users cannot be created.`,
+              },
+              { status: 400 }
+            );
+          }
+
+          // 2. Cross-Role Check: Verify email is not already in lecturers table
+          const { data: lecMatch } = await adminClient
+            .from("lecturers")
+            .select("id, email, name")
+            .ilike("email", trimmedEmail)
+            .maybeSingle();
+
+          if (lecMatch) {
+            return NextResponse.json(
+              {
+                success: false,
+                error: `A user with email '${trimmedEmail}' is already registered as a lecturer (${lecMatch.name || "Academic Lecturer"}). Duplicate users cannot be created.`,
+              },
+              { status: 400 }
+            );
+          }
+
+          // 3. Auth Check: Verify email does not already exist in Supabase Auth
+          const { data: existingUsers } = await adminClient.auth.admin.listUsers();
+          const existing = existingUsers?.users?.find(
+            (u) => (u.email || "").toLowerCase() === trimmedEmail
+          );
+          if (existing) {
+            return NextResponse.json(
+              {
+                success: false,
+                error: `An administrator account with email '${trimmedEmail}' already exists. Duplicate users cannot be created.`,
+              },
+              { status: 400 }
+            );
+          }
+
+          // 4. Attempt to create the user with admin privileges and auto-confirmed email
           const { data: userData, error: createError } = await adminClient.auth.admin.createUser({
             email: trimmedEmail,
             password,
@@ -39,26 +88,13 @@ export async function POST(req: NextRequest) {
             userId = userData.user.id;
             authCreated = true;
           } else if (createError) {
-            // If already registered or error occurred, locate user and update their password so they can log in immediately
-            const { data: existingUsers } = await adminClient.auth.admin.listUsers();
-            const existing = existingUsers?.users?.find(
-              (u) => u.email?.toLowerCase() === trimmedEmail
+            return NextResponse.json(
+              {
+                success: false,
+                error: createError.message || "Failed to create administrator account",
+              },
+              { status: 400 }
             );
-            if (existing) {
-              await adminClient.auth.admin.updateUserById(existing.id, {
-                password,
-                email_confirm: true,
-                user_metadata: {
-                  ...existing.user_metadata,
-                  role: "admin",
-                  university_name: universityName || existing.user_metadata?.university_name || "University",
-                  faculty: faculty || existing.user_metadata?.faculty || "Faculty",
-                  location: location || existing.user_metadata?.location || "",
-                },
-              });
-              userId = existing.id;
-              authCreated = true;
-            }
           }
         } else {
           // Fallback to regular signUp
@@ -73,13 +109,23 @@ export async function POST(req: NextRequest) {
               },
             },
           });
-          if (!signUpError && signUpData?.user) {
+          if (signUpError) {
+            return NextResponse.json(
+              { success: false, error: signUpError.message },
+              { status: 400 }
+            );
+          }
+          if (signUpData?.user) {
             userId = signUpData.user.id;
             authCreated = true;
           }
         }
       } catch (err: any) {
         console.error("Supabase admin registration warning:", err?.message || err);
+        return NextResponse.json(
+          { success: false, error: err?.message || "Registration failed" },
+          { status: 500 }
+        );
       }
     }
 

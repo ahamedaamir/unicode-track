@@ -341,6 +341,27 @@ export default function UniCodeAdminPage() {
       return;
     }
 
+    const trimmedEmail = newAdminForm.email.trim().toLowerCase();
+
+    // Check if email already exists in admin list
+    if (admins.some((a) => (a.email || "").toLowerCase() === trimmedEmail)) {
+      setCreateAdminError(`An administrator account with email "${trimmedEmail}" already exists. Duplicate users cannot be created.`);
+      return;
+    }
+
+    // Check local data store (students, lecturers)
+    try {
+      const localStore = JSON.parse(localStorage.getItem("unicodetrack_admin_store_v2") || "{}");
+      if (Array.isArray(localStore.students) && localStore.students.some((s: any) => s.email?.toLowerCase() === trimmedEmail)) {
+        setCreateAdminError(`A user with email "${trimmedEmail}" is already registered as a student. Duplicate users cannot be created.`);
+        return;
+      }
+      if (Array.isArray(localStore.lecturers) && localStore.lecturers.some((l: any) => l.email?.toLowerCase() === trimmedEmail)) {
+        setCreateAdminError(`A user with email "${trimmedEmail}" is already registered as a lecturer. Duplicate users cannot be created.`);
+        return;
+      }
+    } catch {}
+
     setIsCreating(true);
     setCreateAdminError("");
 
