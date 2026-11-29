@@ -523,17 +523,17 @@ function GroupWorkspaceContent() {
                 </span>
               )}
 
-              {group?.proposalStatus === "approved" ? (
+              {project.proposalRequired && group?.proposalStatus === "approved" ? (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-teal-50 text-teal-700 border border-teal-200">
                   <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
                   Proposal Approved
                 </span>
-              ) : group?.proposalStatus === "submitted" ? (
+              ) : project.proposalRequired && group?.proposalStatus === "submitted" ? (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200">
                   <Clock className="w-3.5 h-3.5 text-sky-600" />
                   Proposal Under Review
                 </span>
-              ) : group?.proposalStatus === "changes_requested" ? (
+              ) : project.proposalRequired && group?.proposalStatus === "changes_requested" ? (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
                   <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
                   Revision Requested
@@ -623,67 +623,73 @@ function GroupWorkspaceContent() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {/* 1. Project Proposal */}
-            <Link
-              href={`/dashboard/projects/${projectId}/groups/${group.id}/reports?tab=proposal`}
-              className="p-3.5 rounded-xl border bg-card hover:border-teal-400 hover:shadow-xs transition-all flex items-start gap-3"
-            >
-              <div className="w-9 h-9 rounded-lg bg-teal-500/10 text-teal-600 flex items-center justify-center font-bold text-xs shrink-0 border border-teal-500/20">
-                PDF
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-foreground">Project Proposal</span>
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    Uploaded ✓
-                  </span>
+            {project.proposalRequired && (
+              <Link
+                href={`/dashboard/projects/${projectId}/groups/${group.id}/reports?tab=proposal`}
+                className="p-3.5 rounded-xl border bg-card hover:border-teal-400 hover:shadow-xs transition-all flex items-start gap-3"
+              >
+                <div className="w-9 h-9 rounded-lg bg-teal-500/10 text-teal-600 flex items-center justify-center font-bold text-xs shrink-0 border border-teal-500/20">
+                  PDF
                 </div>
-                <p className="text-[11px] text-muted-foreground truncate mt-0.5">
-                  {group.proposal?.fileName || "CS492_Group_Proposal_v1.pdf"}
-                </p>
-              </div>
-            </Link>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-foreground">Project Proposal</span>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                      Uploaded ✓
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                    {group.proposal?.fileName || "CS492_Group_Proposal_v1.pdf"}
+                  </p>
+                </div>
+              </Link>
+            )}
 
             {/* 2. ER Diagram */}
-            <Link
-              href={`/dashboard/projects/${projectId}/groups/${group.id}/reports?tab=er_diagram`}
-              className="p-3.5 rounded-xl border bg-card hover:border-teal-400 hover:shadow-xs transition-all flex items-start gap-3"
-            >
-              <div className="w-9 h-9 rounded-lg bg-indigo-500/10 text-indigo-600 flex items-center justify-center font-bold text-xs shrink-0 border border-indigo-500/20">
-                ERD
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-foreground">ER Diagram</span>
-                  <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
-                    Uploaded ✓
-                  </span>
+            {(project.erDiagramRequired || project.databaseRequired) && (
+              <Link
+                href={`/dashboard/projects/${projectId}/groups/${group.id}/reports?tab=er_diagram`}
+                className="p-3.5 rounded-xl border bg-card hover:border-teal-400 hover:shadow-xs transition-all flex items-start gap-3"
+              >
+                <div className="w-9 h-9 rounded-lg bg-indigo-500/10 text-indigo-600 flex items-center justify-center font-bold text-xs shrink-0 border border-indigo-500/20">
+                  ERD
                 </div>
-                <p className="text-[11px] text-muted-foreground truncate mt-0.5">
-                  3NF Relational Model & DDL Schema
-                </p>
-              </div>
-            </Link>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-foreground">ER Diagram</span>
+                    <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
+                      Uploaded ✓
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                    3NF Relational Model & DDL Schema
+                  </p>
+                </div>
+              </Link>
+            )}
 
             {/* 3. Final Report */}
-            <Link
-              href={`/dashboard/projects/${projectId}/groups/${group.id}/reports?tab=final_report`}
-              className="p-3.5 rounded-xl border bg-card hover:border-teal-400 hover:shadow-xs transition-all flex items-start gap-3"
-            >
-              <div className="w-9 h-9 rounded-lg bg-purple-500/10 text-purple-600 flex items-center justify-center font-bold text-xs shrink-0 border border-purple-500/20">
-                DOC
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-foreground">Final Report</span>
-                  <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
-                    Uploaded ✓
-                  </span>
+            {project.finalReportRequired && (
+              <Link
+                href={`/dashboard/projects/${projectId}/groups/${group.id}/reports?tab=final_report`}
+                className="p-3.5 rounded-xl border bg-card hover:border-teal-400 hover:shadow-xs transition-all flex items-start gap-3"
+              >
+                <div className="w-9 h-9 rounded-lg bg-purple-500/10 text-purple-600 flex items-center justify-center font-bold text-xs shrink-0 border border-purple-500/20">
+                  DOC
                 </div>
-                <p className="text-[11px] text-muted-foreground truncate mt-0.5">
-                  Capstone Defense & Implementation Spec
-                </p>
-              </div>
-            </Link>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-foreground">Final Report</span>
+                    <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
+                      Uploaded ✓
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                    Capstone Defense & Implementation Spec
+                  </p>
+                </div>
+              </Link>
+            )}
           </div>
         </div>
 
@@ -724,20 +730,22 @@ function GroupWorkspaceContent() {
             GitHub Repository
           </button>
 
-          <button
-            onClick={() => setActiveTab("proposal")}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
-              activeTab === "proposal"
-                ? "bg-teal-600 text-white shadow-xs shadow-teal-600/20"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted"
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            Proposal Submission
-            {group?.proposal && (
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-            )}
-          </button>
+          {project.proposalRequired && (
+            <button
+              onClick={() => setActiveTab("proposal")}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                activeTab === "proposal"
+                  ? "bg-teal-600 text-white shadow-xs shadow-teal-600/20"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Proposal Submission
+              {group?.proposal && (
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              )}
+            </button>
+          )}
 
           <button
             onClick={() => setActiveTab("activity")}
@@ -766,28 +774,30 @@ function GroupWorkspaceContent() {
             )}
           </button>
 
-          <button
-            onClick={() => setActiveTab("database")}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
-              activeTab === "database"
-                ? "bg-slate-900 text-white shadow-xs"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted"
-            }`}
-          >
-            <Database className="w-3.5 h-3.5 text-teal-400" />
-            Database Design
-            {erSubmission && (
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  erSubmission.status === "published"
-                    ? "bg-emerald-400"
-                    : erSubmission.status === "resubmission_requested"
-                    ? "bg-rose-400"
-                    : "bg-sky-400"
-                }`}
-              />
-            )}
-          </button>
+          {(project.erDiagramRequired || project.databaseRequired) && (
+            <button
+              onClick={() => setActiveTab("database")}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                activeTab === "database"
+                  ? "bg-slate-900 text-white shadow-xs"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
+              }`}
+            >
+              <Database className="w-3.5 h-3.5 text-teal-400" />
+              Database Design
+              {erSubmission && (
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    erSubmission.status === "published"
+                      ? "bg-emerald-400"
+                      : erSubmission.status === "resubmission_requested"
+                      ? "bg-rose-400"
+                      : "bg-sky-400"
+                  }`}
+                />
+              )}
+            </button>
+          )}
         </div>
       </div>
 
