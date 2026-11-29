@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { 
   parseGitHubUrl, 
-  fetchGitHubRepoDetails, 
-  fetchGitHubCommits, 
-  fetchGitHubBranches 
+  fetchFullGitHubRepository 
 } from "@/services/github/client";
 
 export async function POST(req: NextRequest) {
@@ -26,25 +24,27 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const [details, branches, commits] = await Promise.all([
-      fetchGitHubRepoDetails(parsed.owner, parsed.repo),
-      fetchGitHubBranches(parsed.owner, parsed.repo),
-      fetchGitHubCommits(parsed.owner, parsed.repo, "main"),
-    ]);
+    const fullData = await fetchFullGitHubRepository(parsed.owner, parsed.repo);
 
     return NextResponse.json({
       success: true,
       repository: {
         repoUrl: parsed.normalizedUrl,
-        repoName: details.name,
-        repoOwner: details.owner,
-        defaultBranch: details.defaultBranch,
-        starsCount: details.starsCount,
+        repoName: fullData.repository.name,
+        repoOwner: fullData.repository.owner,
+        defaultBranch: fullData.repository.defaultBranch,
+        starsCount: fullData.repository.starsCount,
+        forksCount: fullData.repository.forksCount,
+        openIssuesCount: fullData.repository.openIssuesCount,
         lastSyncAt: new Date().toISOString(),
+        isLive: fullData.isLive,
       },
-      branches,
-      commits,
-      totalCommits: commits.length,
+      branches: fullData.branches,
+      commits: fullData.commits,
+      contributors: fullData.contributors,
+      pullRequests: fullData.pullRequests,
+      files: fullData.files,
+      totalCommits: fullData.totalCommits,
     });
   } catch (error: any) {
     console.error("GitHub connect error:", error);
