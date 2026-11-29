@@ -296,6 +296,22 @@ export default function StudentsPage() {
     setTimeout(() => setCopiedPassword(false), 2000);
   };
 
+  if (!mounted) {
+    return (
+      <div suppressHydrationWarning className="space-y-6 max-w-7xl mx-auto animate-pulse">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-2">
+            <div className="h-8 w-64 bg-muted rounded-lg" />
+            <div className="h-4 w-96 bg-muted rounded-md" />
+          </div>
+          <div className="h-10 w-32 bg-muted rounded-xl" />
+        </div>
+        <div className="h-28 bg-card rounded-[16px] border border-border" />
+        <div className="h-96 bg-card rounded-[16px] border border-border" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -351,9 +367,9 @@ export default function StudentsPage() {
           </div>
 
           {/* Quick Counter */}
-          <div className="text-xs text-muted-foreground flex items-center gap-2 self-end md:self-auto shrink-0">
+          <div suppressHydrationWarning className="text-xs text-muted-foreground flex items-center gap-2 self-end md:self-auto shrink-0">
             <span>Showing:</span>
-            <strong className="text-foreground font-semibold">
+            <strong suppressHydrationWarning className="text-foreground font-semibold">
               {filteredStudents.length} of {students.length}
             </strong>
           </div>
