@@ -172,7 +172,12 @@ export default function UniCodeAdminPage() {
         if (Array.isArray(localAdmins) && localAdmins.length > 0) {
           for (const la of localAdmins) {
             const email = (la.email || "").toLowerCase();
-            if (email && !serverAdmins.some((a) => a.email.toLowerCase() === email)) {
+            if (
+              email &&
+              email !== "admin@gmail.com" &&
+              email !== "owner@unicodetrack.com" &&
+              !serverAdmins.some((a) => a.email.toLowerCase() === email)
+            ) {
               serverAdmins.push({
                 id: `local-${email}`,
                 email,
@@ -379,7 +384,7 @@ export default function UniCodeAdminPage() {
     }
   };
 
-  // 6. Handle Fresh Start (Wiping All Database Tables)
+  // 6. Handle Fresh Start (Wiping All Database Tables & Old Accounts)
   const handleFreshStartWipe = async () => {
     setIsResetting(true);
     try {
@@ -387,15 +392,32 @@ export default function UniCodeAdminPage() {
       const data = await res.json();
 
       try {
+        localStorage.removeItem("unicodetrack_registered_admins");
         localStorage.removeItem("unicodetrack_data_store_v1");
         localStorage.removeItem("unicodetrack_quizzes_store_v2");
         localStorage.removeItem("unicodetrack_student_assignments_v1");
         localStorage.removeItem("unicodetrack_rubrics_store");
         localStorage.removeItem("unicodetrack_evaluations_store");
         localStorage.removeItem("unicodetrack_er_submissions_store");
+        localStorage.removeItem("unicodetrack_active_admin_email");
+        localStorage.removeItem("unicodetrack_active_lecturer_email");
+        localStorage.removeItem("unicodetrack_active_student_email");
       } catch {}
 
-      triggerToast("All database tables wiped successfully. System is completely fresh and ready for new data insertion.");
+      setAdmins([]);
+      setUniversities([]);
+      setStats({
+        totalUniversities: 0,
+        totalFaculties: 0,
+        totalAdmins: 0,
+        totalLecturers: 0,
+        totalStudents: 0,
+        totalDepartments: 0,
+        totalCourses: 0,
+        totalProjects: 0,
+      });
+
+      triggerToast("All database tables and old administrator accounts have been wiped. The platform is completely fresh.");
       setShowResetModal(false);
       fetchSystemData();
     } catch {

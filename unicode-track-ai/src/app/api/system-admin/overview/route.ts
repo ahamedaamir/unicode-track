@@ -50,6 +50,12 @@ export async function GET(req: NextRequest) {
           for (const u of usersData.users) {
             const meta = u.user_metadata || {};
             const email = (u.email || "").toLowerCase();
+
+            // Exclude master platform owner (admin@gmail.com) from university administrators list
+            if (email === "admin@gmail.com" || email === "owner@unicodetrack.com") {
+              continue;
+            }
+
             // Consider university admins who have role 'admin' or university metadata
             if (meta.role === "admin" || meta.university_name) {
               rawAdmins.push({

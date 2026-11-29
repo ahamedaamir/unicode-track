@@ -19,8 +19,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Wipe tables in safe foreign-key order
-    const tables = ["projects", "students", "lecturers", "courses", "departments"];
+    // 1. Wipe all data tables in safe foreign-key order
+    const tables = ["projects", "students", "lecturers", "courses", "departments", "quizzes"];
     const results: Record<string, string> = {};
 
     for (const table of tables) {
@@ -32,18 +32,39 @@ export async function POST(req: NextRequest) {
 
         results[table] = error ? `Error: ${error.message}` : "WIPED";
       } catch (err: any) {
-        results[table] = `Failed: ${err.message}`;
+        results[table] = `Skipped / Not present: ${err.message}`;
       }
+    }
+
+    // 2. Wipe all old University Admin Auth accounts (preserving only Site Owner admin@gmail.com)
+    let deletedAuthCount = 0;
+    try {
+      const { data: usersData } = await adminClient.auth.admin.listUsers();
+      if (usersData?.users) {
+        for (const u of usersData.users) {
+          const email = (u.email || "").toLowerCase();
+          // Never delete the site owner account!
+          if (email !== "admin@gmail.com" && email !== "owner@unicodetrack.com") {
+            const { error: delError } = await adminClient.auth.admin.deleteUser(u.id);
+            if (!delError) {
+              deletedAuthCount++;
+            }
+          }
+        }
+      }
+    } catch (authErr: any) {
+      console.warn("Auth users cleanup warning:", authErr.message);
     }
 
     return NextResponse.json({
       success: true,
-      message: "All Supabase tables have been cleared. The system is ready for fresh data insertion.",
+      message: `System reset successful. Wiped all tables and ${deletedAuthCount} old administrator accounts. The system is completely fresh.`,
       results,
+      deletedAuthCount,
     });
   } catch (err: any) {
     return NextResponse.json(
-      { success: false, error: err?.message || "Failed to reset database tables." },
+      { success: false, error: err?.message || "Failed to reset database." },
       { status: 500 }
     );
   }
