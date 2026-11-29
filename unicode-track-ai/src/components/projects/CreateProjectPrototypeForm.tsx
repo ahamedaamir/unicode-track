@@ -114,26 +114,34 @@ export function CreateProjectPrototypeForm({
     }
   };
 
-  // Dynamic courses linked to selected department
+  // Dynamic courses linked strictly to selected Department AND selected Batch
   const courses = React.useMemo(() => {
-    if (!dept) {
-      return contextCourses.map((c) => ({ c: c.code, n: c.name, departmentId: c.departmentId }));
+    if (!dept || !batch) {
+      return [];
     }
     const matchingDept = contextDepartments.find(
       (d) => d.name.toLowerCase() === dept.toLowerCase()
     );
-    if (!matchingDept) {
-      return contextCourses.map((c) => ({ c: c.code, n: c.name, departmentId: c.departmentId }));
-    }
+    if (!matchingDept) return [];
+
+    const [yearStr, semStr] = batch.split(".");
+    const targetYear = Number(yearStr) || 1;
+    const targetSem = Number(semStr) || 1;
+
     const deptCourses = contextCourses.filter(
-      (c) => c.departmentId === matchingDept.id
+      (c) =>
+        c.departmentId === matchingDept.id &&
+        Number(c.academicYear || 1) === targetYear &&
+        Number(c.semester || 1) === targetSem
     );
-    return (deptCourses.length > 0 ? deptCourses : contextCourses).map((c) => ({
+    return deptCourses.map((c) => ({
       c: c.code,
       n: c.name,
       departmentId: c.departmentId,
+      academicYear: c.academicYear,
+      semester: c.semester,
     }));
-  }, [contextCourses, contextDepartments, dept]);
+  }, [contextCourses, contextDepartments, dept, batch]);
 
   const currentLecturer =
     lecturers.find((l) => l.email === activeLecturerEmail) || lecturers[0];
@@ -203,8 +211,8 @@ export function CreateProjectPrototypeForm({
     if (n === 0) {
       if (!title.trim()) e.push("a title");
       if (!dept) e.push("a department");
-      if (!course) e.push("a course");
       if (!batch) e.push("a batch");
+      if (!course) e.push("a course for the selected department and batch");
     }
     if (n === 1) {
       if (!from || !to) e.push("start and end dates");
@@ -516,7 +524,7 @@ export function CreateProjectPrototypeForm({
         onChange={(e) => setTitle(e.target.value)}
       />
 
-      <div className="proj-sec">Department</div>
+      <div className="proj-sec">1. Select Academic Department *</div>
       <div className="proj-grid">
         {contextDepartments.length === 0 ? (
           <div className="col-span-full p-4 rounded-xl border border-warning/40 bg-warning/10 text-warning text-xs space-y-1">
@@ -544,13 +552,40 @@ export function CreateProjectPrototypeForm({
         )}
       </div>
 
-      <div className="proj-sec">Course</div>
+      <div className="proj-sec">2. Select Target Batch *</div>
+      <div className="chips">
+        {BATCHES.map((b) => (
+          <div
+            key={b}
+            className={`chip bg-muted border border-border text-muted-foreground hover:border-accent cursor-pointer ${
+              batch === b ? "on bg-accent text-background border-accent font-bold" : ""
+            }`}
+            onClick={() => {
+              setBatch(b);
+              setCourse("");
+            }}
+          >
+            Batch {b} (Year {b.split(".")[0]}, Sem {b.split(".")[1]})
+          </div>
+        ))}
+      </div>
+
+      <div className="proj-sec">3. Select Course (Curriculum Courses for {dept ? dept : "Department"} · {batch ? `Batch ${batch}` : "Batch"}) *</div>
       <div className="proj-grid">
-        {courses.length === 0 ? (
+        {!dept ? (
           <div className="col-span-full p-4 rounded-xl border border-border bg-card text-muted-foreground text-xs">
-            {dept
-              ? `No courses assigned under "${dept}". Please create courses for this department in Course Catalog.`
-              : "Please select an academic department above to view curriculum courses."}
+            Step 1: Please select an academic department above first.
+          </div>
+        ) : !batch ? (
+          <div className="col-span-full p-4 rounded-xl border border-border bg-card text-muted-foreground text-xs">
+            Step 2: Please select a batch above to view available curriculum courses for {dept}.
+          </div>
+        ) : courses.length === 0 ? (
+          <div className="col-span-full p-4 rounded-xl border border-warning/40 bg-warning/10 text-warning text-xs space-y-1">
+            <p className="font-semibold">No courses found for {dept} in Batch {batch}.</p>
+            <p className="text-[11px] text-muted-foreground">
+              Please create curriculum courses for this department and batch under Course Management in Course Catalog.
+            </p>
           </div>
         ) : (
           courses.map((cItem) => (
@@ -566,21 +601,6 @@ export function CreateProjectPrototypeForm({
             </div>
           ))
         )}
-      </div>
-
-      <div className="proj-sec">Batch</div>
-      <div className="chips">
-        {BATCHES.map((b) => (
-          <div
-            key={b}
-            className={`chip bg-muted border border-border text-muted-foreground hover:border-accent cursor-pointer ${
-              batch === b ? "on bg-accent text-background border-accent font-bold" : ""
-            }`}
-            onClick={() => setBatch(b)}
-          >
-            {b}
-          </div>
-        ))}
       </div>
 
       <div className="proj-sec">Project Overview & Description (Optional)</div>

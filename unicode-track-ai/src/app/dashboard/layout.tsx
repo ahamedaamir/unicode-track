@@ -1,13 +1,29 @@
 "use client";
 
 import React, { useState, Suspense, useEffect } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { AdminDataProvider, useAdminData } from "@/context/AdminDataContext";
-import { AdminSidebar } from "@/components/dashboard/AdminSidebar";
-import { AdminTopNavbar } from "@/components/dashboard/AdminTopNavbar";
 import { ModeToggle } from "@/components/layout/ModeToggle";
 import { CheckCircle2, AlertCircle, Info, X, Menu, Code2 } from "lucide-react";
+
+// Client-only dynamic imports to eliminate SSR hydration mismatch across differing user roles
+const AdminSidebar = dynamic(
+  () => import("@/components/dashboard/AdminSidebar").then((mod) => mod.AdminSidebar),
+  {
+    ssr: false,
+    loading: () => <div className="w-20 md:w-[252px] bg-background border-r border-border shrink-0" />,
+  }
+);
+
+const AdminTopNavbar = dynamic(
+  () => import("@/components/dashboard/AdminTopNavbar").then((mod) => mod.AdminTopNavbar),
+  {
+    ssr: false,
+    loading: () => <div className="h-16 bg-background border-b border-border" />,
+  }
+);
 
 function ToastBanner() {
   const { toast, dismissToast } = useAdminData();
@@ -137,12 +153,14 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
           <div className="flex items-center gap-2">
             <ModeToggle compact />
-            <span
-              suppressHydrationWarning
-              className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border"
-            >
-              {mounted ? (isLecturer ? "Lecturer" : activeRole === "student" ? "Student" : "Admin") : "User"}
-            </span>
+            {mounted && (
+              <span
+                suppressHydrationWarning
+                className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border"
+              >
+                {isLecturer ? "Lecturer" : activeRole === "student" ? "Student" : "Admin"}
+              </span>
+            )}
           </div>
         </header>
 
