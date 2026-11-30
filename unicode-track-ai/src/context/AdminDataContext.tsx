@@ -1937,7 +1937,6 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
           return defaultGroup;
         }
       }
-    }
 
     return undefined;
   };
