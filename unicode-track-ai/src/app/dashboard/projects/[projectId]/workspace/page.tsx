@@ -33,7 +33,7 @@ import {
   Code2,
   FileCheck,
 } from "lucide-react";
-import { useAdminData } from "@/context/AdminDataContext";
+import { useAdminData, isStudentMemberMatch } from "@/context/AdminDataContext";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { ProposalSubmission, ProjectGroup, ProjectStudentAssignment } from "@/types/project";
@@ -58,6 +58,7 @@ function GroupWorkspaceContent() {
     submitProposal,
     activeRole,
     activeStudentEmail,
+    activeStudentId,
     getStudentAssignedGroup,
     getEvaluationForGroup,
     getERSubmissionForGroup,
@@ -76,24 +77,24 @@ function GroupWorkspaceContent() {
 
   // Current authenticated student resolution
   const currentStudent = students.find(
-    (s) => s.email.toLowerCase() === activeStudentEmail.toLowerCase()
+    (s) =>
+      (activeStudentEmail && s.email.toLowerCase() === activeStudentEmail.toLowerCase()) ||
+      (activeStudentId && s.studentId && s.studentId.toLowerCase().replace(/[^a-z0-9]/g, "") === activeStudentId.toLowerCase().replace(/[^a-z0-9]/g, ""))
   );
-  const normCurrentStudentId = (currentStudent?.studentId || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  const normCurrentStudentSysId = (currentStudent?.id || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const studentInfo = {
+    studentId: currentStudent?.studentId || activeStudentId || "",
+    fullName: currentStudent?.fullName || "",
+    email: activeStudentEmail,
+    id: currentStudent?.id || "",
+  };
+  const normCurrentStudentId = (studentInfo.studentId || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normCurrentStudentSysId = (studentInfo.id || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-  // Check student membership in group project by email OR by index number / studentId
+  // Check student membership in group project by member match
   const studentAssignedGroup =
     projectGroups.find((g) =>
-      g.members.some((m) => {
-        const mEmail = (m.email || "").toLowerCase().trim();
-        const mId = (m.studentId || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-        const matchesEmail = activeStudentEmail && mEmail === activeStudentEmail.toLowerCase().trim();
-        const matchesId =
-          (normCurrentStudentId && mId && (mId === normCurrentStudentId || mId.endsWith(normCurrentStudentId) || normCurrentStudentId.endsWith(mId))) ||
-          (normCurrentStudentSysId && mId && mId === normCurrentStudentSysId);
-        return matchesEmail || matchesId;
-      })
-    ) || getStudentAssignedGroup(projectId, activeStudentEmail);
+      g.members && g.members.some((m) => isStudentMemberMatch(m, studentInfo))
+    ) || (getStudentAssignedGroup(projectId, activeStudentEmail)?.members.some((m) => isStudentMemberMatch(m, studentInfo)) ? getStudentAssignedGroup(projectId, activeStudentEmail) : undefined);
 
   // Check student assignment in individual project by email OR by index number / studentId
   const studentAssignedIndividual = projectAssignments.find((a) => {
@@ -401,8 +402,16 @@ function GroupWorkspaceContent() {
       return;
     }
 
+    if (activeRole === "student" && !group.members.some((m) => isStudentMemberMatch(m, studentInfo))) {
+      setRepoError("Access Denied: You cannot upload or link a repository to another group's workspace.");
+      return;
+    }
+
     setIsConnectingRepo(true);
-    const result = await connectRepoToGroup(group.id, repoInputUrl.trim());
+    const result = await connectRepoToGroup(group.id, repoInputUrl.trim(), {
+      name: currentStudent?.fullName || "Student",
+      studentId: studentInfo.studentId,
+    });
     setIsConnectingRepo(false);
 
     if (result.success) {

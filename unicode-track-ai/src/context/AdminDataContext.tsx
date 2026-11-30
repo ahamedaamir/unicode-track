@@ -171,6 +171,8 @@ interface AdminDataContextType {
   setActiveLecturerEmail: (email: string) => void;
   activeStudentEmail: string;
   setActiveStudentEmail: (email: string) => void;
+  activeStudentId: string;
+  setActiveStudentId: (id: string) => void;
 
   toast: { message: string; type: "success" | "error" | "info" } | null;
   showToast: (message: string, type?: "success" | "error" | "info") => void;
@@ -207,6 +209,49 @@ const logSupabaseNotice = (operation: string, error: any) => {
   }
 };
 
+export function isStudentMemberMatch(
+  member: { studentId?: string; email?: string; fullName?: string; id?: string },
+  student: { studentId?: string; email?: string; fullName?: string; id?: string }
+): boolean {
+  const normMemId = (member.studentId || member.id || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normStdId = (student.studentId || student.id || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+  // Match by student ID / registration number (e.g. tg/2124/2134, TG/2124/2134, 2124/2134, 2134)
+  if (normStdId && normMemId) {
+    if (normStdId === normMemId) return true;
+    if (normStdId.length >= 4 && normMemId.length >= 4) {
+      if (normStdId.endsWith(normMemId) || normMemId.endsWith(normStdId)) return true;
+    }
+    const numStd = normStdId.replace(/\D/g, "");
+    const numMem = normMemId.replace(/\D/g, "");
+    if (numStd && numMem && numStd.length >= 4 && numMem.length >= 4) {
+      if (numStd === numMem || numStd.endsWith(numMem) || numMem.endsWith(numStd)) return true;
+    }
+  }
+
+  // Match by system ID (UUID)
+  const normStdSys = (student.id || "").toLowerCase().trim();
+  const normMemSys = (member.id || "").toLowerCase().trim();
+  if (normStdSys && normMemSys && normStdSys === normMemSys) return true;
+
+  // Match by Email (excluding placeholder emails)
+  const stdEmail = (student.email || "").toLowerCase().trim();
+  const memEmail = (member.email || "").toLowerCase().trim();
+  if (stdEmail && memEmail && stdEmail === memEmail && !memEmail.includes("example.com") && !memEmail.includes(".grp")) {
+    return true;
+  }
+
+  // Match by Full Name
+  const stdName = (student.fullName || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const memName = (member.fullName || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (stdName && memName && stdName.length >= 3 && memName.length >= 3) {
+    if (stdName === memName) return true;
+    if (stdName.length >= 4 && (memName.includes(stdName) || stdName.includes(memName))) return true;
+  }
+
+  return false;
+}
+
 const AdminDataContext = createContext<AdminDataContextType | undefined>(undefined);
 
 export function AdminDataProvider({ children }: { children: React.ReactNode }) {
@@ -222,6 +267,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
   const [activeAdminEmail, setActiveAdminEmail] = useState<string>("");
   const [activeLecturerEmail, setActiveLecturerEmail] = useState<string>("");
   const [activeStudentEmail, setActiveStudentEmail] = useState<string>("");
+  const [activeStudentId, setActiveStudentId] = useState<string>("");
 
   const [groups, setGroups] = useState<ProjectGroup[]>(initialGroups);
   const [studentAssignments, setStudentAssignments] = useState<ProjectStudentAssignment[]>(initialStudentAssignments);
@@ -255,11 +301,20 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
             }
           } else if (parsed.role === "student") {
             setActiveStudentEmail(parsed.email.trim().toLowerCase());
+            const parsedStudentId = (parsed.studentId || parsed.student_id || parsed.id || "").trim();
+            if (parsedStudentId) {
+              setActiveStudentId(parsedStudentId);
+            }
             if (parsed.adminEmail) {
               setActiveAdminEmail(parsed.adminEmail.trim().toLowerCase());
             }
           }
         }
+      }
+
+      const storedStudentId = sessionStorage.getItem("unicodetrack_active_student_id");
+      if (storedStudentId) {
+        setActiveStudentId(storedStudentId.trim());
       }
 
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -1807,31 +1862,39 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
 
   const getStudentAssignedGroup = (projectId: string, studentEmail?: string): ProjectGroup | undefined => {
     const email = (studentEmail || activeStudentEmail).toLowerCase().trim();
-    const currentStudent = masterStudents.find((s) => s.email.toLowerCase() === email);
-    const normStudentId = (currentStudent?.studentId || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const normStudentSysId = (currentStudent?.id || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const normStudentName = (currentStudent?.fullName || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const currentStudent =
+      masterStudents.find((s) => email && s.email.toLowerCase() === email) ||
+      masterStudents.find((s) => {
+        if (!activeStudentId || !s.studentId) return false;
+        const normS = s.studentId.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const normA = activeStudentId.toLowerCase().replace(/[^a-z0-9]/g, "");
+        return normS === normA || normS.endsWith(normA) || normA.endsWith(normS);
+      });
+
+    const studentInfo = {
+      studentId: currentStudent?.studentId || activeStudentId || "",
+      fullName: currentStudent?.fullName || "",
+      email: email || currentStudent?.email || "",
+      id: currentStudent?.id || "",
+    };
 
     // 1. Return strictly the group that this student is assigned to (by index number, email, or name)
     const exactGroup = groups.find(
       (g) =>
         g.projectId === projectId &&
-        g.members.some((m) => {
-          const mEmail = (m.email || "").toLowerCase().trim();
-          const mId = (m.studentId || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-          const mName = (m.fullName || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-          const matchesEmail = email && mEmail === email;
-          const matchesId =
-            (normStudentId && mId && (mId === normStudentId || mId.endsWith(normStudentId) || normStudentId.endsWith(mId))) ||
-            (normStudentSysId && mId && mId === normStudentSysId);
-          const matchesName = Boolean(normStudentName && mName && normStudentName === mName);
-          return matchesEmail || matchesId || matchesName;
-        })
+        g.members &&
+        g.members.some((m) => isStudentMemberMatch(m, studentInfo))
     );
     if (exactGroup) return exactGroup;
 
-    // 2. Automatic assignment if student is in the same department and same batch
-    // "if the lecturer created a project the students who are in the same department and the same batch will automally get the project"
+    // 2. Strict Security: If the project already has groups created, this student is NOT a member of any of them.
+    // Under NO circumstance map or return another person's group (e.g. via hash/modulo)!
+    const projGroups = groups.filter((g) => g.projectId === projectId);
+    if (projGroups.length > 0) {
+      return undefined;
+    }
+
+    // 3. Only if the project has NO groups at all yet, and student matches batch & dept:
     const proj = masterProjects.find((p) => p.id === projectId);
     if (proj && currentStudent) {
       const pYear = Number(proj.academicYear || 1);
@@ -1845,15 +1908,8 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       const isSameDept = !projDept || !currentStudent.departmentId || projDept === currentStudent.departmentId;
 
       if (isSameBatch && isSameDept) {
-        const projGroups = groups.filter((g) => g.projectId === projectId);
-        if (projGroups.length > 0) {
-          // Deterministically map student to one of the project groups based on student identifier
-          const seed = (normStudentId || email).split("").reduce((acc, char) => acc + char.charCodeAt(0), 0);
-          const assignedIdx = seed % projGroups.length;
-          return projGroups[assignedIdx];
-        } else {
-          // Auto-generate Group 01 workspace for student's cohort
-          const defaultGroup: ProjectGroup = {
+        // Auto-generate Group 01 workspace for student's cohort if no groups exist
+        const defaultGroup: ProjectGroup = {
             id: `grp-${projectId}-1`,
             projectId: projectId,
             groupNumber: 1,
@@ -2127,6 +2183,46 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
 
     if (!grp) return { success: false, error: "Group not found" };
 
+    // ── STUDENT WORKSPACE ISOLATION ──────────────────────────────────────────
+    // A student may only upload a repository to a group they are explicitly
+    // listed as a member of.
+    if (activeRole === "student") {
+      const studentInfo = {
+        studentId: uploaderStudentId || currentStudent?.studentId || activeStudentId || "",
+        fullName: uploaderName || currentStudent?.fullName || "",
+        email: activeStudentEmail || "",
+        id: currentStudent?.id || "",
+      };
+
+      const isExplicitMember = (grp.members || []).some((m) => isStudentMemberMatch(m, studentInfo));
+
+      // Also allow if the target is the student's own individual assignment workspace
+      const isOwnAssignment = studentAssignments.some((a) => {
+        if (a.id !== grp!.id && a.workspaceId !== grp!.workspaceId) return false;
+        const normUploaderEmail = (activeStudentEmail || "").toLowerCase().trim();
+        const normUploaderStudentId = (studentInfo.studentId || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        const aEmail = (a.studentEmail || "").toLowerCase().trim();
+        const aId = (a.studentId || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        const matchesEmail = normUploaderEmail && aEmail === normUploaderEmail;
+        const matchesId =
+          normUploaderStudentId &&
+          aId &&
+          (aId === normUploaderStudentId ||
+            aId.endsWith(normUploaderStudentId) ||
+            normUploaderStudentId.endsWith(aId));
+        return matchesEmail || matchesId;
+      });
+
+      if (!isExplicitMember && !isOwnAssignment) {
+        return {
+          success: false,
+          error:
+            "Access denied: You are not a member of this group. You can only upload a repository link to your own assigned group workspace.",
+        };
+      }
+    }
+    // ─────────────────────────────────────────────────────────────────────────
+
     try {
       const res = await fetch("/api/github/connect", {
         method: "POST",
@@ -2251,20 +2347,6 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
             totalCommits,
           })
         );
-        if (grp.projectId) {
-          localStorage.setItem(
-            `unicodetrack_project_repo_${grp.projectId}`,
-            JSON.stringify({
-              groupId,
-              repoUrl: verifiedRepoUrl,
-              repoName,
-              repoOwner,
-              repoUploadedBy: uploaderName,
-              repoUploadedByStudentId: uploaderStudentId,
-              repoUploadedAt: now,
-            })
-          );
-        }
       } catch { }
 
       // Mirror update to studentAssignments if individual project
@@ -2379,8 +2461,24 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       (s) => s.email.toLowerCase() === (activeStudentEmail || "").toLowerCase()
     );
     const uploaderName = deliverable.uploadedBy || currentStudent?.fullName || (activeRole === "student" ? "Student" : "Lecturer");
-    const uploaderStudentId = deliverable.uploadedByStudentId || currentStudent?.studentId || "";
+    const uploaderStudentId = deliverable.uploadedByStudentId || currentStudent?.studentId || activeStudentId || "";
     const now = new Date().toISOString();
+
+    if (activeRole === "student") {
+      const studentInfo = {
+        studentId: uploaderStudentId || activeStudentId || "",
+        fullName: uploaderName || "",
+        email: activeStudentEmail || "",
+        id: currentStudent?.id || "",
+      };
+      const isExplicitMember = (grp.members || []).some((m) => isStudentMemberMatch(m, studentInfo));
+      if (!isExplicitMember) {
+        return {
+          success: false,
+          error: "Access denied: You are not a member of this group. You can only submit deliverables to your own assigned group workspace.",
+        };
+      }
+    }
 
     const newDeliverable: any = {
       id: `deliv-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
@@ -2424,18 +2522,6 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
             totalCommits: 0,
           })
         );
-        if (grp.projectId) {
-          localStorage.setItem(
-            `unicodetrack_project_repo_${grp.projectId}`,
-            JSON.stringify({
-              groupId,
-              repoUrl: deliverable.repoUrl,
-              repoUploadedBy: uploaderName,
-              repoUploadedByStudentId: uploaderStudentId,
-              repoUploadedAt: now,
-            })
-          );
-        }
       } catch { }
 
       // Update Supabase tables
@@ -3060,6 +3146,8 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         setActiveLecturerEmail,
         activeStudentEmail,
         setActiveStudentEmail,
+        activeStudentId,
+        setActiveStudentId,
         toast,
         showToast,
         dismissToast,
