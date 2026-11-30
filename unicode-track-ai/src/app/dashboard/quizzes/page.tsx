@@ -285,6 +285,7 @@ function QuizzesContent() {
   ]);
   const [terminalInput, setTerminalInput] = useState<string>("");
   const [isTerminalRunning, setIsTerminalRunning] = useState<boolean>(false);
+  const [isAutoEvaluating, setIsAutoEvaluating] = useState<boolean>(false);
   const terminalBottomRef = useRef<HTMLDivElement | null>(null);
 
   // Load quizzes from persistent localStorage on mount
@@ -605,6 +606,71 @@ function QuizzesContent() {
   };
 
   // --------------------------------------------------------------------------
+  // AUTO AI EVALUATION AFTER STUDENT SUBMITS (10-20 second evaluation loader)
+  // --------------------------------------------------------------------------
+  const triggerAutoAiEvaluation = async (submission: StudentSubmission, quiz: QuizItem) => {
+    setIsAutoEvaluating(true);
+    await new Promise((r) => setTimeout(r, 12000 + Math.random() * 8000));
+    try {
+      const response = await fetch("/api/ai/evaluate-quiz", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          quizTitle: quiz.title,
+          topic: quiz.topic,
+          evaluationRequirements: quiz.evaluationRequirements,
+          questions: quiz.questions.map((q) => ({
+            questionNumber: q.questionNumber,
+            prompt: q.prompt,
+            language: q.language,
+            maxMarks: q.maxMarks,
+          })),
+          studentSubmissions: [{
+            studentId: submission.studentId,
+            studentName: submission.studentName,
+            answers: submission.answers,
+          }],
+        }),
+      });
+      const data = await response.json();
+      if (data.success && Array.isArray(data.evaluations) && data.evaluations.length > 0) {
+        const evalItem = data.evaluations[0];
+        const marks: number[] = evalItem?.questionEvaluations?.map((qe: any) => Number(qe.awardedMarks) || 0) || [];
+        const totalScore: number = evalItem?.totalScore ?? marks.reduce((a: number, b: number) => a + b, 0);
+        const maxScore: number = evalItem?.maxScore ?? quiz.questions.reduce((a, q) => a + q.maxMarks, 0);
+        const evaluatedSubmission: StudentSubmission = {
+          ...submission,
+          evaluation: {
+            marks,
+            totalScore,
+            maxScore,
+            generalFeedback: evalItem?.generalFeedback || "Evaluated by AI engine.",
+            questionEvaluations: evalItem?.questionEvaluations || [],
+            evaluatedAt: new Date().toLocaleTimeString(),
+            source: (data.source || "ai") as "ai" | "fallback",
+          },
+        };
+        setSubmittedQuizResult(evaluatedSubmission);
+        setQuizzes((prevQuizzes) => {
+          const updatedQuizzes = prevQuizzes.map((q) => {
+            if (q.id === quiz.id) {
+              const filtered = q.submissions.filter((s) => s.studentId !== submission.studentId);
+              return { ...q, submissions: [evaluatedSubmission, ...filtered] };
+            }
+            return q;
+          });
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedQuizzes)); } catch {}
+          return updatedQuizzes;
+        });
+      }
+    } catch (err) {
+      console.warn("Auto AI evaluation failed:", err);
+    } finally {
+      setIsAutoEvaluating(false);
+    }
+  };
+
+  // --------------------------------------------------------------------------
   // AUTO FINISH WHEN TIME EXPIRES OR MANUAL SUBMIT
   // --------------------------------------------------------------------------
   const handleAutoFinishQuiz = () => {
@@ -654,6 +720,8 @@ function QuizzesContent() {
 
     persistQuizzes(updatedQuizzes);
     setSubmittedQuizResult(newSubmission);
+    // Auto-trigger AI evaluation immediately after student submits
+    triggerAutoAiEvaluation(newSubmission, activeQuiz);
 
     if (isAuto) {
       setToastMessage("Time is finished! Your quiz code answers were automatically submitted.");
@@ -1956,6 +2024,34 @@ function QuizzesContent() {
     if (studentSubmitted && submittedQuizResult) {
       const evaluation = submittedQuizResult.evaluation;
 
+      // ── AI EVALUATING LOADER (10-20 seconds while Gemini grades the code) ──
+      if (isAutoEvaluating) {
+        return (
+          <div className="max-w-lg mx-auto space-y-8 my-16 text-center animate-in fade-in-50">
+            <div className="relative w-24 h-24 mx-auto">
+              <div className="absolute inset-0 rounded-full border-4 border-accent/20 animate-spin border-t-accent" />
+              <div className="absolute inset-4 rounded-full bg-accent-soft border border-accent-border flex items-center justify-center">
+                <span className="text-accent text-sm font-bold font-mono">AI</span>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <h2 className="text-2xl font-extrabold text-foreground">Evaluating Your Code...</h2>
+              <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
+                Gemini AI is reading your submission against the lecturer&apos;s evaluation criteria and calculating your marks. Please wait.
+              </p>
+            </div>
+            <div className="space-y-3 text-left max-w-xs mx-auto">
+              {["Reading submitted code...", "Matching against lecturer criteria...", "Calculating marks per question...", "Generating feedback summary..."].map((step, i) => (
+                <div key={i} className="flex items-center gap-3 text-xs">
+                  <div className="w-4 h-4 rounded-full border-2 border-accent/30 border-t-accent animate-spin shrink-0" style={{ animationDelay: `${i * 0.4}s` }} />
+                  <span className="text-muted-foreground">{step}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
       return (
         <div className="max-w-4xl mx-auto space-y-6 animate-in fade-in-50">
           {/* Header Banner */}
@@ -1963,68 +2059,47 @@ function QuizzesContent() {
             <div className="w-12 h-12 rounded-full bg-accent-soft border border-accent-border text-accent flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-6 h-6" />
             </div>
-
-            <h2 className="text-xl sm:text-2xl font-bold text-foreground">Quiz Submitted Successfully!</h2>
-            <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto">
-              {autoSubmittedNotice
-                ? "Time has finished! Your code solutions were safely and automatically submitted."
-                : "Your code solutions have been recorded and sent for automated academic grading."}
-            </p>
+            <h2 className="text-xl sm:text-2xl font-bold text-foreground">
+              {autoSubmittedNotice ? "Time Finished — Auto Submitted!" : "Quiz Submitted Successfully!"}
+            </h2>
+            <p className="text-xs text-muted-foreground">Your AI evaluation results are ready below.</p>
           </div>
 
-          {/* If Evaluated by AI: Show Detailed Marks & Model Answers */}
           {evaluation ? (
-            <div className="space-y-6">
-              {/* Scorecard Tile */}
-              <div className="bg-card p-6 rounded-[16px] border border-border grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
-                <div className="p-4 rounded-xl bg-muted border border-border">
-                  <span className="text-xs text-muted-foreground block font-medium">Awarded Score</span>
-                  <span className="text-3xl font-extrabold text-accent font-mono mt-1 block">
-                    {evaluation.totalScore} / {evaluation.maxScore}
-                  </span>
+            <div className="space-y-5">
+              {/* Score tiles */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="bg-card p-5 rounded-[16px] border border-border text-center">
+                  <span className="text-xs text-muted-foreground block font-medium mb-1">Your Score</span>
+                  <span className="text-4xl font-extrabold text-accent font-mono">{evaluation.totalScore} / {evaluation.maxScore}</span>
                 </div>
-
-                <div className="p-4 rounded-xl bg-muted border border-border">
-                  <span className="text-xs text-muted-foreground block font-medium">Percentage</span>
-                  <span className="text-3xl font-extrabold text-foreground font-mono mt-1 block">
-                    {Math.round((evaluation.totalScore / (evaluation.maxScore || 1)) * 100)}%
-                  </span>
-                </div>
-
-                <div className="p-4 rounded-xl bg-muted border border-border">
-                  <span className="text-xs text-muted-foreground block font-medium">Evaluation Source</span>
-                  <span className="text-base font-bold text-accent mt-2 flex items-center justify-center gap-1.5">
-                    AI Graded
-                  </span>
+                <div className="bg-card p-5 rounded-[16px] border border-border text-center">
+                  <span className="text-xs text-muted-foreground block font-medium mb-1">Percentage</span>
+                  <span className="text-4xl font-extrabold text-foreground font-mono">{Math.round((evaluation.totalScore / (evaluation.maxScore || 1)) * 100)}%</span>
                 </div>
               </div>
 
-              {/* Question-by-Question Marks & Model Answers */}
-              <div className="bg-card p-6 rounded-[16px] border border-border space-y-5">
+              {/* Per-question breakdown */}
+              <div className="bg-card p-6 rounded-[16px] border border-border space-y-4">
                 <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
-                  <Award className="w-4 h-4 text-accent" />
-                  Detailed Question Breakdown & AI Model Answers
+                  <Award className="w-4 h-4 text-accent" /> Question Breakdown &amp; AI Feedback
                 </h3>
-
-                <div className="space-y-4">
+                <div className="space-y-3">
                   {evaluation.questionEvaluations.map((qe) => (
-                    <div key={qe.questionNumber} className="p-4 rounded-xl bg-muted/60 border border-border space-y-3">
+                    <div key={qe.questionNumber} className="p-4 rounded-xl bg-muted/60 border border-border space-y-2">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-foreground">Question {qe.questionNumber}</span>
-                        <span className="font-mono font-bold text-accent bg-accent-soft px-2.5 py-0.5 rounded-full border border-accent-border">
+                        <span className={`font-mono font-bold px-2.5 py-0.5 rounded-full border text-xs ${qe.awardedMarks >= qe.maxMarks * 0.7 ? "bg-accent-soft text-accent border-accent-border" : "bg-danger-soft text-danger border-danger/30"}`}>
                           {qe.awardedMarks} / {qe.maxMarks} Marks
                         </span>
                       </div>
-
                       <div className="text-xs text-muted-foreground bg-card p-3 rounded-[8px] border border-border">
-                        <strong className="text-foreground">AI Feedback:</strong> {qe.remarks}
+                        <strong className="text-foreground">AI Feedback: </strong>{qe.remarks}
                       </div>
-
                       {qe.modelAnswer && (
                         <div className="space-y-1 text-xs">
                           <span className="font-semibold text-accent flex items-center gap-1.5">
-                            <Lightbulb className="w-3.5 h-3.5" />
-                            AI Reference / Model Answer:
+                            <Lightbulb className="w-3.5 h-3.5" /> Reference Answer:
                           </span>
                           <pre className="p-3 bg-[#0d0d0f] border border-border rounded-[8px] font-mono text-[11.5px] text-foreground overflow-auto">
                             {qe.modelAnswer}
@@ -2038,23 +2113,10 @@ function QuizzesContent() {
             </div>
           ) : (
             <div className="bg-card p-6 rounded-[16px] border border-border text-center space-y-3">
-              <h3 className="text-base font-bold text-foreground">Waiting for Lecturer to Run AI Evaluation</h3>
-              <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                Once the lecturer triggers AI evaluation, your question-by-question marks and AI reference answers will be displayed here.
-              </p>
-              <div className="pt-2">
-                <Button onClick={() => handleRunAIEvaluation(activeQuiz.id)} variant="primary" size="md">
-                  Run AI Evaluation Now
-                </Button>
-              </div>
+              <h3 className="text-base font-bold text-foreground">Evaluation Pending</h3>
+              <p className="text-xs text-muted-foreground max-w-sm mx-auto">Your submission has been recorded. AI evaluation will appear here shortly.</p>
             </div>
           )}
-
-          <div className="text-center pt-2">
-            <Button onClick={() => setView("detail")} variant="outline" size="md">
-              ← Return to Quiz Dashboard
-            </Button>
-          </div>
         </div>
       );
     }
@@ -2254,6 +2316,208 @@ function QuizzesContent() {
     const totalSubmissions = activeQuiz.submissions.length;
     const evaluatedCount = activeQuiz.submissions.filter((s) => s.evaluation).length;
     const isEvaluated = evaluatedCount > 0;
+    const maxPossible = activeQuiz.questions.reduce((a, q) => a + q.maxMarks, 0);
+
+    // ── WAITING LOBBY: show ONLY 4-digit code + joined count + Start button ─
+    if (activeQuiz.status === "waiting") {
+      return (
+        <div className="space-y-6">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <button onClick={() => setView("list")} className="hover:text-accent">Quizzes</button>
+            <ChevronRight className="w-3.5 h-3.5" />
+            <span className="text-foreground font-medium">{activeQuiz.title}</span>
+          </div>
+
+          <div className="bg-card border-2 border-accent/40 rounded-[20px] p-8 space-y-10 shadow-xl relative overflow-hidden max-w-2xl mx-auto text-center">
+            <div className="absolute top-0 right-0 w-64 h-64 bg-accent/5 rounded-full blur-3xl pointer-events-none" />
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-center gap-2 mb-3">
+                <span className="flex h-2.5 w-2.5 relative">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-accent"></span>
+                </span>
+                <span className="text-xs font-mono font-bold text-accent uppercase tracking-wider">Lobby Active</span>
+                <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border">Batch {activeQuiz.batch}</span>
+              </div>
+              <h1 className="text-2xl font-extrabold text-foreground">{activeQuiz.title}</h1>
+              <p className="text-xs text-muted-foreground">Share the 4-digit code with Batch {activeQuiz.batch} students to let them join.</p>
+            </div>
+
+            {/* 4-digit code display */}
+            <div className="flex flex-col items-center space-y-4">
+              <span className="text-xs text-muted-foreground font-medium uppercase tracking-wider flex items-center gap-1.5">
+                <KeyRound className="w-4 h-4 text-accent" /> 4-Digit Access Code
+              </span>
+              <div className="flex items-center gap-3">
+                {(activeQuiz.joinCode || "0000").split("").map((digit, i) => (
+                  <div
+                    key={i}
+                    className="w-16 h-20 rounded-[14px] bg-accent/10 border-2 border-accent text-accent font-mono font-black text-4xl flex items-center justify-center shadow-inner"
+                  >
+                    {digit}
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => { navigator.clipboard.writeText(activeQuiz.joinCode || ""); setToastMessage(`Copied: ${activeQuiz.joinCode}`); }}
+                className="text-xs text-accent hover:underline flex items-center gap-1 font-mono cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" /> Copy PIN
+              </button>
+            </div>
+
+            {/* Joined student count — live updates via polling */}
+            <div className="flex flex-col items-center space-y-1">
+              <span className="text-xs text-muted-foreground font-medium uppercase tracking-wider flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-accent" /> Students Joined
+              </span>
+              <span className="text-7xl font-extrabold text-foreground font-mono leading-none">
+                {activeQuiz.joinedStudents?.length || 0}
+              </span>
+              <span className="text-xs text-muted-foreground">waiting in the lobby</span>
+            </div>
+
+            {/* Start button — only action available */}
+            <Button
+              onClick={handleStartQuizByLecturer}
+              variant="primary"
+              size="lg"
+              className="bg-emerald-500 hover:bg-emerald-600 text-black font-bold shadow-md shadow-emerald-500/20 px-10"
+              icon={<Play className="w-5 h-5 fill-current" />}
+            >
+              Start Quiz ({activeQuiz.joinedStudents?.length || 0} Joined)
+            </Button>
+          </div>
+        </div>
+      );
+    }
+
+    // ── LIVE / FINISHED: show marks table + Download PDF ────────────────────
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
+              <button onClick={() => setView("list")} className="hover:text-accent">Quizzes</button>
+              <ChevronRight className="w-3.5 h-3.5" />
+              <span className="text-foreground font-medium">{activeQuiz.title}</span>
+            </div>
+            <h1 className="text-2xl font-bold text-foreground">{activeQuiz.title}</h1>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {activeQuiz.courseCode} · Batch {activeQuiz.batch} · {activeQuiz.durationMinutes} min · {totalSubmissions} submission{totalSubmissions !== 1 ? "s" : ""}
+              {activeQuiz.status === "live" && <span className="ml-2 text-emerald-400 font-semibold">● Live</span>}
+              {activeQuiz.status === "finished" && <span className="ml-2 text-accent font-semibold">● Concluded</span>}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button onClick={() => setView("list")} variant="outline" size="sm">← Back</Button>
+            {isEvaluated && (
+              <Button onClick={() => handleExportPdf(activeQuiz)} variant="primary" size="sm" icon={<Download className="w-3.5 h-3.5" />}>
+                Download PDF
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Evaluation Requirements */}
+        <div className="bg-card p-4 rounded-[14px] border border-border">
+          <span className="text-xs font-bold text-accent uppercase tracking-wider block mb-1">Evaluation Criteria (Active in AI)</span>
+          <p className="text-xs text-foreground italic">&ldquo;{activeQuiz.evaluationRequirements}&rdquo;</p>
+        </div>
+
+        {/* Evaluate button if not yet evaluated and there are submissions */}
+        {!isEvaluated && totalSubmissions > 0 && (
+          <div className="flex items-center justify-between p-4 bg-card rounded-[14px] border border-border">
+            <div>
+              <p className="text-sm font-bold text-foreground">{totalSubmissions} submission{totalSubmissions !== 1 ? "s" : ""} pending evaluation</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Click to run AI evaluation against the lecturer criteria above.</p>
+            </div>
+            <Button
+              onClick={() => handleRunAIEvaluationInTerminal(activeQuiz.id)}
+              disabled={isTerminalRunning || isLoading}
+              variant="primary"
+              size="md"
+            >
+              {isTerminalRunning || isLoading ? "Evaluating..." : "Run AI Evaluation"}
+            </Button>
+          </div>
+        )}
+
+        {/* Marks Table */}
+        <div className="bg-card rounded-[16px] border border-border overflow-hidden">
+          <div className="px-5 py-4 border-b border-border flex items-center justify-between">
+            <div>
+              <h3 className="font-bold text-sm text-foreground">Student Marks</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {totalSubmissions} submission{totalSubmissions !== 1 ? "s" : ""} · {evaluatedCount} graded by AI · Max: {maxPossible} marks
+              </p>
+            </div>
+            {isEvaluated && (
+              <Button onClick={() => handleExportPdf(activeQuiz)} variant="outline" size="sm" icon={<Download className="w-3.5 h-3.5" />}>
+                Download PDF
+              </Button>
+            )}
+          </div>
+
+          {totalSubmissions === 0 ? (
+            <div className="p-10 text-center text-muted-foreground space-y-2">
+              <FileQuestion className="w-8 h-8 text-muted-foreground/40 mx-auto" />
+              <p className="text-xs font-medium text-foreground">No student submissions yet.</p>
+              <p className="text-[11px] text-muted-foreground">Waiting for students to complete the quiz.</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground bg-muted/30">
+                    <th className="py-3 px-4 font-semibold">Student ID</th>
+                    <th className="py-3 px-4 font-semibold">Name</th>
+                    {activeQuiz.questions.map((q) => (
+                      <th key={q.id} className="py-3 px-3 font-mono font-semibold text-center">
+                        Q{q.questionNumber} ({q.maxMarks}m)
+                      </th>
+                    ))}
+                    <th className="py-3 px-4 font-semibold text-center font-mono">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {activeQuiz.submissions.map((sub) => {
+                    const evalData = sub.evaluation;
+                    return (
+                      <tr key={sub.studentId} className="hover:bg-muted/30 transition-colors">
+                        <td className="py-3 px-4 font-mono font-bold text-foreground">
+                          {sub.studentId}
+                          {sub.autoSubmitted && <span className="block text-[10px] text-warning font-sans font-normal">(Auto-submitted)</span>}
+                        </td>
+                        <td className="py-3 px-4 text-foreground font-medium">{sub.studentName}</td>
+                        {activeQuiz.questions.map((q, qIdx) => {
+                          const mark = evalData?.marks ? evalData.marks[qIdx] : "—";
+                          return (
+                            <td key={q.id} className="py-3 px-3 text-center font-mono">
+                              <span className="font-bold text-accent bg-accent-soft px-2 py-0.5 rounded-[6px] border border-accent-border">{mark}</span>
+                            </td>
+                          );
+                        })}
+                        <td className="py-3 px-4 text-center font-mono font-bold">
+                          {evalData ? (
+                            <span className="text-accent text-sm">{evalData.totalScore} / {maxPossible}</span>
+                          ) : (
+                            <span className="text-muted-foreground">Pending</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
 
     return (
       <div className="space-y-6">
