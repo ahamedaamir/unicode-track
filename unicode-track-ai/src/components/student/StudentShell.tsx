@@ -25,6 +25,7 @@ import {
   LogOut,
   KeyRound,
   Code2,
+  FileQuestion,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ModeToggle } from "@/components/layout/ModeToggle";
@@ -39,6 +40,7 @@ const STUDENT_NAV_ITEMS = [
   { label: "ER Diagrams", href: "/dashboard/student/er-diagrams", icon: Network },
   { label: "GitHub Repositories", href: "/dashboard/student/repositories", icon: GitBranch },
   { label: "Run Code", href: "/dashboard/test", icon: Terminal },
+  { label: "Quizzes", href: "/dashboard/quizzes", icon: FileQuestion },
   { label: "AI Code Reviews", href: "/dashboard/student/ai-reviews", icon: Sparkles },
   { label: "Evaluations & Marks", href: "/dashboard/student/evaluations", icon: Award },
   { label: "Feedback", href: "/dashboard/student/feedback", icon: MessageSquare },
