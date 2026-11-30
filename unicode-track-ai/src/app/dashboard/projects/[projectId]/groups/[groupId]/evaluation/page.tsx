@@ -36,6 +36,9 @@ import {
   AlertTriangle,
   FileCode,
   Table,
+  Terminal,
+  Play,
+  FolderGit2,
 } from "lucide-react";
 import { useAdminData } from "@/context/AdminDataContext";
 import { Button } from "@/components/ui/Button";
@@ -86,13 +89,36 @@ function EvaluationReviewContent() {
 
   const project = projects.find((p) => p.id === projectId);
   const course = project ? courses.find((c) => c.code === project.courseCode) : null;
-  const group = groups.find((g) => g.id === groupId) || groups.find((g) => g.projectId === projectId) || groups[0];
+  const decodedGroupId = typeof groupId === "string" ? decodeURIComponent(groupId).trim() : "";
+  const group =
+    groups.find(
+      (g) =>
+        (g.id === groupId || g.id === decodedGroupId || g.groupName?.toLowerCase() === decodedGroupId.toLowerCase() || g.groupNumber?.toString() === decodedGroupId) &&
+        (g.projectId === projectId || !projectId)
+    ) ||
+    groups.find((g) => g.id === groupId || g.id === decodedGroupId) ||
+    groups.find((g) => g.projectId === projectId) ||
+    groups[0];
+
+  let effectiveRepoUrl = (group?.repoUrl || "").trim();
+  if (!effectiveRepoUrl && typeof window !== "undefined") {
+    try {
+      const key = group?.id ? `unicodetrack_group_repo_${group.id}` : (groupId ? `unicodetrack_group_repo_${groupId}` : null);
+      if (key) {
+        const b = localStorage.getItem(key);
+        if (b) {
+          const parsed = JSON.parse(b);
+          if (parsed?.repoUrl) effectiveRepoUrl = parsed.repoUrl.trim();
+        }
+      }
+    } catch {}
+  }
 
   const rubric = getRubricForProject(projectId);
   const existingEvaluation = getEvaluationForGroup(groupId) || (group ? getEvaluationForGroup(group.id) : undefined);
 
   // Active view tab
-  const [activeTab, setActiveTab] = useState<"criteria" | "requirements" | "github" | "er_diagram" | "feedback">("criteria");
+  const [activeTab, setActiveTab] = useState<"criteria" | "requirements" | "github" | "code_runner" | "er_diagram" | "feedback">("criteria");
 
   // Code inspection preview modal
   const [inspectingEvidence, setInspectingEvidence] = useState<{
@@ -114,8 +140,14 @@ function EvaluationReviewContent() {
   const [repositoryData, setRepositoryData] = useState<FullGitHubRepositoryData | null>(null);
   const [isLoadingRepository, setIsLoadingRepository] = useState(false);
 
+  // C Execution Sandbox & Code Viewer State
+  const [termOutput, setTermOutput] = useState<string>("$ gcc -O2 -std=c11 -Wall -I. -o program\n$ ./program\n");
+  const [isTermRunning, setIsTermRunning] = useState<boolean>(false);
+  const [activeCodeFile, setActiveCodeFile] = useState<string>("main.c");
+  const [evalFileCodeCache, setEvalFileCodeCache] = useState<Record<string, string>>({});
+
   useEffect(() => {
-    const repoUrl = group?.repoUrl?.trim();
+    const repoUrl = effectiveRepoUrl;
     if (!repoUrl) {
       setRepositoryData(null);
       return;
@@ -130,7 +162,7 @@ function EvaluationReviewContent() {
       .catch(() => active && setRepositoryData(null))
       .finally(() => active && setIsLoadingRepository(false));
     return () => { active = false; };
-  }, [group?.repoUrl]);
+  }, [effectiveRepoUrl]);
 
   // ER Diagram Review States
   const existingERSub = getERSubmissionForGroup(groupId) || (group ? getERSubmissionForGroup(group.id) : undefined);
@@ -202,7 +234,8 @@ function EvaluationReviewContent() {
 
   // Run AI Code Review
   const handleRunAICodeReview = async () => {
-    if (!group?.repoUrl) {
+    const targetRepoUrl = effectiveRepoUrl || group?.repoUrl;
+    if (!targetRepoUrl) {
       showToast("Connect the group's GitHub repository before running AI evaluation.", "error");
       return;
     }
@@ -220,7 +253,7 @@ function EvaluationReviewContent() {
           groupNumber: group.groupNumber,
           groupName: group.groupName,
           rubric,
-          repoUrl: group.repoUrl,
+          repoUrl: targetRepoUrl,
           requirementsText: project?.requirementsContent || project?.requirements || project?.assignmentText || project?.instructions,
         }),
       });
@@ -240,6 +273,100 @@ function EvaluationReviewContent() {
     } finally {
       setIsAnalyzing(false);
       setAnalysisProgress("");
+    }
+  };
+
+  // Compile and run real C code from the connected group repository in GCC sandbox
+  const handleRunEvaluationCCode = async () => {
+    const repoUrl = effectiveRepoUrl || group?.repoUrl;
+    if (!repoUrl) {
+      showToast("No repository connected for this group to run code.", "error");
+      return;
+    }
+
+    setIsTermRunning(true);
+    setTermOutput("$ gcc -O2 -std=c11 -Wall -I. -o program\n$ ./program\n[Building C codebase from connected repository...]\n");
+
+    try {
+      const cFilesToRun: { name: string; content: string }[] = [];
+      const cachedPaths = Object.keys(evalFileCodeCache);
+      for (const p of cachedPaths) {
+        if (p.endsWith(".c") || p.endsWith(".h")) {
+          cFilesToRun.push({ name: p.split("/").pop() || p, content: evalFileCodeCache[p] });
+        }
+      }
+
+      if (cFilesToRun.length === 0 && repositoryData?.files) {
+        const flatFiles = flattenRepositoryFiles(repositoryData.files);
+        const cNodes = flatFiles.filter((f) => f.path.endsWith(".c") || f.path.endsWith(".h"));
+        for (const node of cNodes.slice(0, 5)) {
+          try {
+            const r = await fetch(
+              `/api/github/repository?repoUrl=${encodeURIComponent(repoUrl)}&path=${encodeURIComponent(node.path)}`
+            );
+            const j = await r.json();
+            if (j.success && typeof j.content === "string") {
+              cFilesToRun.push({ name: node.path.split("/").pop() || "main.c", content: j.content });
+              setEvalFileCodeCache((prev) => ({ ...prev, [node.path]: j.content }));
+            }
+          } catch {}
+        }
+      }
+
+      if (cFilesToRun.length === 0) {
+        try {
+          const r = await fetch(`/api/github/repository?repoUrl=${encodeURIComponent(repoUrl)}&path=main.c`);
+          const j = await r.json();
+          if (j.success && typeof j.content === "string") {
+            cFilesToRun.push({ name: "main.c", content: j.content });
+            setEvalFileCodeCache((prev) => ({ ...prev, ["main.c"]: j.content }));
+          }
+        } catch {}
+      }
+
+      if (cFilesToRun.length === 0) {
+        setTermOutput(
+          (prev) =>
+            prev +
+            `\n[WARNING] No .c files found in repository ${repoUrl}.\nCompiling default C test harness to verify GCC environment...\n`
+        );
+        cFilesToRun.push({
+          name: "main.c",
+          content: `#include <stdio.h>\n\nint main() {\n    printf("UniCodeTrack C Runtime initialized.\\n");\n    printf("Group: ${group?.groupName || "Active Group"}\\n");\n    printf("Project: ${project?.title || "Academic Project"}\\n");\n    printf("Status: Ready for evaluation execution.\\n");\n    return 0;\n}\n`,
+        });
+      }
+
+      const fileNames = cFilesToRun.map((f) => f.name).join(" ");
+      setTermOutput(`$ gcc -O2 -std=c11 -Wall -I. -o program ${fileNames}\n$ ./program\n`);
+
+      const res = await fetch("/api/code/run-c", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ files: cFilesToRun }),
+      });
+
+      const data = await res.json();
+      let outputText = "";
+      if (data.stdout) outputText += data.stdout;
+      if (data.stderr) outputText += (outputText ? "\n" : "") + data.stderr;
+      if (data.error && !data.stdout && !data.stderr) outputText += (outputText ? "\n" : "") + `[ERROR] ${data.error}`;
+      if (!outputText.trim()) outputText = "[Process completed with no output]";
+
+      const executionTime = data.executionTimeSeconds ? ` in ${data.executionTimeSeconds}s` : "";
+      const exitCode = data.exitCode !== undefined ? data.exitCode : (data.success ? 0 : 1);
+      outputText += `\n[Process exited with code ${exitCode}${executionTime}]`;
+
+      setTermOutput((prev) => prev + outputText + "\n");
+      if (exitCode === 0) {
+        showToast("C project built and executed successfully", "success");
+      } else {
+        showToast(`C program finished with exit code ${exitCode}`, "info");
+      }
+    } catch (err: any) {
+      setTermOutput((prev) => prev + `\n[RUNNER ERROR] ${err?.message || "Failed to execute C sandbox runner."}\n`);
+      showToast("Failed to run C project", "error");
+    } finally {
+      setIsTermRunning(false);
     }
   };
 
@@ -645,6 +772,29 @@ function EvaluationReviewContent() {
                   Course: <span className="font-semibold text-foreground">{project.courseCode}</span> •{" "}
                   {group.members.length} Student Members
                 </p>
+                {effectiveRepoUrl ? (
+                  <div className="mt-2 flex items-center gap-2 flex-wrap">
+                    <a
+                      href={effectiveRepoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 bg-teal-50 border border-teal-200 rounded-lg text-xs font-mono font-semibold text-teal-800 hover:text-teal-900 transition-colors"
+                    >
+                      <FolderGit2 className="w-3.5 h-3.5 text-teal-600" />
+                      <span>{effectiveRepoUrl}</span>
+                      <ExternalLink className="w-3 h-3 text-teal-600" />
+                    </a>
+                    {group?.repoUploadedBy && (
+                      <span className="text-xs text-emerald-600 font-medium">
+                        Uploaded by {group.repoUploadedBy} {group.repoUploadedByStudentId ? `[${group.repoUploadedByStudentId}]` : ""}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="mt-2 text-xs text-amber-600 font-medium italic">
+                    No repository connected for this group yet.
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -693,10 +843,10 @@ function EvaluationReviewContent() {
       </div>
 
       {/* Tabs Navigation */}
-      <div className="flex items-center gap-2 border-b border-border">
+      <div className="flex items-center gap-2 border-b border-border overflow-x-auto">
         <button
           onClick={() => setActiveTab("criteria")}
-          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 shrink-0 ${
             activeTab === "criteria"
               ? "border-teal-600 text-teal-700"
               : "border-transparent text-muted-foreground hover:text-foreground"
@@ -707,8 +857,20 @@ function EvaluationReviewContent() {
         </button>
 
         <button
+          onClick={() => setActiveTab("code_runner")}
+          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 shrink-0 ${
+            activeTab === "code_runner"
+              ? "border-teal-600 text-teal-700"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Terminal className="w-4 h-4" />
+          Code & C GCC Runner
+        </button>
+
+        <button
           onClick={() => setActiveTab("requirements")}
-          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 shrink-0 ${
             activeTab === "requirements"
               ? "border-teal-600 text-teal-700"
               : "border-transparent text-muted-foreground hover:text-foreground"
@@ -720,7 +882,7 @@ function EvaluationReviewContent() {
 
         <button
           onClick={() => setActiveTab("github")}
-          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 shrink-0 ${
             activeTab === "github"
               ? "border-teal-600 text-teal-700"
               : "border-transparent text-muted-foreground hover:text-foreground"
@@ -732,7 +894,7 @@ function EvaluationReviewContent() {
 
         <button
           onClick={() => setActiveTab("er_diagram")}
-          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 shrink-0 ${
             activeTab === "er_diagram"
               ? "border-teal-600 text-teal-700"
               : "border-transparent text-muted-foreground hover:text-foreground"
@@ -744,7 +906,7 @@ function EvaluationReviewContent() {
 
         <button
           onClick={() => setActiveTab("feedback")}
-          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+          className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 shrink-0 ${
             activeTab === "feedback"
               ? "border-teal-600 text-teal-700"
               : "border-transparent text-muted-foreground hover:text-foreground"
@@ -878,6 +1040,124 @@ function EvaluationReviewContent() {
                 )}
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB: Code & C GCC Runner */}
+      {activeTab === "code_runner" && (
+        <div className="space-y-6">
+          <div className="bg-card rounded-[16px] border border-border p-6 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border">
+              <div>
+                <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                  <Terminal className="w-4 h-4 text-teal-600" />
+                  Real C Code Execution & GCC Sandbox
+                </h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Compile and execute real C source files fetched directly from this group&apos;s connected GitHub repository in an isolated sandbox.
+                </p>
+              </div>
+
+              {effectiveRepoUrl && (
+                <a
+                  href={effectiveRepoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted/80 rounded-xl text-xs font-mono font-medium text-foreground border border-border"
+                >
+                  <FolderGit2 className="w-3.5 h-3.5 text-teal-600" />
+                  <span>Open GitHub</span>
+                  <ExternalLink className="w-3 h-3 text-muted-foreground" />
+                </a>
+              )}
+            </div>
+
+            {/* Source files pills from repository */}
+            {flattenRepositoryFiles(repositoryData?.files || []).length > 0 && (
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">
+                  Repository Source Files:
+                </span>
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  {flattenRepositoryFiles(repositoryData?.files || []).map((file) => (
+                    <button
+                      key={file.path}
+                      onClick={async () => {
+                        setActiveCodeFile(file.path);
+                        if (effectiveRepoUrl && !evalFileCodeCache[file.path]) {
+                          try {
+                            const res = await fetch(
+                              `/api/github/repository?repoUrl=${encodeURIComponent(effectiveRepoUrl)}&path=${encodeURIComponent(file.path)}`
+                            );
+                            const j = await res.json();
+                            if (j.success && typeof j.content === "string") {
+                              setEvalFileCodeCache((prev) => ({ ...prev, [file.path]: j.content }));
+                            }
+                          } catch {}
+                        }
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-mono transition-colors shrink-0 flex items-center gap-1.5 ${
+                        activeCodeFile === file.path
+                          ? "bg-teal-600 text-white font-bold"
+                          : "bg-muted text-foreground hover:bg-muted/80 border border-border"
+                      }`}
+                    >
+                      <FileCode2 className="w-3.5 h-3.5" />
+                      <span>{file.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Code preview block if active file loaded */}
+            {evalFileCodeCache[activeCodeFile] && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-muted-foreground font-mono">
+                  <span className="font-bold text-teal-600">{activeCodeFile}</span>
+                  <span>{evalFileCodeCache[activeCodeFile].split("\n").length} lines</span>
+                </div>
+                <pre className="p-4 bg-muted/60 border border-border rounded-[14px] text-xs font-mono text-foreground overflow-auto max-h-64 leading-relaxed">
+                  {evalFileCodeCache[activeCodeFile]}
+                </pre>
+              </div>
+            )}
+
+            {/* Terminal execution console */}
+            <div className="space-y-2 pt-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-foreground flex items-center gap-1.5">
+                  <Terminal className="w-3.5 h-3.5 text-teal-600" />
+                  GCC Sandbox Terminal Output
+                </span>
+                {isTermRunning && (
+                  <span className="text-teal-600 font-semibold animate-pulse">Compiling & Executing...</span>
+                )}
+              </div>
+
+              <pre className="p-4 bg-slate-950 text-emerald-400 font-mono text-xs rounded-[14px] border border-slate-800 overflow-auto min-h-[160px] leading-relaxed">
+                {termOutput}
+              </pre>
+
+              <div className="flex items-center gap-2 pt-2">
+                <Button
+                  onClick={handleRunEvaluationCCode}
+                  disabled={isTermRunning}
+                  className="flex items-center gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-semibold text-xs"
+                >
+                  <Play className={`w-3.5 h-3.5 ${isTermRunning ? "animate-spin" : ""}`} />
+                  {isTermRunning ? "Building & Running..." : "▶ Build & Run Project"}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => setTermOutput("$ gcc -O2 -std=c11 -Wall -I. -o program\n$ ./program\n")}
+                  className="text-xs"
+                >
+                  Clear Terminal
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
       )}
