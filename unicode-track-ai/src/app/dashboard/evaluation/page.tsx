@@ -93,7 +93,7 @@ function parseProjectRequirements(p: any): RequirementItem[] {
           return parsed;
         }
       }
-    } catch {}
+    } catch { }
   }
 
   const raw = p.requirementsContent || p.requirements || p.additionalRequirements || "";
@@ -257,7 +257,7 @@ export default function EvaluationsAndMarksPage() {
             try {
               const saved = localStorage.getItem(`unicodetrack_target_result_${p.id}_${tgtName}`);
               if (saved) foundResult = JSON.parse(saved);
-            } catch {}
+            } catch { }
           }
           if (!foundResult && adminEvaluations && adminEvaluations.length > 0) {
             const foundEval = adminEvaluations.find(
@@ -372,7 +372,7 @@ export default function EvaluationsAndMarksPage() {
         const b = localStorage.getItem(`unicodetrack_group_repo_${id}`);
         if (b) return JSON.parse(b);
       }
-    } catch {}
+    } catch { }
     return null;
   }, [targetGroup?.id, targetAssignment?.id]);
 
@@ -451,7 +451,7 @@ export default function EvaluationsAndMarksPage() {
                   setFileCodeCache((prev) => ({ ...prev, [firstRunnable.path]: fj.content }));
                 }
               })
-              .catch(() => {});
+              .catch(() => { });
           }
         }
       })
@@ -515,12 +515,17 @@ export default function EvaluationsAndMarksPage() {
     return targetRepoUrl ? [["main", targetRepoData?.totalCommits || 0]] : [];
   }, [targetRepoData, targetGroup?.branches, targetRepoUrl]);
 
-  // Target total commits
+  // Target total commits — prefer the highest value between:
+  // 1. Live GitHub fetch (may be incomplete if rate-limited / unauthenticated)
+  // 2. Supabase-synced value already stored on the group/assignment record
+  // This ensures the evaluation always uses accurate commit data.
   const targetTotalCommits = useMemo(() => {
-    return (
-      targetRepoData?.totalCommits ??
-      (currentProject?.g ? targetGroup?.totalCommits || 0 : targetAssignment?.totalCommits || 0)
-    );
+    const supabaseCommits = currentProject?.g
+      ? targetGroup?.totalCommits || 0
+      : targetAssignment?.totalCommits || 0;
+    const githubCommits = targetRepoData?.totalCommits || 0;
+    // Always use the larger of the two to avoid underounting due to GitHub rate limits
+    return Math.max(githubCommits, supabaseCommits);
   }, [targetRepoData, currentProject?.g, targetGroup?.totalCommits, targetAssignment?.totalCommits]);
 
   // Target members with real commit counts matching GitHub contributors
@@ -675,7 +680,7 @@ export default function EvaluationsAndMarksPage() {
             code = fj.content;
             setFileCodeCache((prev) => ({ ...prev, [currentActiveFile.path]: code }));
           }
-        } catch {}
+        } catch { }
       }
       if (code) {
         fileToRun = { ...currentActiveFile, code };
@@ -701,7 +706,7 @@ export default function EvaluationsAndMarksPage() {
               code = fj.content;
               setFileCodeCache((prev) => ({ ...prev, [candidate.path]: code }));
             }
-          } catch {}
+          } catch { }
         }
         if (code) {
           fileToRun = { ...candidate, code };
@@ -782,9 +787,8 @@ export default function EvaluationsAndMarksPage() {
         if (data.stderr) {
           output += `[STDERR]\n${data.stderr}\n`;
         }
-        output += `\n[Process exited with status ${data.exitCode ?? 0} in ${
-          data.executionTimeSeconds || "0.00"
-        }s]`;
+        output += `\n[Process exited with status ${data.exitCode ?? 0} in ${data.executionTimeSeconds || "0.00"
+          }s]`;
       }
 
       setTerminalOutput(output);
@@ -828,7 +832,7 @@ export default function EvaluationsAndMarksPage() {
                 content = fj.content;
                 setFileCodeCache((prev) => ({ ...prev, [f.path]: content }));
               }
-            } catch {}
+            } catch { }
           }
           if (content) {
             snippets.push(`FILE: ${f.name} (${f.path})\n\`\`\`\n${content.slice(0, 3000)}\n\`\`\``);
@@ -838,6 +842,12 @@ export default function EvaluationsAndMarksPage() {
       }
 
       setEvalLoadingStep("Matching codebase, commit telemetry, and deliverables with Gemini AI...");
+
+      // Clear any stale cached evaluation results so old marks don't override fresh AI results
+      try {
+        const staleKey = `unicodetrack_target_result_${currentProject.originalProjectId || currentProject.id}_${selectedTarget}`;
+        localStorage.removeItem(staleKey);
+      } catch { }
 
       // 2. Prepare commits summary
       const commitsSummary = targetBranches
@@ -860,6 +870,12 @@ export default function EvaluationsAndMarksPage() {
         projectType: currentProject.g ? "group" : "individual",
         requirements: currentProject.reqs,
         repoUrl: targetRepoUrl,
+        // Structured verified facts for deterministic rule-checking
+        totalCommits: targetTotalCommits || 0,
+        hasRepo: Boolean(targetRepoUrl),
+        hasProposal: Boolean(targetDocs.find((d) => d[0].toLowerCase().includes("proposal"))?.[2]),
+        hasErDiagram: Boolean(targetDocs.find((d) => d[0].toLowerCase().includes("er"))?.[2]),
+        hasFinalReport: Boolean(targetDocs.find((d) => d[0].toLowerCase().includes("report"))?.[2]),
         commitsSummary: commitsSummary || `Total Commits: ${targetTotalCommits}`,
         deliverablesSummary: deliverablesSummary,
         sourceCodeSnippet: codeSnippet || "// Code available via repository link",
@@ -872,6 +888,12 @@ export default function EvaluationsAndMarksPage() {
         finalReportText: targetDocs.find((d) => d[0].toLowerCase().includes("report"))?.[2]
           ? "Final report document submitted."
           : "Final report document pending.",
+        // Deterministic fields for rule-based scoring override
+        totalCommits: targetTotalCommits,
+        hasRepo: Boolean(targetRepoUrl && targetRepoUrl.trim().length > 0),
+        hasProposal: Boolean(targetDocs.find((d) => d[0].toLowerCase().includes("proposal"))?.[2]),
+        hasErDiagram: Boolean(targetDocs.find((d) => d[0].toLowerCase().includes("er"))?.[2]),
+        hasFinalReport: Boolean(targetDocs.find((d) => d[0].toLowerCase().includes("report"))?.[2]),
       };
 
       const res = await fetch("/api/ai/evaluate", {
@@ -949,7 +971,7 @@ export default function EvaluationsAndMarksPage() {
             evidence: evidenceList,
           })
         );
-      } catch {}
+      } catch { }
 
       // Store in database via saveEvaluation
       const totalScore = awardedMarks.reduce((a, b) => a + b, 0);
@@ -1021,7 +1043,7 @@ export default function EvaluationsAndMarksPage() {
               `unicodetrack_project_eval_reqs_${p.originalProjectId || p.id}`,
               JSON.stringify(updatedReqs)
             );
-          } catch {}
+          } catch { }
           return { ...p, reqs: updatedReqs };
         }
         return p;
@@ -1041,7 +1063,7 @@ export default function EvaluationsAndMarksPage() {
               `unicodetrack_project_eval_reqs_${p.originalProjectId || p.id}`,
               JSON.stringify(updatedReqs)
             );
-          } catch {}
+          } catch { }
           return { ...p, reqs: updatedReqs };
         }
         return p;
@@ -1068,7 +1090,7 @@ export default function EvaluationsAndMarksPage() {
               `unicodetrack_project_eval_reqs_${p.originalProjectId || p.id}`,
               JSON.stringify(updatedReqs)
             );
-          } catch {}
+          } catch { }
           return { ...p, reqs: updatedReqs, res: updatedRes };
         }
         return p;
@@ -1095,7 +1117,7 @@ export default function EvaluationsAndMarksPage() {
               `unicodetrack_project_eval_reqs_${p.originalProjectId || p.id}`,
               JSON.stringify(updatedReqs)
             );
-          } catch {}
+          } catch { }
           return { ...p, reqs: updatedReqs, res: updatedRes };
         }
         return p;
@@ -1124,7 +1146,7 @@ export default function EvaluationsAndMarksPage() {
           try {
             const key = `unicodetrack_target_result_${currentProject.originalProjectId || currentProject.id}_${selectedTarget}`;
             localStorage.setItem(key, JSON.stringify(updatedRes));
-          } catch {}
+          } catch { }
 
           // Persist override to database via saveEvaluation
           const totalScore = updatedMarks.reduce((a, b) => a + (Number(b) || 0), 0);
@@ -1191,7 +1213,7 @@ export default function EvaluationsAndMarksPage() {
           try {
             const key = `unicodetrack_target_result_${currentProject.originalProjectId || currentProject.id}_${selectedTarget}`;
             localStorage.setItem(key, JSON.stringify(updatedRes));
-          } catch {}
+          } catch { }
           return {
             ...p,
             res: {
@@ -1220,8 +1242,7 @@ export default function EvaluationsAndMarksPage() {
 
       doc.setFontSize(11);
       doc.text(
-        `Course: ${project.c}  |  Batch: ${project.b}  |  ${
-          project.g ? "Group Project" : "Individual Project"
+        `Course: ${project.c}  |  Batch: ${project.b}  |  ${project.g ? "Group Project" : "Individual Project"
         }`,
         14,
         y
@@ -1345,9 +1366,8 @@ export default function EvaluationsAndMarksPage() {
             return (
               <div
                 key={b}
-                className={`proj-card proj-tile ${
-                  isAvailable ? "" : "opacity-45 cursor-not-allowed hover:border-border"
-                }`}
+                className={`proj-card proj-tile ${isAvailable ? "" : "opacity-45 cursor-not-allowed hover:border-border"
+                  }`}
                 onClick={() => {
                   if (isAvailable) navigateTo({ b });
                 }}
@@ -1889,8 +1909,8 @@ export default function EvaluationsAndMarksPage() {
                 {isLoadingRepo
                   ? "Scanning repository files..."
                   : targetRepoUrl
-                  ? "No files detected in repository."
-                  : "No GitHub repository connected."}
+                    ? "No files detected in repository."
+                    : "No GitHub repository connected."}
               </div>
             ) : (
               flatFiles.map((file, idx) => (
@@ -1909,11 +1929,11 @@ export default function EvaluationsAndMarksPage() {
             {loadingFilePath === flatFiles[activeFileIndex]?.path
               ? "// Loading file from repository..."
               : (flatFiles[activeFileIndex] && fileCodeCache[flatFiles[activeFileIndex].path]) ||
-                (flatFiles.length === 0
-                  ? targetRepoUrl
-                    ? (isLoadingRepo ? "// Scanning repository files..." : "// No files detected in repository.")
-                    : "// No GitHub repository connected"
-                  : "// Select a file to inspect code")}
+              (flatFiles.length === 0
+                ? targetRepoUrl
+                  ? (isLoadingRepo ? "// Scanning repository files..." : "// No files detected in repository.")
+                  : "// No GitHub repository connected"
+                : "// Select a file to inspect code")}
           </pre>
         </div>
 
