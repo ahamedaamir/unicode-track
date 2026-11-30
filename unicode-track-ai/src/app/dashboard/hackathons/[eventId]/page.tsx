@@ -12,7 +12,6 @@ import {
   ArrowLeft,
   ExternalLink,
   Award,
-  Sparkles,
   Shield,
   FileCode,
   Tag,
@@ -241,7 +240,6 @@ function HackathonDetailPageContent() {
           {/* Problem Statement */}
           <div className="bg-card border border-border rounded-[18px] p-6 space-y-4">
             <div className="flex items-center gap-2 text-sm font-bold text-foreground">
-              <Sparkles className="w-4 h-4 text-accent" />
               Problem Statement & Mission
             </div>
             <div className="text-xs text-muted-foreground leading-relaxed whitespace-pre-line">

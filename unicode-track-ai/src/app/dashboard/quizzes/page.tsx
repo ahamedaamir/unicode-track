@@ -19,7 +19,6 @@ import {
   ExternalLink,
   Terminal,
   Code2,
-  Sparkles,
   Play,
   RotateCcw,
   Trash2,
@@ -1680,7 +1679,6 @@ function QuizzesContent() {
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-accent" />
                 2. Lecturer Evaluation Requirements (AI Grading Rules)
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -1761,7 +1759,6 @@ function QuizzesContent() {
                 {isScanningPdf ? (
                   <div className="space-y-1">
                     <p className="text-xs font-bold text-accent flex items-center justify-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 animate-spin" />
                       AI is scanning PDF & aligning questions...
                     </p>
                     <p className="text-[11px] text-muted-foreground">
@@ -1833,7 +1830,6 @@ function QuizzesContent() {
                       onClick={() => handleScanQuestionsPdf(uploadedPdfFile, formLanguage)}
                       className="px-3 py-1.5 rounded-[8px] bg-accent text-background font-semibold flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer text-xs"
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
                       <span>Re-scan with AI</span>
                     </button>
                   </div>
@@ -1998,7 +1994,6 @@ function QuizzesContent() {
                 <div className="p-4 rounded-xl bg-muted border border-border">
                   <span className="text-xs text-muted-foreground block font-medium">Evaluation Source</span>
                   <span className="text-base font-bold text-accent mt-2 flex items-center justify-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-accent" />
                     AI Graded
                   </span>
                 </div>
@@ -2043,7 +2038,6 @@ function QuizzesContent() {
             </div>
           ) : (
             <div className="bg-card p-6 rounded-[16px] border border-border text-center space-y-3">
-              <Sparkles className="w-8 h-8 text-accent mx-auto animate-pulse" />
               <h3 className="text-base font-bold text-foreground">Waiting for Lecturer to Run AI Evaluation</h3>
               <p className="text-xs text-muted-foreground max-w-sm mx-auto">
                 Once the lecturer triggers AI evaluation, your question-by-question marks and AI reference answers will be displayed here.
@@ -2500,7 +2494,6 @@ function QuizzesContent() {
         <div className="bg-card p-5 rounded-[16px] border border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-accent" />
               <span className="text-xs font-bold text-accent uppercase tracking-wider">
                 Lecturer Evaluation Guidelines (Active in AI Engine)
               </span>
@@ -2515,7 +2508,6 @@ function QuizzesContent() {
             disabled={isTerminalRunning || isLoading}
             variant="primary"
             size="md"
-            icon={<Sparkles className={`w-4 h-4 text-background ${isTerminalRunning ? "animate-spin" : ""}`} />}
           >
             {isTerminalRunning || isLoading ? "Evaluating in Terminal..." : "Evaluate with AI Engine"}
           </Button>
@@ -2561,7 +2553,6 @@ function QuizzesContent() {
                 disabled={isTerminalRunning || isLoading}
                 variant="primary"
                 size="sm"
-                icon={<Sparkles className={`w-3.5 h-3.5 ${isTerminalRunning ? "animate-spin" : ""}`} />}
                 className="text-xs font-mono font-bold"
               >
                 {isTerminalRunning ? "AI Grading..." : "▶ Run Evaluation"}
@@ -2837,7 +2828,7 @@ function QuizzesContent() {
 
                         <div className="space-y-1">
                           <span className="font-semibold text-accent block font-mono flex items-center gap-1">
-                            <Sparkles className="w-3 h-3" /> AI Model Answer:
+                            AI Model Answer:
                           </span>
                           <pre className="p-3 bg-[#0d0d0f] border border-accent/30 rounded-[8px] font-mono text-[11px] text-accent/90 overflow-auto max-h-48">
                             {qEval?.modelAnswer || "// Optimal reference solution will appear upon AI grading"}

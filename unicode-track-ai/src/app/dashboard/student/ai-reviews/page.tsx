@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { Sparkles } from "lucide-react";
 import { AI_CODE_FINDINGS } from "@/components/student/studentData";
 import { AIAdvisoryBanner, AIBadge, AICard } from "@/components/student/AIBadgeAndBanner";
 import { AISeverityBadge } from "@/components/student/StatusBadge";
@@ -50,7 +49,6 @@ export default function StudentAIReviewsPage() {
             <AICard key={finding.id} className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[var(--accent)] shrink-0" />
                   <h2 className="text-sm font-semibold text-[var(--neutral-text)]">
                     {finding.title}
                   </h2>

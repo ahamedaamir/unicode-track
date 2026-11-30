@@ -10,7 +10,7 @@ import {
   ERCriterionEvaluation,
   ERDiagramIssue,
 } from "@/types/er-diagram";
-import { RepositoryFileNode, SAMPLE_C_PROJECT_FILES } from "@/services/github/repositories";
+import { RepositoryFileNode } from "@/services/github/repositories";
 
 export interface AnalyzeERDiagramInput {
   projectId: string;
@@ -194,7 +194,7 @@ export async function analyzeERDiagramWithGemini(
   const criteria = rubricCriteria && rubricCriteria.length > 0 ? rubricCriteria : DEFAULT_ER_DIAGRAM_RUBRIC;
 
   // 1. Scan repository files for database schema
-  const repoFiles = input.repoFiles && input.repoFiles.length > 0 ? input.repoFiles : SAMPLE_C_PROJECT_FILES;
+  const repoFiles = input.repoFiles || [];
   const schemaFiles = extractDatabaseSchemaFiles(repoFiles);
 
   const apiKey = getGeminiApiKey();

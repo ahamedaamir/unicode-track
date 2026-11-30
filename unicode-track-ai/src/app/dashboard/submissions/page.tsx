@@ -13,7 +13,6 @@ import {
   CheckCircle2, 
   AlertCircle, 
   Clock, 
-  Sparkles, 
   ExternalLink, 
   ChevronRight, 
   X, 
@@ -166,7 +165,6 @@ export default function SubmissionsPage() {
             href="/dashboard/evaluation"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm"
           >
-            <Sparkles className="w-3.5 h-3.5" />
             <span>AI Rubric Evaluation Console</span>
           </Link>
         </div>
@@ -451,7 +449,6 @@ export default function SubmissionsPage() {
               <div className="p-3.5 rounded-xl bg-purple-50/60 border border-purple-200 text-xs text-purple-950 space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="font-bold flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-purple-600" />
                     UniCodeTrack AI Evaluation Summary
                   </span>
                   <span className="font-mono text-purple-700 font-bold">Suggested: 92/100</span>

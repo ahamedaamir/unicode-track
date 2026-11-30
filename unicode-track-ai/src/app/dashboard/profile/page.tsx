@@ -19,7 +19,6 @@ import {
   Phone,
   MapPin,
   Clock,
-  Sparkles,
   ChevronRight,
   GraduationCap
 } from "lucide-react";

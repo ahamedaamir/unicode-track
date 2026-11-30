@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Network, ArrowRight, Sparkles } from "lucide-react";
+import { Network, ArrowRight } from "lucide-react";
 import { AIAdvisoryBanner, AIBadge, AICard } from "@/components/student/AIBadgeAndBanner";
 import { StatusBadge, AISeverityBadge } from "@/components/student/StatusBadge";
 import { UploadDropzone } from "@/components/student/UploadDropzone";
@@ -110,7 +110,6 @@ export default function StudentERDiagramsPage() {
               <AICard className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <AIBadge label="AI Analysis Panel" />
-                  <Sparkles className="w-4 h-4 text-[var(--accent)]" />
                 </div>
                 <div className="space-y-2.5">
                   <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--neutral-card)] p-3 space-y-1">

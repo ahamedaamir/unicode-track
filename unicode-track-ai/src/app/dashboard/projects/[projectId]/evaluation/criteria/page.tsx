@@ -12,7 +12,6 @@ import {
   Trash2,
   Save,
   RotateCcw,
-  Sparkles,
   Info,
   Sliders,
   Check,
@@ -254,7 +253,6 @@ function RubricBuilderContent() {
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-teal-600" />
               Evaluation Criteria ({criteria.length})
             </h2>
             <p className="text-xs text-muted-foreground">
@@ -330,7 +328,6 @@ function RubricBuilderContent() {
 
                 <div>
                   <label className="block text-xs font-semibold text-muted-foreground mb-1 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-teal-600" />
                     AI Evaluation & Code Review Instructions
                   </label>
                   <textarea

@@ -9,7 +9,6 @@ import {
   FolderGit2,
   CheckCircle2,
   Clock,
-  Sparkles,
   BookOpen,
   GraduationCap,
   ChevronRight,

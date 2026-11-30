@@ -3,10 +3,9 @@ import {
   EvaluationRubric,
   ProjectEvaluation,
   CriterionEvaluationScore,
-  RequirementCoverageItem,
 } from "@/types/evaluation";
 import { GitHubCommit, GitHubBranch } from "@/types/project";
-import { RepositoryFileNode, SAMPLE_C_PROJECT_FILES } from "@/services/github/repositories";
+import { RepositoryFileNode } from "@/services/github/repositories";
 
 export interface CodeReviewInput {
   projectId: string;
@@ -109,12 +108,16 @@ ${commits
   .join("\n")}
 `;
 
+  if (!requirementsText?.trim()) {
+    throw new Error("The lecturer has not provided project requirements. Add requirements to the project before running an AI evaluation.");
+  }
+
   return `You are a distinguished University Computer Science Professor and Principal Software Architect conducting an academic project code review.
 
 You are evaluating a student group's capstone repository.
 
 ### PROJECT REQUIREMENTS SPECIFICATION:
-${requirementsText || "Standard Academic Embedded C System Capstone Project with Real-Time Telemetry and Sensor Buffering."}
+${requirementsText}
 
 ### LECTURER EVALUATION RUBRIC (TOTAL MAX MARKS: ${rubric.totalMarks}):
 ${rubricDescription}
@@ -123,7 +126,7 @@ ${rubricDescription}
 ${gitTelemetryDescription}
 
 ### RETRIEVED PROJECT SOURCE CODE FILES:
-${filesPayload || "No source files were directly provided; evaluate based on architectural standards and repository metadata."}
+${filesPayload}
 
 ---
 ### EVALUATION INSTRUCTIONS:
@@ -196,8 +199,12 @@ export async function evaluateProjectCodeWithGemini(
   } = input;
 
   // 1. Extract source files
-  const filesToAnalyze = input.files && input.files.length > 0 ? input.files : SAMPLE_C_PROJECT_FILES;
+  const filesToAnalyze = input.files || [];
   const sourceFiles = extractRelevantSourceFiles(filesToAnalyze);
+
+  if (sourceFiles.length === 0) {
+    throw new Error("No readable source files were retrieved from the linked GitHub repository. Connect a repository with source code before running an AI evaluation.");
+  }
 
   const apiKey = getGeminiApiKey();
   if (!apiKey) {
@@ -242,7 +249,10 @@ export async function evaluateProjectCodeWithGemini(
       (s: any) => s.criterionId === criterion.id || s.criterionName?.toLowerCase() === criterion.name.toLowerCase()
     );
 
-    let rawScore = found && typeof found.aiScore === "number" ? found.aiScore : criterion.maxMarks * 0.8;
+    if (!found || typeof found.aiScore !== "number") {
+      throw new Error(`Gemini returned no valid score for rubric criterion: ${criterion.name}. No marks were saved.`);
+    }
+    let rawScore = found.aiScore;
     // Bound score strictly between 0 and maxMarks
     rawScore = Math.max(0, Math.min(criterion.maxMarks, Math.round(rawScore * 10) / 10));
 
@@ -258,20 +268,11 @@ export async function evaluateProjectCodeWithGemini(
       finalScore: rawScore,
       percentage,
       explanation:
-        found?.explanation ||
-        `Evaluated according to university standards for ${criterion.name}. Code satisfies standard academic criteria.`,
-      evidence: Array.isArray(found?.evidence) && found.evidence.length > 0 ? found.evidence : [
-        {
-          file: "src/main.c",
-          functionName: "main",
-          lineRange: "80-115",
-          commitRef: commitSha.slice(0, 7),
-          snippet: "Primary telemetry processing pipeline.",
-        },
-      ],
+        found?.explanation || "Gemini did not return a verifiable explanation for this criterion.",
+      evidence: Array.isArray(found?.evidence) ? found.evidence : [],
       suggestions: Array.isArray(found?.suggestions) && found.suggestions.length > 0
         ? found.suggestions
-        : ["Continue applying standard modular documentation and testing."],
+        : [],
     };
   });
 
@@ -301,14 +302,11 @@ export async function evaluateProjectCodeWithGemini(
     maxScore,
     percentage: overallPercentage,
     aiModel: activeModelUsed,
-    summary: rawResult.summary || "Comprehensive academic review completed against project rubric.",
-    gitTelemetryAnalysis: rawResult.gitTelemetryAnalysis || "Regular commit velocity and balanced team collaboration observed.",
+    summary: rawResult.summary || "Gemini returned no summary for this review.",
+    gitTelemetryAnalysis: rawResult.gitTelemetryAnalysis || "GitHub telemetry could not be summarized by Gemini.",
     criterionScores: validatedScores,
     requirementsCoverage: rawResult.requirementsCoverage || [],
-    generalSuggestions: rawResult.generalSuggestions || [
-      "Incorporate automated unit testing in build pipeline.",
-      "Add boundary checks on analog telemetry sensor inputs.",
-    ],
+    generalSuggestions: Array.isArray(rawResult.generalSuggestions) ? rawResult.generalSuggestions : [],
     evaluatedAt: now,
     createdAt: now,
     updatedAt: now,

@@ -6,7 +6,6 @@ import {
   GitBranch,
   GitCommit,
   Clock,
-  Sparkles,
   ShieldCheck,
   TrendingUp,
   FolderGit2,
@@ -48,7 +47,6 @@ export function DashboardPreview() {
       action: "generated rubric score for",
       target: "Milestone 3 Deliverables",
       time: "2h ago",
-      icon: <Sparkles className="w-3.5 h-3.5 text-amber-500" />,
       badge: "AI Review",
     },
   ];
@@ -122,7 +120,6 @@ export function DashboardPreview() {
                 : "text-muted-foreground hover:text-foreground"
                 }`}
             >
-              <Sparkles className="w-3 h-3 text-accent" />
               AI Review
             </button>
           </div>
@@ -231,7 +228,6 @@ export function DashboardPreview() {
 
             <div className="mt-4 p-2.5 bg-accent-soft rounded-[10px] border border-accent-border flex items-center justify-between text-xs">
               <div className="flex items-center gap-2 text-foreground">
-                <Sparkles className="w-4 h-4 text-accent shrink-0" />
                 <span className="font-medium text-[11px] sm:text-xs">
                   AI Git Audit: Balanced workload detected (Equity Index: 94/100)
                 </span>
@@ -247,9 +243,6 @@ export function DashboardPreview() {
           <div className="bg-card p-4 rounded-xl border border-border shadow-2xs">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-1.5">
-                <div className="p-1 rounded-md bg-accent-soft text-accent border border-accent-border">
-                  <Sparkles className="w-3.5 h-3.5" />
-                </div>
                 <span className="text-xs font-bold text-foreground uppercase tracking-wider">
                   AI Evaluation Preview
                 </span>

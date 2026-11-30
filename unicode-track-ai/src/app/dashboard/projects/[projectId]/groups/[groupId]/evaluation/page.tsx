@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
-  Sparkles,
   CheckCircle2,
   AlertCircle,
   Clock,
@@ -54,7 +53,12 @@ import {
   ERDiagramIssue,
   ERCriterionEvaluation,
 } from "@/types/er-diagram";
-import { SAMPLE_C_PROJECT_FILES } from "@/services/github/repositories";
+import { RepositoryFileNode } from "@/services/github/repositories";
+import { FullGitHubRepositoryData } from "@/services/github/client";
+
+function flattenRepositoryFiles(nodes: RepositoryFileNode[]): RepositoryFileNode[] {
+  return nodes.flatMap((node) => node.type === "file" ? [node] : flattenRepositoryFiles(node.children || []));
+}
 
 function EvaluationReviewContent() {
   const params = useParams();
@@ -106,6 +110,26 @@ function EvaluationReviewContent() {
   // AI Review Running State
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState("");
+  const [repositoryData, setRepositoryData] = useState<FullGitHubRepositoryData | null>(null);
+  const [isLoadingRepository, setIsLoadingRepository] = useState(false);
+
+  useEffect(() => {
+    const repoUrl = group?.repoUrl?.trim();
+    if (!repoUrl) {
+      setRepositoryData(null);
+      return;
+    }
+    let active = true;
+    setIsLoadingRepository(true);
+    fetch(`/api/github/repository?repoUrl=${encodeURIComponent(repoUrl)}`)
+      .then((response) => response.json())
+      .then((payload) => {
+        if (active) setRepositoryData(payload.success && payload.data?.isLive ? payload.data : null);
+      })
+      .catch(() => active && setRepositoryData(null))
+      .finally(() => active && setIsLoadingRepository(false));
+    return () => { active = false; };
+  }, [group?.repoUrl]);
 
   // ER Diagram Review States
   const existingERSub = getERSubmissionForGroup(groupId) || (group ? getERSubmissionForGroup(group.id) : undefined);
@@ -177,10 +201,13 @@ function EvaluationReviewContent() {
 
   // Run AI Code Review
   const handleRunAICodeReview = async () => {
-    if (!group) return;
+    if (!group?.repoUrl) {
+      showToast("Connect the group's GitHub repository before running AI evaluation.", "error");
+      return;
+    }
 
     setIsAnalyzing(true);
-    setAnalysisProgress("Analyzing repository files and comparing them with the project rubric...");
+    setAnalysisProgress("Retrieving the linked GitHub repository and comparing its real source files with the project rubric...");
 
     try {
       const response = await fetch("/api/ai/review-code", {
@@ -192,12 +219,8 @@ function EvaluationReviewContent() {
           groupNumber: group.groupNumber,
           groupName: group.groupName,
           rubric,
-          repoUrl: group.repoUrl || "https://github.com/unicodetrack-demo/cybernova-event-hub",
-          commitSha: group.branches?.[0]?.latestCommitHash || "7b4c89a",
-          requirementsText: project?.requirementsContent || project?.description,
-          files: SAMPLE_C_PROJECT_FILES,
-          commits: group.commits || [],
-          branches: group.branches || [],
+          repoUrl: group.repoUrl,
+          requirementsText: project?.requirementsContent || project?.requirements || project?.assignmentText || project?.instructions,
         }),
       });
 
@@ -275,7 +298,10 @@ function EvaluationReviewContent() {
 
   // Run AI ER Diagram and SQL Schema Analysis
   const handleRunAIERAnalysis = async (focusSqlOnly = false) => {
-    if (!group) return;
+    if (!group?.repoUrl) {
+      showToast("Connect the group's GitHub repository before comparing the ER diagram.", "error");
+      return;
+    }
 
     // Use current submission or generate initial sample submission if not yet present
     const subToAnalyze = currentERSubmission || {
@@ -310,11 +336,12 @@ function EvaluationReviewContent() {
         body: JSON.stringify({
           projectId,
           groupId: group.id,
+          repoUrl: group.repoUrl,
           submission: subToAnalyze,
           config: project?.databaseDesignConfig,
-          sqlFiles: SAMPLE_C_PROJECT_FILES.filter(
-            (f) => f.path.endsWith(".sql") || f.path.includes("database")
-          ).map((f) => ({ path: f.path, content: f.content })),
+          sqlFiles: flattenRepositoryFiles(repositoryData?.files || [])
+            .filter((f) => f.path.endsWith(".sql") || f.path.includes("database"))
+            .map((f) => ({ path: f.path, content: f.content || "" })),
         }),
       });
 
@@ -482,7 +509,6 @@ function EvaluationReviewContent() {
             <span className="text-foreground">{group.groupName}</span>
           </div>
           <h1 className="text-2xl font-black text-foreground tracking-tight flex items-center gap-3">
-            <Sparkles className="w-7 h-7 text-teal-600" />
             AI Code Review & Rubric Evaluation
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
@@ -504,7 +530,6 @@ function EvaluationReviewContent() {
             disabled={isAnalyzing}
             className="flex items-center gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-sm font-semibold"
           >
-            <Sparkles className={`w-4 h-4 ${isAnalyzing ? "animate-spin" : ""}`} />
             {isAnalyzing ? "Analyzing Code..." : "Review Code with AI"}
           </Button>
 
@@ -537,7 +562,6 @@ function EvaluationReviewContent() {
       {/* Progress Message Banner during AI Analysis */}
       {isAnalyzing && (
         <div className="p-4 bg-teal-50 border border-teal-200 rounded-[16px] flex items-center gap-3 text-teal-900 animate-pulse">
-          <Sparkles className="w-5 h-5 text-teal-600 animate-spin shrink-0" />
           <div>
             <p className="text-sm font-bold">{analysisProgress}</p>
             <p className="text-xs text-teal-700">
@@ -599,7 +623,7 @@ function EvaluationReviewContent() {
               </span>
             ) : evaluation?.status === "ai_completed" ? (
               <span className="font-bold text-purple-600 flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5" /> AI Completed
+                AI Completed
               </span>
             ) : (
               <span className="font-bold text-muted-foreground">Not Evaluated</span>
@@ -634,7 +658,6 @@ function EvaluationReviewContent() {
             {/* AI Executive Summary */}
             <div className="p-3.5 bg-muted rounded-xl border border-border text-xs text-foreground leading-relaxed">
               <strong className="text-foreground block mb-1 flex items-center gap-1.5 font-semibold">
-                <Sparkles className="w-3.5 h-3.5 text-teal-600" />
                 AI Academic Code Critique:
               </strong>
               {evaluation?.summary ||
@@ -687,7 +710,7 @@ function EvaluationReviewContent() {
           }`}
         >
           <CheckCircle2 className="w-4 h-4" />
-          Requirements Coverage ({evaluation?.requirementsCoverage.length || 6})
+          Requirements Coverage ({evaluation?.requirementsCoverage.length ?? 0})
         </button>
 
         <button
@@ -839,7 +862,7 @@ function EvaluationReviewContent() {
                 {scoreItem.suggestions && scoreItem.suggestions.length > 0 && (
                   <div className="p-3 bg-amber-50/60 rounded-xl border border-amber-100 text-xs text-amber-900">
                     <strong className="font-semibold block mb-1 flex items-center gap-1.5 text-amber-800">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-600" /> Actionable Recommendations:
+                      Actionable Recommendations:
                     </strong>
                     <ul className="list-disc list-inside space-y-0.5 text-foreground">
                       {scoreItem.suggestions.map((s, sIdx) => (
@@ -877,38 +900,7 @@ function EvaluationReviewContent() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {(evaluation?.requirementsCoverage || [
-                  {
-                    requirement: "FR-1: Real-time Circular Telemetry Ingestion Buffer",
-                    status: "Implemented",
-                    explanation: "Circular buffer queue with head/tail modulo bounds implemented in src/main.c.",
-                  },
-                  {
-                    requirement: "FR-2: CRC-16 Packet Integrity Verification",
-                    status: "Implemented",
-                    explanation: "Hardware polynomial checksum calculation verified in src/telemetry.c.",
-                  },
-                  {
-                    requirement: "FR-3: Multi-Channel Analog Sensor Calibration",
-                    status: "Implemented",
-                    explanation: "ADC conversion routines for temperature and pressure in src/sensor.c.",
-                  },
-                  {
-                    requirement: "FR-4: Anomaly Detection and Notification Flagging",
-                    status: "Partial",
-                    explanation: "Anomaly flags are printed; dedicated alert log queue requires completion.",
-                  },
-                  {
-                    requirement: "FR-5: Persistent File System Logging & Offline Storage",
-                    status: "Missing",
-                    explanation: "No persistent file I/O operations (fopen/fwrite) found in retrieved files.",
-                  },
-                  {
-                    requirement: "NFR-1: Zero Memory Leaks & Fixed Stack Allocations",
-                    status: "Implemented",
-                    explanation: "Bounded static array allocations; clean buffer lifecycle.",
-                  },
-                ]).map((req, idx) => (
+                {(evaluation?.requirementsCoverage || []).map((req, idx) => (
                   <tr key={idx} className="hover:bg-muted transition-colors">
                     <td className="py-3 px-4 font-bold text-foreground max-w-xs">{req.requirement}</td>
                     <td className="py-3 px-4">
@@ -960,45 +952,45 @@ function EvaluationReviewContent() {
               <div className="space-y-2 text-xs">
                 <div className="flex justify-between py-2 border-b border-border">
                   <span className="text-muted-foreground">Repository Name</span>
-                  <span className="font-mono font-semibold text-foreground">{group.repoName || "cybernova-event-hub"}</span>
+                  <span className="font-mono font-semibold text-foreground">{repositoryData?.repository?.fullName || group.repoName || "Not verified"}</span>
                 </div>
                 <div className="flex justify-between py-2 border-b border-border">
                   <span className="text-muted-foreground">Total Commits</span>
-                  <span className="font-bold text-teal-700">{group.totalCommits || 80} commits</span>
+                  <span className="font-bold text-teal-700">{repositoryData?.totalCommits ?? 0} commits</span>
                 </div>
                 <div className="flex justify-between py-2 border-b border-border">
                   <span className="text-muted-foreground">Branches</span>
-                  <span className="font-semibold text-foreground">{group.branches?.length || 3} active</span>
+                  <span className="font-semibold text-foreground">{repositoryData?.branches?.length ?? 0} active</span>
                 </div>
                 <div className="flex justify-between py-2 border-b border-border">
                   <span className="text-muted-foreground">Default Branch</span>
-                  <span className="font-mono font-semibold text-foreground">{group.defaultBranch || "main"}</span>
+                  <span className="font-mono font-semibold text-foreground">{repositoryData?.repository?.defaultBranch || "Not verified"}</span>
                 </div>
               </div>
             </div>
 
             <div className="lg:col-span-2 bg-card rounded-[16px] border border-border p-6 shadow-sm space-y-4">
               <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-teal-600" />
                 AI Qualitative Git Analysis
               </h3>
               <p className="text-xs text-foreground leading-relaxed bg-muted p-4 rounded-xl border border-border">
                 {evaluation?.gitTelemetryAnalysis ||
-                  "Repository exhibits regular commit velocity across development phases. Commits are distributed across team members with descriptive commit messages following conventional commits."}
+                  (isLoadingRepository ? "Loading live GitHub telemetry..." : "Run AI evaluation to generate an analysis from the linked repository.")}
               </p>
 
               {/* Contributor Distribution */}
               <div>
                 <h4 className="text-xs font-bold text-foreground mb-2">Member Contribution Breakdown</h4>
                 <div className="space-y-2">
-                  {group.members.map((m) => {
-                    const pct = Math.round((m.commitsCount / (group.totalCommits || 80)) * 100);
+                  {(repositoryData?.contributors || []).map((contributor: { login: string; contributions: number }) => {
+                    const total = repositoryData?.totalCommits || 0;
+                    const pct = total > 0 ? Math.round((contributor.contributions / total) * 100) : 0;
                     return (
-                      <div key={m.studentId} className="space-y-1">
+                      <div key={contributor.login} className="space-y-1">
                         <div className="flex justify-between text-xs">
-                          <span className="font-semibold text-foreground">{m.fullName}</span>
+                          <span className="font-semibold text-foreground">{contributor.login}</span>
                           <span className="text-muted-foreground font-mono">
-                            {m.commitsCount} commits ({pct}%)
+                            {contributor.contributions} commits ({pct}%)
                           </span>
                         </div>
                         <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
@@ -1020,7 +1012,6 @@ function EvaluationReviewContent() {
           {/* ER Progress Banner */}
           {isAnalyzingER && (
             <div className="p-4 bg-teal-50 border border-teal-200 rounded-[16px] flex items-center gap-3 text-teal-900 animate-pulse">
-              <Sparkles className="w-5 h-5 text-teal-600 animate-spin shrink-0" />
               <div>
                 <p className="text-sm font-bold">{erAnalysisProgress}</p>
                 <p className="text-xs text-teal-700">
@@ -1064,7 +1055,7 @@ function EvaluationReviewContent() {
                     </span>
                   ) : currentERSubmission?.status === "reviewed" ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                      <Sparkles className="w-3.5 h-3.5" /> AI Evaluated
+                      AI Evaluated
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
@@ -1108,7 +1099,6 @@ function EvaluationReviewContent() {
                   disabled={isAnalyzingER}
                   className="flex items-center gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-sm font-semibold text-xs"
                 >
-                  <Sparkles className={`w-3.5 h-3.5 ${isAnalyzingER ? "animate-spin" : ""}`} />
                   {isAnalyzingER ? "Analyzing..." : "Run AI ER Analysis"}
                 </Button>
 
@@ -1199,7 +1189,7 @@ function EvaluationReviewContent() {
                 </div>
                 <div className="flex items-center gap-2 mt-2 text-xs text-muted-foreground">
                   <span className="font-semibold text-foreground">
-                    {currentERSubmission?.aiAnalysis?.issues?.length || 3}
+                    {currentERSubmission?.aiAnalysis?.issues?.length ?? 0}
                   </span>{" "}
                   Issues Found •{" "}
                   <span className="font-semibold text-foreground">
@@ -1238,12 +1228,12 @@ function EvaluationReviewContent() {
               <div>
                 <div className="flex justify-between text-xs font-bold text-muted-foreground mb-1">
                   <span>Diagram Completeness</span>
-                  <span>{currentERSubmission?.aiAnalysis?.completenessScore || 90}%</span>
+                  <span>{currentERSubmission?.aiAnalysis?.completenessScore ?? 0}%</span>
                 </div>
                 <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
                   <div
                     className="h-full bg-teal-500"
-                    style={{ width: `${currentERSubmission?.aiAnalysis?.completenessScore || 90}%` }}
+                    style={{ width: `${currentERSubmission?.aiAnalysis?.completenessScore ?? 0}%` }}
                   />
                 </div>
               </div>
@@ -1251,12 +1241,12 @@ function EvaluationReviewContent() {
               <div>
                 <div className="flex justify-between text-xs font-bold text-muted-foreground mb-1">
                   <span>Key & Cardinality Correctness</span>
-                  <span>{currentERSubmission?.aiAnalysis?.overallCorrectnessScore || 85}%</span>
+                  <span>{currentERSubmission?.aiAnalysis?.overallCorrectnessScore ?? 0}%</span>
                 </div>
                 <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
                   <div
                     className="h-full bg-blue-500"
-                    style={{ width: `${currentERSubmission?.aiAnalysis?.overallCorrectnessScore || 85}%` }}
+                    style={{ width: `${currentERSubmission?.aiAnalysis?.overallCorrectnessScore ?? 0}%` }}
                   />
                 </div>
               </div>
@@ -1264,12 +1254,12 @@ function EvaluationReviewContent() {
               <div>
                 <div className="flex justify-between text-xs font-bold text-muted-foreground mb-1">
                   <span>SQL Implementation Consistency</span>
-                  <span>{currentERSubmission?.aiAnalysis?.implementationConsistencyScore || 80}%</span>
+                  <span>{currentERSubmission?.aiAnalysis?.implementationConsistencyScore ?? 0}%</span>
                 </div>
                 <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
                   <div
                     className="h-full bg-emerald-500"
-                    style={{ width: `${currentERSubmission?.aiAnalysis?.implementationConsistencyScore || 80}%` }}
+                    style={{ width: `${currentERSubmission?.aiAnalysis?.implementationConsistencyScore ?? 0}%` }}
                   />
                 </div>
               </div>
@@ -1278,7 +1268,6 @@ function EvaluationReviewContent() {
             {/* AI Executive Pedagogical Summary */}
             <div className="mt-4 p-4 bg-muted rounded-xl border border-border text-xs text-foreground leading-relaxed">
               <strong className="text-foreground block mb-1 flex items-center gap-1.5 font-semibold">
-                <Sparkles className="w-3.5 h-3.5 text-teal-600" />
                 AI ER & Database Architecture Evaluation:
               </strong>
               {currentERSubmission?.aiAnalysis?.summary ||
@@ -1345,55 +1334,12 @@ function EvaluationReviewContent() {
                 </p>
               </div>
               <span className="text-xs font-bold text-muted-foreground">
-                {currentERSubmission?.aiAnalysis?.issues?.length || 3} Issues Reported
+                {currentERSubmission?.aiAnalysis?.issues?.length ?? 0} Issues Reported
               </span>
             </div>
 
             <div className="space-y-3">
-              {(
-                currentERSubmission?.aiAnalysis?.issues || [
-                  {
-                    id: "er-iss-1",
-                    severity: "Major",
-                    category: "relationships",
-                    title: "Implicit Many-to-Many Relationship Without Associative Table",
-                    explanation:
-                      "Symposium Events and Attendees are modeled as a direct M:N relationship in the diagram, but relational implementation requires an explicit junction table (event_registrations).",
-                    expectedCorrection:
-                      "Introduce an associative table 'event_registrations' with composite primary key or surrogate key to normalize the M:N relationship to 3NF.",
-                    confidenceLevel: "High",
-                    status: "Definitely incorrect",
-                    relevantCodeFile: "database/schema.sql",
-                    codeLineRange: "24-38",
-                  },
-                  {
-                    id: "er-iss-2",
-                    severity: "Minor",
-                    category: "sql_implementation",
-                    title: "Missing Index on Foreign Key column sensor_telemetry.event_id",
-                    explanation:
-                      "While the foreign key constraint exists in schema.sql, there is no corresponding B-tree index on event_id for high-throughput telemetric lookups.",
-                    expectedCorrection:
-                      "Add 'CREATE INDEX idx_telemetry_event ON sensor_telemetry(event_id);' to avoid sequential scans during sensor analytics queries.",
-                    confidenceLevel: "High",
-                    status: "Potentially incorrect",
-                    relevantCodeFile: "database/schema.sql",
-                    codeLineRange: "40-49",
-                  },
-                  {
-                    id: "er-iss-3",
-                    severity: "Suggestion",
-                    category: "normalization",
-                    title: "Consider Enumeration Type for Event Status",
-                    explanation:
-                      "Status field in symposium_events uses VARCHAR(32) without a CHECK constraint, permitting arbitrary status strings.",
-                    expectedCorrection:
-                      "Use a PostgreSQL ENUM or VARCHAR CHECK constraint ('SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED').",
-                    confidenceLevel: "Medium",
-                    status: "Cannot determine from diagram",
-                  },
-                ]
-              ).map((issue: ERDiagramIssue, idx: number) => {
+              {(currentERSubmission?.aiAnalysis?.issues || []).map((issue: ERDiagramIssue, idx: number) => {
                 const severityStyle =
                   issue.severity === "Critical"
                     ? "bg-rose-50 text-rose-700 border-rose-200"
@@ -1753,8 +1699,8 @@ function EvaluationReviewContent() {
                 </h5>
                 <div className="p-3 bg-slate-950 text-slate-100 rounded-xl font-mono text-xs overflow-x-auto max-h-60 leading-relaxed">
                   <pre>
-                    {SAMPLE_C_PROJECT_FILES.find((f) => f.path.includes("schema.sql"))?.content ||
-                      "-- CREATE TABLE event_registrations (\n--   id SERIAL PRIMARY KEY,\n--   attendee_id INTEGER NOT NULL REFERENCES attendees(id),\n--   event_id INTEGER NOT NULL REFERENCES symposium_events(id)\n-- );"}
+                    {flattenRepositoryFiles(repositoryData?.files || []).find((f) => f.path.includes("schema.sql"))?.content ||
+                      "No SQL schema file was retrieved from the linked GitHub repository."}
                   </pre>
                 </div>
               </div>

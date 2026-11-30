@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Code2,
-  Sparkles,
   LayoutDashboard,
   Building2,
   BookOpen,
@@ -255,9 +254,6 @@ export function AdminSidebar({
         >
           <div className="relative flex items-center justify-center w-9 h-9 rounded-[10px] bg-accent-soft border border-accent-border text-accent shrink-0">
             <Code2 className="w-5 h-5 text-accent" />
-            <div className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-accent flex items-center justify-center ring-2 ring-background">
-              <Sparkles className="w-1.5 h-1.5 text-background" />
-            </div>
           </div>
           {(!collapsed || mobileOpen) && (
             <div className="flex flex-col leading-tight">

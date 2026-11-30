@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   FolderGit2,
   GitCommit,
-  Sparkles,
   Award,
   ArrowRight,
   CalendarClock,
@@ -92,7 +91,7 @@ export default function StudentDashboardOverviewPage() {
             <StatCard
               label="AI Advisory Avg."
               value="85%"
-              icon={<Sparkles className="w-4 h-4 text-[var(--accent)]" />}
+              icon={null}
               trend={{ value: "Advisory", direction: "neutral" }}
               subtitle="Provisional rubric score"
               href="/dashboard/student/ai-reviews"

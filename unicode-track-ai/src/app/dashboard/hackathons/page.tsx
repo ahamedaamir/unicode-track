@@ -16,7 +16,6 @@ import {
   AlertCircle,
   ExternalLink,
   Award,
-  Sparkles,
   Shield,
   FileCode,
   Tag,

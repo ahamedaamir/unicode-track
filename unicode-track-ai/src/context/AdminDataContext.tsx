@@ -482,6 +482,8 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
               courseCode: p.course_code,
               academicYear: p.academic_year || 1,
               semester: p.semester || 1,
+              startAt: p.start_at,
+              finishAt: p.finish_at || p.deadline,
               deadline: p.deadline,
               status: p.status || "Draft",
               lecturerId: p.lecturer_id,
@@ -1803,33 +1805,38 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const getStudentAssignedGroup = (projectId: string, studentEmail?: string): ProjectGroup | undefined => {
-    const email = (studentEmail || activeStudentEmail).toLowerCase().trim();
+  const isStudentMemberOfGroup = (group: ProjectGroup, studentEmail?: string): boolean => {
+    const email = (studentEmail || activeStudentEmail || "").toLowerCase().trim();
     const currentStudent = masterStudents.find((s) => s.email.toLowerCase() === email);
     const normStudentId = (currentStudent?.studentId || "").toLowerCase().replace(/[^a-z0-9]/g, "");
     const normStudentSysId = (currentStudent?.id || "").toLowerCase().replace(/[^a-z0-9]/g, "");
     const normStudentName = (currentStudent?.fullName || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
+    return group.members.some((m) => {
+      const mEmail = (m.email || "").toLowerCase().trim();
+      const mId = (m.studentId || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const mName = (m.fullName || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const matchesEmail = Boolean(email && mEmail === email);
+      const matchesId = Boolean(
+        (normStudentId && mId && (mId === normStudentId || mId.endsWith(normStudentId) || normStudentId.endsWith(mId))) ||
+          (normStudentSysId && mId && mId === normStudentSysId)
+      );
+      const matchesName = Boolean(normStudentName && mName && normStudentName === mName);
+      return matchesEmail || matchesId || matchesName;
+    });
+  };
+
+  const getStudentAssignedGroup = (projectId: string, studentEmail?: string): ProjectGroup | undefined => {
+    const email = (studentEmail || activeStudentEmail).toLowerCase().trim();
+    const currentStudent = masterStudents.find((s) => s.email.toLowerCase() === email);
+
     // 1. Return strictly the group that this student is assigned to (by index number, email, or name)
     const exactGroup = groups.find(
-      (g) =>
-        g.projectId === projectId &&
-        g.members.some((m) => {
-          const mEmail = (m.email || "").toLowerCase().trim();
-          const mId = (m.studentId || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-          const mName = (m.fullName || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-          const matchesEmail = email && mEmail === email;
-          const matchesId =
-            (normStudentId && mId && (mId === normStudentId || mId.endsWith(normStudentId) || normStudentId.endsWith(mId))) ||
-            (normStudentSysId && mId && mId === normStudentSysId);
-          const matchesName = Boolean(normStudentName && mName && normStudentName === mName);
-          return matchesEmail || matchesId || matchesName;
-        })
+      (g) => g.projectId === projectId && isStudentMemberOfGroup(g, email)
     );
     if (exactGroup) return exactGroup;
 
-    // 2. Automatic assignment if student is in the same department and same batch
-    // "if the lecturer created a project the students who are in the same department and the same batch will automally get the project"
+    // 2. If groups are not yet allocated for this project, auto-generate personal/cohort workspace only when no groups exist
     const proj = masterProjects.find((p) => p.id === projectId);
     if (proj && currentStudent) {
       const pYear = Number(proj.academicYear || 1);
@@ -1845,10 +1852,8 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       if (isSameBatch && isSameDept) {
         const projGroups = groups.filter((g) => g.projectId === projectId);
         if (projGroups.length > 0) {
-          // Deterministically map student to one of the project groups based on student identifier
-          const seed = (normStudentId || email).split("").reduce((acc, char) => acc + char.charCodeAt(0), 0);
-          const assignedIdx = seed % projGroups.length;
-          return projGroups[assignedIdx];
+          // Groups already exist for this project; do not place an unallocated student into another group
+          return undefined;
         } else {
           // Auto-generate Group 01 workspace for student's cohort
           const defaultGroup: ProjectGroup = {
@@ -2125,6 +2130,10 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
 
     if (!grp) return { success: false, error: "Group not found" };
 
+    if (activeRole === "student" && !isStudentMemberOfGroup(grp, activeStudentEmail)) {
+      return { success: false, error: "You can only link a repository for your own assigned group." };
+    }
+
     try {
       const res = await fetch("/api/github/connect", {
         method: "POST",
@@ -2133,7 +2142,15 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       });
       const data = await res.json();
 
-      let repoName = repoUrl.replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "");
+      if (!res.ok || !data?.success || !data?.repository?.isLive) {
+        return {
+          success: false,
+          error: data?.error || "GitHub could not verify this repository. Check the full owner/repository URL and repository access.",
+        };
+      }
+
+      const verifiedRepoUrl = data.repository.repoUrl;
+      let repoName = verifiedRepoUrl.replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "");
       let repoOwner = repoName.split("/")[0] || "group";
       let defaultBranch = "main";
       let branches = data?.branches;
@@ -2171,7 +2188,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         id: `deliv-repo-${Date.now()}`,
         type: "repo",
         title: "GitHub Source Repository",
-        repoUrl: repoUrl,
+        repoUrl: verifiedRepoUrl,
         uploadedBy: uploaderName,
         uploadedByStudentId: uploaderStudentId,
         uploadedAt: now,
@@ -2184,7 +2201,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
             g.id === groupId
               ? {
                   ...g,
-                  repoUrl: repoUrl,
+                  repoUrl: verifiedRepoUrl,
                   repoName: repoName,
                   repoOwner: repoOwner,
                   defaultBranch: defaultBranch,
@@ -2205,7 +2222,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
             ...groups,
             {
               ...grp,
-              repoUrl: repoUrl,
+              repoUrl: verifiedRepoUrl,
               repoName: repoName,
               repoOwner: repoOwner,
               defaultBranch: defaultBranch,
@@ -2225,12 +2242,12 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       setGroups(updatedGroups);
       persist(masterDepartments, masterCourses, masterLecturers, masterStudents, masterActivities, masterProjects, updatedGroups, timelineActivities);
 
-      // Save persistent dedicated backup in localStorage for guaranteed refresh safety
+      // Save persistent dedicated backup in localStorage strictly scoped to this groupId
       try {
         localStorage.setItem(
           `unicodetrack_group_repo_${groupId}`,
           JSON.stringify({
-            repoUrl,
+            repoUrl: verifiedRepoUrl,
             repoName,
             repoOwner,
             defaultBranch,
@@ -2241,29 +2258,17 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
             totalCommits,
           })
         );
-        if (grp.projectId) {
-          localStorage.setItem(
-            `unicodetrack_project_repo_${grp.projectId}`,
-            JSON.stringify({
-              groupId,
-              repoUrl,
-              repoName,
-              repoOwner,
-              repoUploadedBy: uploaderName,
-              repoUploadedByStudentId: uploaderStudentId,
-              repoUploadedAt: now,
-            })
-          );
-        }
       } catch { }
 
       // Mirror update to studentAssignments if individual project
       setStudentAssignments((prev) => {
         const updated = prev.map((a) =>
-          a.id === groupId || a.workspaceId === grp!.workspaceId || (a.projectId === grp!.projectId && a.studentId === uploaderStudentId)
+          a.id === groupId ||
+          (grp!.workspaceId && a.workspaceId === grp!.workspaceId) ||
+          (a.projectId === grp!.projectId && Boolean(uploaderStudentId && a.studentId === uploaderStudentId))
             ? {
                 ...a,
-                repoUrl: repoUrl,
+                repoUrl: verifiedRepoUrl,
                 repoName: repoName,
                 repoOwner: repoOwner,
                 defaultBranch: defaultBranch,
@@ -2286,7 +2291,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
           supabase
             .from("project_groups")
             .update({
-              repo_url: repoUrl,
+              repo_url: verifiedRepoUrl,
               repo_name: repoName,
               repo_owner: repoOwner,
               default_branch: defaultBranch,
@@ -2300,7 +2305,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
                 supabase
                   .from("student_groups")
                   .update({
-                    repo_url: repoUrl,
+                    repo_url: verifiedRepoUrl,
                     repo_name: repoName,
                     repo_owner: repoOwner,
                     repo_status: "connected",
@@ -2315,7 +2320,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
           supabase
             .from("project_student_assignments")
             .update({
-              repo_url: repoUrl,
+              repo_url: verifiedRepoUrl,
               repo_name: repoName,
               repo_owner: repoOwner,
               default_branch: defaultBranch,
@@ -2337,90 +2342,16 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         user: uploaderName,
         userRole: activeRole === "student" ? "student" : "lecturer",
         action: `linked group GitHub repository (${uploaderName})`,
-        target: repoUrl,
+        target: verifiedRepoUrl,
       });
 
       showToast(`GitHub repository linked by ${uploaderName}!`, "success");
       return { success: true };
     } catch (err: any) {
-      // Offline fallback: still link the repository with uploader metadata
-      const now = new Date().toISOString();
-      const repoDeliverable: any = {
-        id: `deliv-repo-${Date.now()}`,
-        type: "repo",
-        title: "GitHub Source Repository",
-        repoUrl: repoUrl,
-        uploadedBy: uploaderName,
-        uploadedByStudentId: uploaderStudentId,
-        uploadedAt: now,
+      return {
+        success: false,
+        error: err?.message || "Unable to verify the GitHub repository. It was not linked, so no placeholder activity will be shown.",
       };
-
-      const existingDeliverables = (grp.deliverables || []).filter((d) => d.type !== "repo");
-      const updatedGroups = groups.some((g) => g.id === groupId)
-        ? groups.map((g) =>
-            g.id === groupId
-              ? {
-                  ...g,
-                  repoUrl: repoUrl,
-                  repoName: repoUrl.replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, ""),
-                  repoStatus: "connected" as const,
-                  repoUploadedBy: uploaderName,
-                  repoUploadedByStudentId: uploaderStudentId,
-                  repoUploadedAt: now,
-                  deliverables: [...existingDeliverables, repoDeliverable],
-                  lastSyncAt: now,
-                  totalCommits: 12,
-                }
-              : g
-          )
-        : [
-            ...groups,
-            {
-              ...grp,
-              repoUrl: repoUrl,
-              repoName: repoUrl.replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, ""),
-              repoStatus: "connected" as const,
-              repoUploadedBy: uploaderName,
-              repoUploadedByStudentId: uploaderStudentId,
-              repoUploadedAt: now,
-              deliverables: [...existingDeliverables, repoDeliverable],
-              lastSyncAt: now,
-              totalCommits: 12,
-            },
-          ];
-
-      setGroups(updatedGroups);
-      persist(masterDepartments, masterCourses, masterLecturers, masterStudents, masterActivities, masterProjects, updatedGroups, timelineActivities);
-
-      try {
-        localStorage.setItem(
-          `unicodetrack_group_repo_${groupId}`,
-          JSON.stringify({
-            repoUrl,
-            repoName: repoUrl.replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, ""),
-            repoStatus: "connected",
-            repoUploadedBy: uploaderName,
-            repoUploadedByStudentId: uploaderStudentId,
-            repoUploadedAt: now,
-            totalCommits: 12,
-          })
-        );
-        if (grp.projectId) {
-          localStorage.setItem(
-            `unicodetrack_project_repo_${grp.projectId}`,
-            JSON.stringify({
-              groupId,
-              repoUrl,
-              repoUploadedBy: uploaderName,
-              repoUploadedByStudentId: uploaderStudentId,
-              repoUploadedAt: now,
-            })
-          );
-        }
-      } catch { }
-
-      showToast(`GitHub repository linked by ${uploaderName}!`, "success");
-      return { success: true };
     }
   };
 
@@ -2438,6 +2369,14 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
   ) => {
     const grp = groups.find((g) => g.id === groupId);
     if (!grp) return { success: false, error: "Group not found" };
+
+    if (activeRole === "student" && !isStudentMemberOfGroup(grp, activeStudentEmail)) {
+      return { success: false, error: "You can only submit deliverables for your own assigned group." };
+    }
+
+    if (activeRole === "student" && !isStudentMemberOfGroup(grp, activeStudentEmail)) {
+      return { success: false, error: "You can only link a repository for your own assigned group." };
+    }
 
     const currentStudent = masterStudents.find(
       (s) => s.email.toLowerCase() === (activeStudentEmail || "").toLowerCase()
@@ -2474,7 +2413,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       updates.repoUploadedAt = now;
       updates.repoStatus = "connected";
 
-      // Isolated synchronous localStorage backup for foolproof refresh persistence
+      // Isolated synchronous localStorage backup strictly scoped to this groupId
       try {
         localStorage.setItem(
           `unicodetrack_group_repo_${groupId}`,
@@ -2485,21 +2424,9 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
             repoUploadedBy: uploaderName,
             repoUploadedByStudentId: uploaderStudentId,
             repoUploadedAt: now,
-            totalCommits: 12,
+            totalCommits: 0,
           })
         );
-        if (grp.projectId) {
-          localStorage.setItem(
-            `unicodetrack_project_repo_${grp.projectId}`,
-            JSON.stringify({
-              groupId,
-              repoUrl: deliverable.repoUrl,
-              repoUploadedBy: uploaderName,
-              repoUploadedByStudentId: uploaderStudentId,
-              repoUploadedAt: now,
-            })
-          );
-        }
       } catch { }
 
       // Update Supabase tables

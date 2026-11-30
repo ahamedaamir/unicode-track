@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, GitBranch, Network, FileText, Sparkles } from "lucide-react";
+import { ArrowLeft, CheckCircle2, GitBranch, Network, FileText } from "lucide-react";
 import { STUDENT_PROJECTS, AI_CODE_FINDINGS } from "@/components/student/studentData";
 import { StatusBadge, DeadlineBadge, AISeverityBadge } from "@/components/student/StatusBadge";
 import {
@@ -265,7 +265,6 @@ export default function StudentProjectDetailPage() {
               <AICard key={finding.id} className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[var(--accent)]" />
                     <span className="text-sm font-semibold text-[var(--neutral-text)]">
                       {finding.title}
                     </span>

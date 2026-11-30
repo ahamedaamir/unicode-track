@@ -24,7 +24,6 @@ import {
   ChevronRight,
   BookOpen,
   User,
-  Sparkles,
   Info,
   Layers,
   Database,
@@ -801,7 +800,6 @@ function GroupWorkspaceContent() {
                 : "text-muted-foreground hover:text-foreground hover:bg-muted"
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-teal-400" />
             Evaluation & Grades
             {evaluation?.status === "published" && (
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
@@ -1672,7 +1670,6 @@ function GroupWorkspaceContent() {
               {/* Criterion-Wise Marks Breakdown */}
               <div className="bg-card rounded-[16px] border border-border p-6 shadow-sm space-y-4">
                 <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-teal-600" />
                   Rubric Assessment Breakdown
                 </h3>
 
@@ -1952,7 +1949,6 @@ function GroupWorkspaceContent() {
               {erSubmission.lecturerFeedback.allowStudentAIFeedbackView && erSubmission.aiAnalysis && (
                 <div className="bg-card rounded-[16px] border border-border p-6 shadow-sm space-y-4">
                   <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-teal-600" />
                     AI Consistency & Quality Findings
                   </h3>
 

@@ -60,6 +60,10 @@ export interface Project {
   courseId?: string;
   academicYear: 1 | 2 | 3 | 4;
   semester: 1 | 2;
+  /** ISO date-time when students may begin work on the project. */
+  startAt?: string;
+  /** ISO date-time when the project closes. `deadline` is retained for legacy views. */
+  finishAt?: string;
   deadline?: string;
   instructions?: string;
   requirements?: string;

@@ -282,16 +282,9 @@ export async function fetchGitHubBranches(
     console.warn(`GitHub branches API failed for ${owner}/${repo}:`, err);
   }
 
-  return [
-    {
-      name: defaultBranch || "main",
-      isDefault: true,
-      latestCommitHash: "HEAD",
-      latestCommitMessage: "Default branch",
-      updatedAt: "Active",
-      commitCount: 1,
-    },
-  ];
+  // Never invent branch activity. An empty result means GitHub could not
+  // verify the repository (or the caller does not have access to it).
+  return [];
 }
 
 /**

@@ -13,7 +13,6 @@ import {
   Activity,
   ChevronRight,
   FolderGit2,
-  Sparkles,
   Calendar,
   CheckCircle2,
   FilePlus2,
@@ -605,9 +604,6 @@ export default function DashboardOverviewPage() {
               >
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-bold text-muted-foreground uppercase">Pending AI Evals</span>
-                  <div className="w-7 h-7 rounded-lg bg-accent/10 text-accent flex items-center justify-center group-hover:scale-105 transition-transform border border-accent/20">
-                    <Sparkles className="w-3.5 h-3.5" />
-                  </div>
                 </div>
                 <div className="mt-2.5 flex items-baseline gap-1.5">
                   <span className="text-2xl font-extrabold text-accent font-mono tabular-nums tracking-tight">
