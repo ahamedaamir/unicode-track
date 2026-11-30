@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
-  Sparkles,
   CheckCircle2,
   AlertCircle,
   Clock,
@@ -510,7 +509,6 @@ function EvaluationReviewContent() {
             <span className="text-foreground">{group.groupName}</span>
           </div>
           <h1 className="text-2xl font-black text-foreground tracking-tight flex items-center gap-3">
-            <Sparkles className="w-7 h-7 text-teal-600" />
             AI Code Review & Rubric Evaluation
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
@@ -532,7 +530,6 @@ function EvaluationReviewContent() {
             disabled={isAnalyzing}
             className="flex items-center gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-sm font-semibold"
           >
-            <Sparkles className={`w-4 h-4 ${isAnalyzing ? "animate-spin" : ""}`} />
             {isAnalyzing ? "Analyzing Code..." : "Review Code with AI"}
           </Button>
 
@@ -565,7 +562,6 @@ function EvaluationReviewContent() {
       {/* Progress Message Banner during AI Analysis */}
       {isAnalyzing && (
         <div className="p-4 bg-teal-50 border border-teal-200 rounded-[16px] flex items-center gap-3 text-teal-900 animate-pulse">
-          <Sparkles className="w-5 h-5 text-teal-600 animate-spin shrink-0" />
           <div>
             <p className="text-sm font-bold">{analysisProgress}</p>
             <p className="text-xs text-teal-700">
@@ -627,7 +623,7 @@ function EvaluationReviewContent() {
               </span>
             ) : evaluation?.status === "ai_completed" ? (
               <span className="font-bold text-purple-600 flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5" /> AI Completed
+                AI Completed
               </span>
             ) : (
               <span className="font-bold text-muted-foreground">Not Evaluated</span>
@@ -662,7 +658,6 @@ function EvaluationReviewContent() {
             {/* AI Executive Summary */}
             <div className="p-3.5 bg-muted rounded-xl border border-border text-xs text-foreground leading-relaxed">
               <strong className="text-foreground block mb-1 flex items-center gap-1.5 font-semibold">
-                <Sparkles className="w-3.5 h-3.5 text-teal-600" />
                 AI Academic Code Critique:
               </strong>
               {evaluation?.summary ||
@@ -867,7 +862,7 @@ function EvaluationReviewContent() {
                 {scoreItem.suggestions && scoreItem.suggestions.length > 0 && (
                   <div className="p-3 bg-amber-50/60 rounded-xl border border-amber-100 text-xs text-amber-900">
                     <strong className="font-semibold block mb-1 flex items-center gap-1.5 text-amber-800">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-600" /> Actionable Recommendations:
+                      Actionable Recommendations:
                     </strong>
                     <ul className="list-disc list-inside space-y-0.5 text-foreground">
                       {scoreItem.suggestions.map((s, sIdx) => (
@@ -976,7 +971,6 @@ function EvaluationReviewContent() {
 
             <div className="lg:col-span-2 bg-card rounded-[16px] border border-border p-6 shadow-sm space-y-4">
               <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-teal-600" />
                 AI Qualitative Git Analysis
               </h3>
               <p className="text-xs text-foreground leading-relaxed bg-muted p-4 rounded-xl border border-border">
@@ -1018,7 +1012,6 @@ function EvaluationReviewContent() {
           {/* ER Progress Banner */}
           {isAnalyzingER && (
             <div className="p-4 bg-teal-50 border border-teal-200 rounded-[16px] flex items-center gap-3 text-teal-900 animate-pulse">
-              <Sparkles className="w-5 h-5 text-teal-600 animate-spin shrink-0" />
               <div>
                 <p className="text-sm font-bold">{erAnalysisProgress}</p>
                 <p className="text-xs text-teal-700">
@@ -1062,7 +1055,7 @@ function EvaluationReviewContent() {
                     </span>
                   ) : currentERSubmission?.status === "reviewed" ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                      <Sparkles className="w-3.5 h-3.5" /> AI Evaluated
+                      AI Evaluated
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
@@ -1106,7 +1099,6 @@ function EvaluationReviewContent() {
                   disabled={isAnalyzingER}
                   className="flex items-center gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-sm font-semibold text-xs"
                 >
-                  <Sparkles className={`w-3.5 h-3.5 ${isAnalyzingER ? "animate-spin" : ""}`} />
                   {isAnalyzingER ? "Analyzing..." : "Run AI ER Analysis"}
                 </Button>
 
@@ -1276,7 +1268,6 @@ function EvaluationReviewContent() {
             {/* AI Executive Pedagogical Summary */}
             <div className="mt-4 p-4 bg-muted rounded-xl border border-border text-xs text-foreground leading-relaxed">
               <strong className="text-foreground block mb-1 flex items-center gap-1.5 font-semibold">
-                <Sparkles className="w-3.5 h-3.5 text-teal-600" />
                 AI ER & Database Architecture Evaluation:
               </strong>
               {currentERSubmission?.aiAnalysis?.summary ||

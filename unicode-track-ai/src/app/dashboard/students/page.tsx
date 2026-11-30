@@ -19,7 +19,6 @@ import {
   CheckCircle2, 
   Power, 
   EyeOff, 
-  Sparkles,
   Filter,
   Hash
 } from "lucide-react";
@@ -1064,7 +1063,6 @@ export default function StudentsPage() {
               {/* Future Profile Editing Placeholder Section */}
               <div className="p-3.5 rounded-xl bg-teal-50/70 border border-teal-200 text-teal-900 text-[11px] space-y-1">
                 <div className="flex items-center gap-1.5 font-bold text-teal-800">
-                  <Sparkles className="w-3.5 h-3.5 text-teal-600" />
                   <span>Student Portal Self-Service</span>
                 </div>
                 <p className="text-teal-700 leading-relaxed">

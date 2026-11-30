@@ -10,7 +10,6 @@ import {
   Terminal,
   Play,
   RotateCcw,
-  Sparkles,
   CheckCircle2,
   AlertCircle,
   Clock,
@@ -504,7 +503,6 @@ function ReportsAndEvaluationContent() {
             href="/dashboard/evaluation"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
           >
-            <Sparkles className="w-3.5 h-3.5" />
             <span>Central Evaluation Ledger &rarr;</span>
           </Link>
         </div>
@@ -807,7 +805,6 @@ function ReportsAndEvaluationContent() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border">
           <div>
             <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-purple-600" />
               3. AI Project Evaluation & Scoring Console
             </h3>
             <p className="text-xs text-muted-foreground">
@@ -821,7 +818,6 @@ function ReportsAndEvaluationContent() {
               disabled={isEvaluating}
               className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs disabled:opacity-50"
             >
-              <Sparkles className={`w-3.5 h-3.5 ${isEvaluating ? "animate-spin" : ""}`} />
               <span>{isEvaluating ? "Analyzing Artifacts..." : "Evaluate with AI Engine"}</span>
             </button>
           </div>

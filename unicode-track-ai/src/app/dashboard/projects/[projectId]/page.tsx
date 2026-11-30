@@ -7,7 +7,6 @@ import {
   ArrowLeft,
   FolderKanban,
   Calendar,
-  Sparkles,
   FileText,
   Users,
   User,
@@ -553,7 +552,6 @@ function ProjectDetailContent() {
 
               {project.requirementsSource === "ai" ? (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30">
-                  <Sparkles className="w-3.5 h-3.5 text-teal-400" />
                   UniCodeTrack AI Generated
                 </span>
               ) : (
@@ -657,9 +655,7 @@ function ProjectDetailContent() {
                 : "text-muted-foreground hover:text-foreground hover:bg-muted"
             }`}
           >
-            {project.requirementsSource === "ai" ? (
-              <Sparkles className="w-3.5 h-3.5" />
-            ) : (
+            {project.requirementsSource !== "ai" && (
               <FileText className="w-3.5 h-3.5" />
             )}
             Requirements Specification
@@ -986,7 +982,6 @@ function ProjectDetailContent() {
                                     : "text-muted-foreground"
                                 }`}
                               >
-                                <Sparkles className="w-3 h-3" />
                                 {group.aiReviewStatus === "completed"
                                   ? `Score: ${group.aiReviewScore || 88}/100`
                                   : "Pending Analysis"}
@@ -1194,7 +1189,6 @@ function ProjectDetailContent() {
                                     : "text-muted-foreground"
                                 }`}
                               >
-                                <Sparkles className="w-3.5 h-3.5" />
                                 {student.aiReviewStatus === "completed"
                                   ? `${student.aiReviewScore || 88}/100`
                                   : "Pending"}
@@ -1449,9 +1443,7 @@ function ProjectDetailContent() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
             <div>
               <div className="flex items-center gap-2">
-                {project.requirementsSource === "ai" ? (
-                  <Sparkles className="w-5 h-5 text-teal-600" />
-                ) : (
+                {project.requirementsSource !== "ai" && (
                   <FileText className="w-5 h-5 text-indigo-600" />
                 )}
                 <h3 className="text-lg font-bold text-foreground">

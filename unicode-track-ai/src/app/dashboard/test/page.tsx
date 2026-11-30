@@ -17,7 +17,6 @@ import {
   FileCode,
   Layers,
   FilePlus2,
-  Sparkles,
   GraduationCap,
   AlertTriangle,
   Copy,
@@ -1257,7 +1256,6 @@ export default function EnvironmentTestPage() {
                     className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-accent/20 hover:bg-accent/30 text-accent border border-accent/40 flex items-center gap-1.5 transition-all shadow-sm cursor-pointer disabled:opacity-50"
                     title="Ask AI Tutor to teach you the error and fix"
                   >
-                    <Sparkles className="w-3 h-3 text-accent" />
                     <span>{isDiagnosing ? "Analyzing..." : "AI Tutor"}</span>
                   </button>
                 )}
@@ -1327,7 +1325,6 @@ export default function EnvironmentTestPage() {
                           disabled={isDiagnosing}
                           className="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-accent text-background hover:opacity-90 flex items-center gap-2 transition-all cursor-pointer shadow-sm"
                         >
-                          <Sparkles className="w-3.5 h-3.5" />
                           Teach Me the Fix
                         </button>
                         <button
@@ -1344,9 +1341,6 @@ export default function EnvironmentTestPage() {
                   {/* Diagnosing Loader Card */}
                   {isDiagnosing && (
                     <div className="p-4 rounded-xl border border-accent/30 bg-accent/10 backdrop-blur-sm flex items-center gap-3 animate-pulse font-sans">
-                      <div className="p-2 rounded-lg bg-accent/20 text-accent">
-                        <Sparkles className="w-5 h-5 animate-spin text-accent" />
-                      </div>
                       <div className="space-y-0.5">
                         <p className="text-xs font-bold text-foreground">AI Tutor is analyzing your code & compiler trace...</p>
                         <p className="text-[11px] text-muted-foreground">Identifying bugs, line numbers, and crafting an educational explanation.</p>
