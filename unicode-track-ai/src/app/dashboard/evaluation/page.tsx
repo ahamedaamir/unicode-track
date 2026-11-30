@@ -870,12 +870,6 @@ export default function EvaluationsAndMarksPage() {
         projectType: currentProject.g ? "group" : "individual",
         requirements: currentProject.reqs,
         repoUrl: targetRepoUrl,
-        // Structured verified facts for deterministic rule-checking
-        totalCommits: targetTotalCommits || 0,
-        hasRepo: Boolean(targetRepoUrl),
-        hasProposal: Boolean(targetDocs.find((d) => d[0].toLowerCase().includes("proposal"))?.[2]),
-        hasErDiagram: Boolean(targetDocs.find((d) => d[0].toLowerCase().includes("er"))?.[2]),
-        hasFinalReport: Boolean(targetDocs.find((d) => d[0].toLowerCase().includes("report"))?.[2]),
         commitsSummary: commitsSummary || `Total Commits: ${targetTotalCommits}`,
         deliverablesSummary: deliverablesSummary,
         sourceCodeSnippet: codeSnippet || "// Code available via repository link",
@@ -889,7 +883,7 @@ export default function EvaluationsAndMarksPage() {
           ? "Final report document submitted."
           : "Final report document pending.",
         // Deterministic fields for rule-based scoring override
-        totalCommits: targetTotalCommits,
+        totalCommits: targetTotalCommits || 0,
         hasRepo: Boolean(targetRepoUrl && targetRepoUrl.trim().length > 0),
         hasProposal: Boolean(targetDocs.find((d) => d[0].toLowerCase().includes("proposal"))?.[2]),
         hasErDiagram: Boolean(targetDocs.find((d) => d[0].toLowerCase().includes("er"))?.[2]),
