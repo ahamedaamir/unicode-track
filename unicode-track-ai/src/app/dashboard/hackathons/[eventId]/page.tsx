@@ -35,6 +35,7 @@ import {
 import {
   getHackathons,
   getHackathonById,
+  syncHackathonsFromServer,
   registerTeam,
   submitProject,
   evaluateTeam,
@@ -81,11 +82,24 @@ function HackathonDetailPageContent() {
   useEffect(() => {
     setMounted(true);
     reloadData();
+    syncHackathonsFromServer().then((synced) => {
+      if (synced && eventId) {
+        setHackathon(synced.find((h) => h.id === eventId) || null);
+      }
+    });
 
     const handleUpdate = () => reloadData();
     window.addEventListener("unicodetrack_hackathons_updated", handleUpdate);
+    const poll = setInterval(() => {
+      syncHackathonsFromServer().then((synced) => {
+        if (synced && eventId) {
+          setHackathon(synced.find((h) => h.id === eventId) || null);
+        }
+      });
+    }, 3000);
     return () => {
       window.removeEventListener("unicodetrack_hackathons_updated", handleUpdate);
+      clearInterval(poll);
     };
   }, [eventId]);
 

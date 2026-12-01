@@ -13,6 +13,7 @@ import {
 } from "@/types/er-diagram";
 import { getDemoCProjectCommits } from "@/services/github/client";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { normalizeDepartmentId } from "@/lib/departmentUtils";
 
 interface AdminDataContextType {
   departments: Department[];
@@ -173,6 +174,7 @@ interface AdminDataContextType {
   setActiveStudentEmail: (email: string) => void;
   activeStudentId: string;
   setActiveStudentId: (id: string) => void;
+  effectiveAdminEmail: string;
 
   toast: { message: string; type: "success" | "error" | "info" } | null;
   showToast: (message: string, type?: "success" | "error" | "info") => void;
@@ -698,24 +700,113 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     } catch { }
   }, []);
 
-  // Sync projects from Supabase API on mount
+  // Live sync projects from Supabase API (Realtime + BroadcastChannel + polling)
   useEffect(() => {
     if (typeof window === "undefined") return;
-    fetch("/api/projects")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success && data.projects && data.projects.length > 0) {
-          setMasterProjects((prev) => {
-            const existingIds = new Set(prev.map((p) => p.id));
-            const newFromDb = data.projects.filter((p: Project) => !existingIds.has(p.id));
-            if (newFromDb.length > 0) {
-              return [...prev, ...newFromDb];
+
+    const syncProjectsFromServer = () => {
+      fetch("/api/projects", { cache: "no-store" })
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.success && Array.isArray(data.projects)) {
+            setMasterProjects((prev) => {
+              const map = new Map<string, Project>();
+              for (const p of prev) {
+                map.set(p.id, p);
+              }
+              for (const dbP of data.projects as Project[]) {
+                const existing = map.get(dbP.id);
+                map.set(dbP.id, {
+                  ...existing,
+                  ...dbP,
+                  adminEmail: dbP.adminEmail || existing?.adminEmail || "admin@university.edu",
+                });
+              }
+              return Array.from(map.values());
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncProjectsFromServer();
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        bc = new BroadcastChannel("unicodetrack_projects_channel");
+        bc.onmessage = (event) => {
+          if (event.data?.type === "projects_updated") {
+            syncProjectsFromServer();
+          }
+        };
+      } catch {}
+    }
+
+    let realtimeChannel: any = null;
+    let supabaseClient: any = null;
+    if (isSupabaseConfigured()) {
+      try {
+        supabaseClient = createClient();
+        realtimeChannel = supabaseClient
+          .channel("unicodetrack_projects_live")
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "projects" },
+            () => {
+              syncProjectsFromServer();
             }
-            return prev;
-          });
-        }
-      })
-      .catch(() => { });
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "project_groups" },
+            () => {
+              supabaseClient
+                .from("project_groups")
+                .select("*")
+                .then(({ data }: any) => {
+                  if (Array.isArray(data) && data.length > 0) {
+                    setGroups((prev) => {
+                      const map = new Map(prev.map((g) => [g.id, g]));
+                      data.forEach((g: any) => {
+                        const existing = map.get(g.id);
+                        map.set(g.id, {
+                          ...existing,
+                          id: g.id,
+                          projectId: g.project_id,
+                          groupNumber: g.group_number,
+                          groupName: g.group_name,
+                          workspaceId: g.workspace_id,
+                          repoStatus: g.repo_status || existing?.repoStatus || "disconnected",
+                          totalCommits: g.total_commits ?? existing?.totalCommits ?? 0,
+                          status: g.status || existing?.status || "active",
+                          progress: g.progress ?? existing?.progress ?? 0,
+                          proposalStatus: g.proposal_status || existing?.proposalStatus || "not_submitted",
+                          members: existing?.members || [],
+                          createdAt: g.created_at || existing?.createdAt || new Date().toISOString(),
+                        });
+                      });
+                      return Array.from(map.values());
+                    });
+                  }
+                });
+            }
+          )
+          .subscribe();
+      } catch {}
+    }
+
+    const pollInterval = setInterval(syncProjectsFromServer, 3000);
+
+    return () => {
+      clearInterval(pollInterval);
+      if (bc) bc.close();
+      if (supabaseClient && realtimeChannel) {
+        try {
+          supabaseClient.removeChannel(realtimeChannel);
+        } catch {}
+      }
+    };
   }, []);
 
   // Resolve which Admin faculty this session belongs to
@@ -1732,9 +1823,24 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         project: newProject,
         groups: initialProjectGroups?.map((g) => ({ ...g, projectId: newProject.id })),
       }),
-    }).catch((err) => {
-      console.warn("Background sync to Supabase project table:", err);
-    });
+    })
+      .then(() => {
+        try {
+          if (typeof BroadcastChannel !== "undefined") {
+            const bc = new BroadcastChannel("unicodetrack_projects_channel");
+            bc.postMessage({ type: "projects_updated" });
+            bc.close();
+            if (newProject.status === "Published") {
+              const nbc = new BroadcastChannel("unicodetrack_notifications_channel");
+              nbc.postMessage({ type: "notifications_updated" });
+              nbc.close();
+            }
+          }
+        } catch {}
+      })
+      .catch((err) => {
+        console.warn("Background sync to Supabase project table:", err);
+      });
 
     showToast(
       `Project "${data.title}" ${data.status === "Published" ? "published successfully!" : "saved as draft."}`,
@@ -1778,7 +1884,20 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ project: { ...proj, status: "Published" } }),
-    }).catch(() => { });
+    })
+      .then(() => {
+        try {
+          if (typeof BroadcastChannel !== "undefined") {
+            const bc = new BroadcastChannel("unicodetrack_projects_channel");
+            bc.postMessage({ type: "projects_updated" });
+            bc.close();
+            const nbc = new BroadcastChannel("unicodetrack_notifications_channel");
+            nbc.postMessage({ type: "notifications_updated" });
+            nbc.close();
+          }
+        } catch {}
+      })
+      .catch(() => {});
 
     showToast(`Project "${proj.title}" is now published and visible to students!`, "success");
   };
@@ -1845,11 +1964,16 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         const isSameBatch = pYear === studentYear && pSem === studentSem;
         if (!isSameBatch) return false;
 
-        // Department check: if project has departmentId or resolves via course, it must match student's department
-        const projDept =
+        // Department check: normalize both department ID and name across departments
+        const projDeptRaw =
           p.departmentId ||
           masterCourses.find((c) => c.code?.toLowerCase().trim() === p.courseCode?.toLowerCase().trim())?.departmentId;
-        if (projDept && studentDeptId && projDept !== studentDeptId) {
+        const normProjDept = normalizeDepartmentId(projDeptRaw, masterDepartments);
+        const normStudentDept = normalizeDepartmentId(
+          studentDeptId || (currentStudent as any)?.department,
+          masterDepartments
+        );
+        if (normProjDept && normStudentDept && normProjDept !== normStudentDept) {
           return false;
         }
 
@@ -3147,6 +3271,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         setActiveStudentEmail,
         activeStudentId,
         setActiveStudentId,
+        effectiveAdminEmail,
         toast,
         showToast,
         dismissToast,

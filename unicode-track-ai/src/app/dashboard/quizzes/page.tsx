@@ -1511,6 +1511,11 @@ function QuizzesContent() {
         const synced = quizzesRef.current.map((q) => (q.id === newQuiz.id ? data.quiz : q));
         persistQuizzes(synced);
       }
+      if (typeof BroadcastChannel !== "undefined") {
+        const nbc = new BroadcastChannel("unicodetrack_notifications_channel");
+        nbc.postMessage({ type: "notifications_updated" });
+        nbc.close();
+      }
     } catch {
     } finally {
       inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);

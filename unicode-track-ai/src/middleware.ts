@@ -43,6 +43,8 @@ export async function middleware(req: NextRequest) {
         pathname.startsWith("/dashboard/quizzes/") ||
         pathname === "/dashboard/hackathons" ||
         pathname.startsWith("/dashboard/hackathons/") ||
+        pathname === "/dashboard/notifications" ||
+        pathname.startsWith("/dashboard/notifications/") ||
         pathname === "/dashboard/settings" ||
         pathname === "/dashboard/profile" ||
         pathname === "/dashboard";

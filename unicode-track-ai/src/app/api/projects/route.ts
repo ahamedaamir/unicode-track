@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { saveStudentNotification } from "@/lib/notifications";
 import { Project } from "@/types/admin";
 import { ProjectGroup } from "@/types/project";
 
@@ -32,7 +34,7 @@ export async function POST(req: NextRequest) {
 
     if (isSupabaseConfigured()) {
       try {
-        const supabase = createClient();
+        const supabase = createAdminClient() || createClient();
 
         // 1. Upsert project in Supabase
         const fullPayload: Record<string, unknown> = {
@@ -99,6 +101,8 @@ export async function POST(req: NextRequest) {
             status: projectWithId.status || "Draft",
             lecturer_id: projectWithId.lecturerId || null,
             lecturer_name: projectWithId.lecturerName || null,
+            admin_email: projectWithId.adminEmail ? projectWithId.adminEmail.trim().toLowerCase() : null,
+            requirements: projectWithId.requirements || projectWithId.requirementsContent || null,
             proposal_required: Boolean(projectWithId.proposalRequired),
             github_required: projectWithId.githubRequired !== undefined ? Boolean(projectWithId.githubRequired) : true,
             er_diagram_required: Boolean(projectWithId.erDiagramRequired),
@@ -157,6 +161,25 @@ export async function POST(req: NextRequest) {
               }
             }
           }
+
+          if (
+            projectWithId.status === "Published" ||
+            (projectWithId.status as string) === "Active"
+          ) {
+            const batchStr = `${projectWithId.academicYear || 1}.${projectWithId.semester || 1}`;
+            await saveStudentNotification(supabase, {
+              category: "project",
+              itemId: projectId,
+              title: `New Project: ${projectWithId.title}`,
+              message: `${projectWithId.lecturerName || "Your lecturer"} published ${projectWithId.courseCode} project for Batch ${batchStr}.`,
+              courseCode: projectWithId.courseCode,
+              departmentId: projectWithId.departmentId,
+              batch: batchStr,
+              targetUrl: "/dashboard/projects",
+              createdBy: projectWithId.lecturerName || "Lecturer",
+              adminEmail: projectWithId.adminEmail,
+            });
+          }
         }
       } catch (err: any) {
         console.warn("Error persisting to Supabase:", err);
@@ -194,7 +217,7 @@ export async function GET(req: NextRequest) {
     const departmentId = searchParams.get("departmentId");
 
     if (isSupabaseConfigured()) {
-      const supabase = createClient();
+      const supabase = createAdminClient() || createClient();
       let query = supabase.from("projects").select("*");
 
       if (courseCode && courseCode !== "all") {
@@ -301,6 +324,7 @@ export async function GET(req: NextRequest) {
           status: p.status,
           lecturerId: p.lecturer_id,
           lecturerName: p.lecturer_name,
+          adminEmail: p.admin_email || undefined,
           databaseDesignConfig: p.database_design_config,
           groupCount: groupCountsMap[p.id] || 0,
           assignedStudentCount: assignmentCountsMap[p.id] || 0,
@@ -355,7 +379,7 @@ export async function DELETE(req: NextRequest) {
 
     if (isSupabaseConfigured()) {
       try {
-        const supabase = createClient();
+        const supabase = createAdminClient() || createClient();
 
         // 1. Find child groups to safely cascade delete members
         const { data: dbGroups } = await supabase
@@ -421,7 +445,7 @@ export async function PUT(req: NextRequest) {
 
     if (isSupabaseConfigured()) {
       try {
-        const supabase = createClient();
+        const supabase = createAdminClient() || createClient();
 
         const updatePayload: Record<string, unknown> = {
           updated_at: new Date().toISOString(),
@@ -466,6 +490,32 @@ export async function PUT(req: NextRequest) {
           }
         } else {
           updatedInSupabase = true;
+        }
+
+        if (
+          updatedInSupabase &&
+          (project.status === "Published" || project.status === "Active")
+        ) {
+          const { data: fullProj } = await supabase
+            .from("projects")
+            .select("*")
+            .eq("id", projectId)
+            .maybeSingle();
+          if (fullProj) {
+            const batchStr = `${fullProj.academic_year || 1}.${fullProj.semester || 1}`;
+            await saveStudentNotification(supabase, {
+              category: "project",
+              itemId: projectId,
+              title: `New Project: ${fullProj.title}`,
+              message: `${fullProj.lecturer_name || "Your lecturer"} published ${fullProj.course_code || ""} project for Batch ${batchStr}.`,
+              courseCode: fullProj.course_code || undefined,
+              departmentId: fullProj.department_id || undefined,
+              batch: batchStr,
+              targetUrl: "/dashboard/projects",
+              createdBy: fullProj.lecturer_name || "Lecturer",
+              adminEmail: fullProj.admin_email || undefined,
+            });
+          }
         }
       } catch (err: any) {
         supabaseError = err?.message || "Failed to update project in Supabase.";

@@ -181,12 +181,18 @@ export default function DashboardOverviewPage() {
               Welcome back, {lecturerDisplayName}
             </h1>
           </div>
-          <div className="relative z-10 flex items-center gap-2.5">
+          <div className="relative z-10 flex flex-wrap items-center gap-2.5">
             <Link
               href="/dashboard/quizzes"
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-muted hover:bg-[#242426] border border-border text-foreground rounded-[10px] text-xs sm:text-sm font-semibold transition-all shrink-0 cursor-pointer"
             >
               Quizzes
+            </Link>
+            <Link
+              href="/dashboard/hackathons"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-muted hover:bg-[#242426] border border-border text-foreground rounded-[10px] text-xs sm:text-sm font-semibold transition-all shrink-0 cursor-pointer"
+            >
+              Hackathons
             </Link>
             <Link
               href="/dashboard/projects/create"
@@ -316,13 +322,33 @@ export default function DashboardOverviewPage() {
             </Link>
           )}
           {isStudent && (
-            <Link
-              href="/dashboard/projects"
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-foreground hover:bg-neutral-200 text-background rounded-[10px] text-xs font-semibold transition-all shadow-sm cursor-pointer"
-            >
-              <FolderGit2 className="w-3.5 h-3.5" />
-              <span>Open Workspaces</span>
-            </Link>
+            <>
+              <Link
+                href="/dashboard/quizzes"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-muted hover:bg-[#242426] border border-border text-foreground rounded-[10px] text-xs font-semibold transition-all cursor-pointer"
+              >
+                <span>Quizzes</span>
+              </Link>
+              <Link
+                href="/dashboard/hackathons"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-muted hover:bg-[#242426] border border-border text-foreground rounded-[10px] text-xs font-semibold transition-all cursor-pointer"
+              >
+                <span>Hackathons</span>
+              </Link>
+              <Link
+                href="/dashboard/notifications"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-muted hover:bg-[#242426] border border-border text-foreground rounded-[10px] text-xs font-semibold transition-all cursor-pointer"
+              >
+                <span>Notifications</span>
+              </Link>
+              <Link
+                href="/dashboard/projects"
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-foreground hover:bg-neutral-200 text-background rounded-[10px] text-xs font-semibold transition-all shadow-sm cursor-pointer"
+              >
+                <FolderGit2 className="w-3.5 h-3.5" />
+                <span>Open Workspaces</span>
+              </Link>
+            </>
           )}
         </div>
       </div>

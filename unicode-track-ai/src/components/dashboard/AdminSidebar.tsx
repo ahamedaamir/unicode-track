@@ -22,9 +22,11 @@ import {
   CheckSquare,
   Terminal,
   FileQuestion,
-  Trophy
+  Trophy,
+  Bell
 } from "lucide-react";
 import { useAdminData } from "@/context/AdminDataContext";
+import { useStudentNotifications } from "@/lib/useStudentNotifications";
 import { ModeToggle } from "@/components/layout/ModeToggle";
 
 interface AdminSidebarProps {
@@ -79,6 +81,7 @@ export function AdminSidebar({
   const currentLecturer = lecturers.find((l) => l.email === activeLecturerEmail) || lecturers[0];
   const currentStudent = students.find((s) => s.email.toLowerCase() === activeStudentEmail.toLowerCase()) || students[0];
   const studentProjects = getProjectsForStudent(activeStudentEmail);
+  const { unreadCount: unreadNotificationsCount } = useStudentNotifications();
 
   const studentNavigation = [
     {
@@ -116,6 +119,12 @@ export function AdminSidebar({
       href: "/dashboard/hackathons",
       icon: Trophy,
       count: undefined,
+    },
+    {
+      name: "Notifications",
+      href: "/dashboard/notifications",
+      icon: Bell,
+      count: unreadNotificationsCount > 0 ? unreadNotificationsCount : undefined,
     },
     {
       name: "Profile",

@@ -42,8 +42,10 @@ export interface Hackathon {
   theme: string;
   organizer: string;
   organizerEmail: string;
+  departmentId?: string;
   targetDepartment?: string;
   targetBatch?: string;
+  adminEmail?: string;
   status: HackathonStatus;
   startDate: string; // ISO or YYYY-MM-DD
   endDate: string; // ISO or YYYY-MM-DD

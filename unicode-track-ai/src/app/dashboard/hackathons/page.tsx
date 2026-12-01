@@ -44,6 +44,7 @@ import {
 } from "@/types/hackathon";
 import {
   getHackathons,
+  syncHackathonsFromServer,
   createHackathon,
   updateHackathon,
   deleteHackathon,
@@ -52,6 +53,9 @@ import {
   evaluateTeam,
   getStudentTeam
 } from "@/lib/hackathonStorage";
+import { matchesStudentTarget } from "@/lib/departmentUtils";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { Department } from "@/types/admin";
 
 function GithubIcon({ className }: { className?: string }) {
   return (
@@ -69,8 +73,11 @@ function HackathonsContent() {
   const {
     activeRole,
     activeStudentEmail,
+    activeStudentId,
     activeLecturerEmail,
+    effectiveAdminEmail,
     students,
+    departments,
     showToast
   } = useAdminData();
 
@@ -88,22 +95,36 @@ function HackathonsContent() {
   const [viewDetailsHackathon, setViewDetailsHackathon] = useState<Hackathon | null>(null);
 
   // Active student info
-  const currentStudent = useMemo(() => {
+  const realStudent = useMemo(() => {
+    const emailLower = activeStudentEmail?.trim().toLowerCase();
     return (
       students.find(
-        (s) => s.email.toLowerCase() === activeStudentEmail.toLowerCase()
-      ) || {
+        (s) =>
+          (emailLower && s.email?.toLowerCase() === emailLower) ||
+          (activeStudentId && (s.studentId === activeStudentId || s.id === activeStudentId))
+      ) || null
+    );
+  }, [students, activeStudentEmail, activeStudentId]);
+
+  const currentStudent = useMemo(() => {
+    return (
+      realStudent || {
         fullName: "Current Student",
         email: activeStudentEmail || "student@university.edu",
         studentId: "IT2026/001"
       }
     );
-  }, [students, activeStudentEmail]);
+  }, [realStudent, activeStudentEmail]);
+
+  const currentStudentBatch = useMemo(() => {
+    if (!realStudent) return "";
+    return `${Number(realStudent.academicYear || 1)}.${Number(realStudent.semester || 1)}`;
+  }, [realStudent]);
 
   const isLecturer = activeRole === "lecturer" || activeRole === "admin";
   const isStudent = activeRole === "student";
 
-  // Reload hackathons from storage
+  // Reload hackathons from storage & server
   const reloadData = () => {
     setHackathons(getHackathons());
   };
@@ -112,12 +133,68 @@ function HackathonsContent() {
     setMounted(true);
     reloadData();
 
+    const syncFromServer = async () => {
+      const synced = await syncHackathonsFromServer(effectiveAdminEmail || undefined);
+      if (synced) setHackathons(synced);
+    };
+    syncFromServer();
+
     const handleUpdate = () => reloadData();
     window.addEventListener("unicodetrack_hackathons_updated", handleUpdate);
+    window.addEventListener("storage", handleUpdate);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        bc = new BroadcastChannel("unicodetrack_hackathons_channel");
+        bc.onmessage = (e) => {
+          if (e.data?.type === "hackathons_updated") {
+            reloadData();
+            syncFromServer();
+          }
+        };
+      } catch {}
+    }
+
+    let realtimeChannel: any = null;
+    let supabaseClient: any = null;
+    if (isSupabaseConfigured()) {
+      try {
+        supabaseClient = createClient();
+        realtimeChannel = supabaseClient
+          .channel("unicodetrack_hackathons_live")
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "hackathons" },
+            () => {
+              syncFromServer();
+            }
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "project_timeline_activities" },
+            () => {
+              syncFromServer();
+            }
+          )
+          .subscribe();
+      } catch {}
+    }
+
+    const pollInterval = setInterval(syncFromServer, 2000);
+
     return () => {
       window.removeEventListener("unicodetrack_hackathons_updated", handleUpdate);
+      window.removeEventListener("storage", handleUpdate);
+      clearInterval(pollInterval);
+      if (bc) bc.close();
+      if (supabaseClient && realtimeChannel) {
+        try {
+          supabaseClient.removeChannel(realtimeChannel);
+        } catch {}
+      }
     };
-  }, []);
+  }, [effectiveAdminEmail]);
 
   // Collect all unique categories
   const allCategories = useMemo(() => {
@@ -128,9 +205,23 @@ function HackathonsContent() {
     return ["All Tracks", ...Array.from(set)];
   }, [hackathons]);
 
-  // Filtered hackathons
+  // Filtered hackathons (students strictly scoped to same department & batch)
   const filteredHackathons = useMemo(() => {
     return hackathons.filter((h) => {
+      if (isStudent && realStudent) {
+        const matchesCohort = matchesStudentTarget({
+          studentBatch: currentStudentBatch,
+          studentDeptId: realStudent.departmentId || (realStudent as any).department,
+          studentAdminEmail: effectiveAdminEmail,
+          targetBatch: h.targetBatch,
+          targetDeptId: h.departmentId,
+          targetDeptName: h.targetDepartment,
+          targetAdminEmail: h.adminEmail,
+          departments,
+        });
+        if (!matchesCohort) return false;
+      }
+
       // Search matching
       const matchesSearch =
         h.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -157,7 +248,18 @@ function HackathonsContent() {
       }
       return h.status === selectedStatusTab;
     });
-  }, [hackathons, searchQuery, selectedCategory, selectedStatusTab, isStudent, activeStudentEmail]);
+  }, [
+    hackathons,
+    searchQuery,
+    selectedCategory,
+    selectedStatusTab,
+    isStudent,
+    realStudent,
+    currentStudentBatch,
+    effectiveAdminEmail,
+    departments,
+    activeStudentEmail,
+  ]);
 
   // Statistics
   const stats = useMemo(() => {
@@ -619,10 +721,12 @@ function HackathonsContent() {
         <CreateHackathonModal
           organizerName={activeLecturerEmail.split("@")[0] || "Faculty"}
           organizerEmail={activeLecturerEmail || "lecturer@university.edu"}
+          departments={departments}
+          adminEmail={effectiveAdminEmail}
           onClose={() => setCreateModalOpen(false)}
           onCreated={(newHack) => {
             setCreateModalOpen(false);
-            showToast("Hackathon published successfully!", "success");
+            showToast("Hackathon published & students notified!", "success");
             reloadData();
           }}
         />
@@ -699,14 +803,20 @@ function HackathonsContent() {
 // =============================================================================
 // SUBCOMPONENT: CREATE HACKATHON MODAL
 // =============================================================================
+const HACKATHON_BATCHES = ["1.1", "1.2", "2.1", "2.2", "3.1", "3.2", "4.1", "4.2"];
+
 function CreateHackathonModal({
   organizerName,
   organizerEmail,
+  departments,
+  adminEmail,
   onClose,
   onCreated
 }: {
   organizerName: string;
   organizerEmail: string;
+  departments: Department[];
+  adminEmail?: string;
   onClose: () => void;
   onCreated: (hack: Hackathon) => void;
 }) {
@@ -715,8 +825,8 @@ function CreateHackathonModal({
   const [description, setDescription] = useState("");
   const [theme, setTheme] = useState("");
   const [organizer, setOrganizer] = useState(`Faculty of Computing (${organizerName})`);
-  const [targetDepartment, setTargetDepartment] = useState("All Departments");
-  const [targetBatch, setTargetBatch] = useState("All Batches");
+  const [departmentId, setDepartmentId] = useState(departments[0]?.id || "all");
+  const [targetBatch, setTargetBatch] = useState("1.1");
   const [duration, setDuration] = useState("48-Hour Sprint");
   const [prizePool, setPrizePool] = useState("$5,000 in Prizes & Certificates");
   const [minTeamSize, setMinTeamSize] = useState(1);
@@ -766,6 +876,12 @@ function CreateHackathonModal({
       .map((r) => r.trim())
       .filter(Boolean);
 
+    const selectedDept = departments.find((d) => d.id === departmentId);
+    const resolvedDeptName =
+      departmentId === "all" || !selectedDept
+        ? "All Departments"
+        : selectedDept.name;
+
     const created = createHackathon({
       title: title.trim(),
       tagline: tagline.trim() || title.trim(),
@@ -773,8 +889,10 @@ function CreateHackathonModal({
       theme: theme.trim() || "University Innovation Challenge",
       organizer: organizer.trim(),
       organizerEmail,
-      targetDepartment,
+      departmentId: departmentId === "all" ? undefined : departmentId,
+      targetDepartment: resolvedDeptName,
       targetBatch,
+      adminEmail: adminEmail || selectedDept?.adminEmail || undefined,
       status: "active",
       startDate,
       endDate,
@@ -833,6 +951,43 @@ function CreateHackathonModal({
               placeholder="e.g. UniCode GenAI Global Sprint 2026"
               className="w-full bg-muted border border-border rounded-[10px] px-3.5 py-2 text-xs text-foreground focus:outline-none focus:border-accent"
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-foreground mb-1">
+                Target Department *
+              </label>
+              <select
+                value={departmentId}
+                onChange={(e) => setDepartmentId(e.target.value)}
+                className="w-full bg-muted border border-border rounded-[10px] px-3.5 py-2 text-xs text-foreground focus:outline-none focus:border-accent"
+              >
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+                <option value="all">All Departments</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-foreground mb-1">
+                Target Batch *
+              </label>
+              <select
+                value={targetBatch}
+                onChange={(e) => setTargetBatch(e.target.value)}
+                className="w-full bg-muted border border-border rounded-[10px] px-3.5 py-2 text-xs text-foreground font-mono focus:outline-none focus:border-accent"
+              >
+                {HACKATHON_BATCHES.map((b) => (
+                  <option key={b} value={b}>
+                    Batch {b}
+                  </option>
+                ))}
+                <option value="All Batches">All Batches</option>
+              </select>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

@@ -6,6 +6,10 @@ import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { AdminDataProvider, useAdminData } from "@/context/AdminDataContext";
 import { ModeToggle } from "@/components/layout/ModeToggle";
+import {
+  StudentNotificationBell,
+  StudentLiveNotificationToast,
+} from "@/components/dashboard/StudentNotificationCenter";
 import { CheckCircle2, AlertCircle, Info, X, Menu, Code2 } from "lucide-react";
 
 // Client-only dynamic imports to eliminate SSR hydration mismatch across differing user roles
@@ -63,7 +67,13 @@ function ToastBanner() {
 function DashboardShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { activeRole } = useAdminData();
+  const {
+    activeRole,
+    setActiveRole,
+    setActiveAdminEmail,
+    setActiveLecturerEmail,
+    setActiveStudentEmail,
+  } = useAdminData();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -104,18 +114,24 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             sessionStorage.setItem("unicodetrack_authenticated_user", JSON.stringify(data.user));
             if (data.user.role) {
               sessionStorage.setItem("unicodetrack_pending_user_role", data.user.role);
+              setActiveRole(data.user.role);
             }
             if (data.user.role === "admin") {
               sessionStorage.setItem("unicodetrack_active_admin_email", data.user.email || "");
+              setActiveAdminEmail((data.user.email || "").trim().toLowerCase());
             } else if (data.user.role === "lecturer") {
               sessionStorage.setItem("unicodetrack_active_lecturer_email", data.user.email || "");
+              setActiveLecturerEmail((data.user.email || "").trim().toLowerCase());
               if (data.user.adminEmail) {
                 sessionStorage.setItem("unicodetrack_active_admin_email", data.user.adminEmail);
+                setActiveAdminEmail(data.user.adminEmail.trim().toLowerCase());
               }
             } else if (data.user.role === "student") {
               sessionStorage.setItem("unicodetrack_active_student_email", data.user.email || "");
+              setActiveStudentEmail((data.user.email || "").trim().toLowerCase());
               if (data.user.adminEmail) {
                 sessionStorage.setItem("unicodetrack_active_admin_email", data.user.adminEmail);
+                setActiveAdminEmail(data.user.adminEmail.trim().toLowerCase());
               }
             }
           } catch {}
@@ -176,6 +192,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
+            {mounted && activeRole === "student" && <StudentNotificationBell />}
             <ModeToggle compact />
             {mounted && (
               <span
@@ -188,6 +205,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
+        {mounted && activeRole === "student" && (
+          <div className="hidden md:flex items-center justify-end gap-3 px-6 pt-3">
+            <StudentNotificationBell />
+          </div>
+        )}
+
         <Suspense fallback={<div className="h-16 bg-background border-b border-border" />}>
           <AdminTopNavbar onToggleMobileMenu={() => setMobileOpen(!mobileOpen)} />
         </Suspense>
@@ -196,7 +219,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
 
-      {/* Global Notification Toast */}
+      {/* Global Notification Toast & Live Student Alerts */}
+      <StudentLiveNotificationToast />
       <ToastBanner />
     </div>
   );

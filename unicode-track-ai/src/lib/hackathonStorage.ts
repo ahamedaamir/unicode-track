@@ -1,6 +1,45 @@
 import { Hackathon, HackathonTeam, HackathonSubmission, HackathonEvaluation, HackathonStatus } from "@/types/hackathon";
 
 const STORAGE_KEY = "unicodetrack_hackathons_store_v1";
+const DELETED_IDS_KEY = "unicodetrack_hackathons_deleted_v1";
+
+function broadcastHackathonsUpdate(notify = false) {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(new Event("unicodetrack_hackathons_updated"));
+    if (typeof BroadcastChannel !== "undefined") {
+      const bc = new BroadcastChannel("unicodetrack_hackathons_channel");
+      bc.postMessage({ type: "hackathons_updated" });
+      bc.close();
+      if (notify) {
+        const nbc = new BroadcastChannel("unicodetrack_notifications_channel");
+        nbc.postMessage({ type: "notifications_updated" });
+        nbc.close();
+      }
+    }
+  } catch {}
+}
+
+function getDeletedIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(DELETED_IDS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return new Set(parsed);
+    }
+  } catch {}
+  return new Set();
+}
+
+function addDeletedId(id: string) {
+  if (typeof window === "undefined") return;
+  try {
+    const set = getDeletedIds();
+    set.add(id);
+    localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(Array.from(set)));
+  } catch {}
+}
 
 export const initialHackathons: Hackathon[] = [
   {
@@ -213,9 +252,44 @@ export function saveHackathons(hackathons: Hackathon[]): void {
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(hackathons));
-    window.dispatchEvent(new Event("unicodetrack_hackathons_updated"));
+    broadcastHackathonsUpdate(false);
   } catch (err) {
     console.error("Failed to save hackathons:", err);
+  }
+}
+
+export async function syncHackathonsFromServer(adminEmail?: string): Promise<Hackathon[] | null> {
+  if (typeof window === "undefined") return null;
+  try {
+    const qs = adminEmail ? `?adminEmail=${encodeURIComponent(adminEmail)}` : "";
+    const res = await fetch(`/api/hackathons${qs}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data?.success || !data?.supabaseConfigured || !Array.isArray(data.hackathons)) {
+      return null;
+    }
+
+    const deletedIds = getDeletedIds();
+    const remoteList: Hackathon[] = data.hackathons;
+    const map = new Map<string, Hackathon>();
+    for (const h of remoteList) {
+      if (!deletedIds.has(h.id)) {
+        map.set(h.id, h);
+      }
+    }
+    for (const seed of initialHackathons) {
+      if (!deletedIds.has(seed.id) && !map.has(seed.id)) {
+        map.set(seed.id, seed);
+      }
+    }
+
+    const merged = Array.from(map.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+    return merged;
+  } catch {
+    return null;
   }
 }
 
@@ -237,6 +311,17 @@ export function createHackathon(
   };
   const updated = [newHackathon, ...current];
   saveHackathons(updated);
+
+  if (typeof window !== "undefined") {
+    fetch("/api/hackathons", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hackathon: newHackathon }),
+    })
+      .then(() => broadcastHackathonsUpdate(true))
+      .catch(() => {});
+  }
+
   return newHackathon;
 }
 
@@ -249,6 +334,17 @@ export function updateHackathon(
   if (idx === -1) return false;
   current[idx] = { ...current[idx], ...partial };
   saveHackathons(current);
+
+  if (typeof window !== "undefined") {
+    fetch("/api/hackathons", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hackathon: current[idx] }),
+    })
+      .then(() => broadcastHackathonsUpdate(false))
+      .catch(() => {});
+  }
+
   return true;
 }
 
@@ -256,7 +352,15 @@ export function deleteHackathon(id: string): boolean {
   const current = getHackathons();
   const filtered = current.filter((h) => h.id !== id);
   if (filtered.length === current.length) return false;
+  addDeletedId(id);
   saveHackathons(filtered);
+
+  if (typeof window !== "undefined") {
+    fetch(`/api/hackathons?id=${encodeURIComponent(id)}`, { method: "DELETE" })
+      .then(() => broadcastHackathonsUpdate(false))
+      .catch(() => {});
+  }
+
   return true;
 }
 
@@ -298,6 +402,13 @@ export function registerTeam(
 
   hackathon.teams.push(newTeam);
   saveHackathons(current);
+  if (typeof window !== "undefined") {
+    fetch("/api/hackathons", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hackathon }),
+    }).catch(() => {});
+  }
   return { success: true, team: newTeam };
 }
 
@@ -315,6 +426,13 @@ export function submitProject(
 
   team.submission = submission;
   saveHackathons(current);
+  if (typeof window !== "undefined") {
+    fetch("/api/hackathons", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hackathon }),
+    }).catch(() => {});
+  }
   return { success: true };
 }
 
@@ -332,6 +450,13 @@ export function evaluateTeam(
 
   team.evaluation = evaluation;
   saveHackathons(current);
+  if (typeof window !== "undefined") {
+    fetch("/api/hackathons", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hackathon }),
+    }).catch(() => {});
+  }
   return { success: true };
 }
 

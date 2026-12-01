@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { saveStudentNotification } from "@/lib/notifications";
 
 interface JoinedStudentPayload {
   studentId: string;
@@ -359,6 +360,20 @@ export async function POST(req: NextRequest) {
     }
 
     const hydrated = await fetchHydratedQuizById(supabase, quiz.id);
+
+    await saveStudentNotification(supabase, {
+      category: "quiz",
+      itemId: quiz.id,
+      title: `New Quiz: ${quiz.title}`,
+      message: `${quiz.courseCode || "Course"} quiz for Batch ${quiz.batch || "1.1"} is now open to join (${quiz.durationMinutes} mins).`,
+      courseCode: quiz.courseCode,
+      departmentId: quiz.departmentId,
+      batch: quiz.batch || "1.1",
+      targetUrl: "/dashboard/quizzes",
+      createdBy: "Lecturer",
+      adminEmail: quiz.adminEmail,
+    });
+
     return NextResponse.json({
       success: true,
       supabaseConfigured: true,
