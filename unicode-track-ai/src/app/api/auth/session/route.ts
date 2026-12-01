@@ -5,16 +5,24 @@ import {
   SESSION_COOKIE_NAME,
   SESSION_COOKIE_OPTIONS,
 } from "@/lib/auth/session";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { resolveUserContext } from "@/lib/supabase/identity";
 
-/**
- * POST /api/auth/session
- * Establishes an authenticated backend session with signed HTTP cookie
- * when valid user credentials have been confirmed.
- */
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { email, role, id, name, adminEmail, universityName, faculty } = body;
+    const {
+      email,
+      role,
+      id,
+      name,
+      adminEmail,
+      universityId,
+      universityName,
+      facultyId,
+      faculty,
+      departmentId,
+    } = body;
 
     const trimmedEmail = email?.trim().toLowerCase();
     if (!trimmedEmail || !role) {
@@ -31,15 +39,37 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Generate cryptographically signed token
+    let resolvedFacultyId = facultyId;
+    let resolvedUniversityId = universityId;
+    let resolvedUniName = universityName;
+    let resolvedFacultyName = faculty;
+    let resolvedAdminEmail = adminEmail;
+    let resolvedDeptId = departmentId;
+
+    const adminClient = createAdminClient();
+    if (adminClient) {
+      const ctx = await resolveUserContext(adminClient, { email: trimmedEmail });
+      if (ctx) {
+        resolvedFacultyId = resolvedFacultyId || ctx.profile?.faculty_id;
+        resolvedDeptId = resolvedDeptId || ctx.profile?.department_id;
+        resolvedUniversityId = resolvedUniversityId || ctx.university?.id;
+        resolvedUniName = resolvedUniName || ctx.university?.name;
+        resolvedFacultyName = resolvedFacultyName || ctx.faculty?.name;
+        resolvedAdminEmail = resolvedAdminEmail || ctx.facultyAdmin?.email;
+      }
+    }
+
     const token = await createSessionToken({
       id: id || `usr-${Date.now()}`,
       email: trimmedEmail,
       role,
       name: name || "University User",
-      adminEmail: adminEmail || "admin@university.edu",
-      universityName,
-      faculty,
+      adminEmail: resolvedAdminEmail || (role === "admin" ? trimmedEmail : ""),
+      universityId: resolvedUniversityId,
+      universityName: resolvedUniName,
+      facultyId: resolvedFacultyId,
+      faculty: resolvedFacultyName,
+      departmentId: resolvedDeptId,
     });
 
     const response = NextResponse.json({
@@ -49,10 +79,15 @@ export async function POST(req: NextRequest) {
         email: trimmedEmail,
         role,
         name: name || "University User",
+        adminEmail: resolvedAdminEmail,
+        universityId: resolvedUniversityId,
+        universityName: resolvedUniName,
+        facultyId: resolvedFacultyId,
+        faculty: resolvedFacultyName,
+        departmentId: resolvedDeptId,
       },
     });
 
-    // Set secure HTTP session cookie
     response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
     return response;
   } catch (err: any) {
@@ -63,10 +98,6 @@ export async function POST(req: NextRequest) {
   }
 }
 
-/**
- * GET /api/auth/session
- * Checks whether the incoming request possesses a valid, unexpired session cookie.
- */
 export async function GET(req: NextRequest) {
   try {
     const sessionCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
@@ -89,21 +120,14 @@ export async function GET(req: NextRequest) {
         role: session.role,
         name: session.name,
         adminEmail: session.adminEmail,
+        universityId: session.universityId,
         universityName: session.universityName,
+        facultyId: session.facultyId,
         faculty: session.faculty,
+        departmentId: session.departmentId,
       },
     });
   } catch {
     return NextResponse.json({ authenticated: false });
   }
-}
-
-/**
- * DELETE /api/auth/session
- * Destroys the active session cookie.
- */
-export async function DELETE() {
-  const response = NextResponse.json({ success: true, message: "Logged out." });
-  response.cookies.delete(SESSION_COOKIE_NAME);
-  return response;
 }

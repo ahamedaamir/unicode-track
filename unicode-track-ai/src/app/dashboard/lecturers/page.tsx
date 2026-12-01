@@ -497,14 +497,15 @@ export default function LecturersPage() {
               {/* Department Dropdown */}
               <div>
                 <label className="block text-xs font-semibold text-foreground mb-1.5">
-                  Academic Department
+                  Academic Department <span className="text-rose-500">*</span>
                 </label>
                 <select
+                  required
                   value={departmentId}
                   onChange={(e) => setDepartmentId(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-border text-sm text-foreground bg-card focus:outline-none focus:ring-2 focus:ring-teal-200 focus:border-[#14B8A6]"
                 >
-                  <option value="">Select Faculty Department (Optional)...</option>
+                  <option value="">Select Faculty Department...</option>
                   {departments.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.name}
@@ -623,14 +624,6 @@ export default function LecturersPage() {
                   </button>
                 </div>
               </div>
-            </div>
-
-            {/* Warning requirement */}
-            <div className="p-3.5 rounded-xl bg-warning-soft border border-warning/30 text-xs text-warning flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
-              <p className="leading-relaxed">
-                <strong className="font-bold">Security Requirement:</strong> The lecturer must change this password during their first login before accessing the lecturer dashboard.
-              </p>
             </div>
 
             <Button

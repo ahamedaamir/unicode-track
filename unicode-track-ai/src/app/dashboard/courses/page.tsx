@@ -236,26 +236,6 @@ export default function CoursesPage() {
         ) : null}
       </div>
 
-      {/* Advisory Banner for Students */}
-      {isStudent && (
-        <div className="p-4 rounded-[16px] bg-teal-50/60 dark:bg-accent/10 border border-teal-200/80 dark:border-accent/30 text-xs text-teal-950 dark:text-accent flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0">
-              <GraduationCap className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="font-bold text-teal-900 dark:text-foreground">Enrolled Curriculum Cohort</p>
-              <p className="text-teal-700 dark:text-muted-foreground text-[11px] mt-0.5">
-                Displaying courses for <strong>Year {currentStudent?.academicYear || 1}, Semester {currentStudent?.semester || 1}</strong>.
-              </p>
-            </div>
-          </div>
-          <span className="text-[10px] font-mono text-teal-800 dark:text-accent bg-card px-2.5 py-1 rounded-md border border-teal-200 dark:border-accent/30 shrink-0 font-semibold">
-            Cohort: Year {currentStudent?.academicYear || 1} · Sem {currentStudent?.semester || 1}
-          </span>
-        </div>
-      )}
-
       {/* Advisory Banner for Lecturers */}
       {isLecturer && (
         <div className="p-4 rounded-[16px] bg-teal-50/60 border border-teal-200/80 text-xs text-teal-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">

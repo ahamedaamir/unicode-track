@@ -239,7 +239,7 @@ function LoginContent() {
               }
               setActiveRole("student");
               setActiveStudentEmail(trimmedEmail);
-              router.push("/dashboard/student");
+              router.push("/dashboard");
               return;
             } else {
               sessionStorage.setItem("unicodetrack_active_admin_email", trimmedEmail);

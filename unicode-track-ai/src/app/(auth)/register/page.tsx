@@ -141,13 +141,20 @@ export default function UniversityAdminRegisterPage() {
       }
     } catch {}
 
-    // 3. Check server-side email availability
+    // 3. Check server-side email & University+Faculty availability
     setIsLoading(true);
     try {
-      const res = await fetch(`/api/auth/check-email?email=${encodeURIComponent(trimmedEmail)}`);
+      const res = await fetch(
+        `/api/auth/check-email?email=${encodeURIComponent(trimmedEmail)}&universityName=${encodeURIComponent(formData.universityName.trim())}&faculty=${encodeURIComponent(formData.faculty.trim())}`
+      );
       const data = await res.json();
       if (data?.exists) {
         setStep1Errors({ email: data.message || `An account with email "${trimmedEmail}" already exists. Duplicate users cannot be created.` });
+        setIsLoading(false);
+        return;
+      }
+      if (data?.facultyTaken) {
+        setStep1Errors({ faculty: data.message || `This faculty under "${formData.universityName.trim()}" is already registered.` });
         setIsLoading(false);
         return;
       }
@@ -828,13 +835,6 @@ export default function UniversityAdminRegisterPage() {
                       {formData.email || "admin@university.edu"}
                     </p>
                   </div>
-                </div>
-
-                <div className="pt-3 border-t border-border flex items-center gap-2 text-[11px] text-accent bg-accent/10 p-2.5 rounded-[10px] border border-accent/20">
-                  <ShieldCheck className="w-4 h-4 text-accent shrink-0" />
-                  <span>
-                    Simulated client-side registration demo. Backend database and email routing will be configured in production.
-                  </span>
                 </div>
               </div>
 

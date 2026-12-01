@@ -10,13 +10,63 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- ==============================================================================
+-- 1.5 MULTI-UNIVERSITY / FACULTY HIERARCHY & SUPABASE AUTH IDENTITY
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS public.universities (
+    id VARCHAR(100) PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    normalized_name VARCHAR(255) NOT NULL UNIQUE,
+    location VARCHAR(255),
+    created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.faculties (
+    id VARCHAR(100) PRIMARY KEY,
+    university_id VARCHAR(100) NOT NULL REFERENCES public.universities(id) ON DELETE CASCADE,
+    name VARCHAR(255) NOT NULL,
+    normalized_name VARCHAR(255) NOT NULL,
+    location VARCHAR(255),
+    created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
+    UNIQUE(university_id, normalized_name)
+);
+
+CREATE TABLE IF NOT EXISTS public.user_profiles (
+    id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    email VARCHAR(255) NOT NULL,
+    normalized_email VARCHAR(255) NOT NULL UNIQUE,
+    role VARCHAR(20) NOT NULL CHECK (role IN ('admin', 'lecturer', 'student')),
+    faculty_id VARCHAR(100) NOT NULL REFERENCES public.faculties(id) ON DELETE CASCADE,
+    department_id VARCHAR(50),
+    full_name VARCHAR(255),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.faculty_admins (
+    id UUID PRIMARY KEY REFERENCES public.user_profiles(id) ON DELETE CASCADE,
+    faculty_id VARCHAR(100) NOT NULL UNIQUE REFERENCES public.faculties(id) ON DELETE CASCADE,
+    university_id VARCHAR(100) NOT NULL REFERENCES public.universities(id) ON DELETE CASCADE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    normalized_email VARCHAR(255) NOT NULL UNIQUE,
+    full_name VARCHAR(255),
+    status VARCHAR(30) DEFAULT 'Verified',
+    created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+);
+
+-- ==============================================================================
 -- 2. ACADEMIC STRUCTURE (Departments, Courses, Lecturers, Students)
 -- ==============================================================================
 
 -- 2.1 Departments Table
 CREATE TABLE IF NOT EXISTS public.departments (
     id VARCHAR(50) PRIMARY KEY,
-    name VARCHAR(255) NOT NULL UNIQUE,
+    name VARCHAR(255) NOT NULL,
+    faculty_id VARCHAR(100) REFERENCES public.faculties(id) ON DELETE CASCADE,
     admin_email VARCHAR(255),
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
@@ -29,7 +79,8 @@ CREATE TABLE IF NOT EXISTS public.courses (
     course_code VARCHAR(50),
     name VARCHAR(255) NOT NULL,
     course_name VARCHAR(255),
-    department_id VARCHAR(50),
+    department_id VARCHAR(50) REFERENCES public.departments(id) ON DELETE CASCADE,
+    faculty_id VARCHAR(100) REFERENCES public.faculties(id) ON DELETE CASCADE,
     academic_year INT DEFAULT 1 CHECK (academic_year IN (1, 2, 3, 4)),
     semester INT DEFAULT 1 CHECK (semester IN (1, 2)),
     admin_email VARCHAR(255),
@@ -39,16 +90,19 @@ CREATE TABLE IF NOT EXISTS public.courses (
 ALTER TABLE IF EXISTS public.courses ADD COLUMN IF NOT EXISTS course_code VARCHAR(50);
 ALTER TABLE IF EXISTS public.courses ADD COLUMN IF NOT EXISTS course_name VARCHAR(255);
 ALTER TABLE IF EXISTS public.courses ADD COLUMN IF NOT EXISTS department_id VARCHAR(50);
+ALTER TABLE IF EXISTS public.courses ADD COLUMN IF NOT EXISTS faculty_id VARCHAR(100);
 ALTER TABLE IF EXISTS public.courses ADD COLUMN IF NOT EXISTS academic_year INT DEFAULT 1;
 ALTER TABLE IF EXISTS public.courses ADD COLUMN IF NOT EXISTS semester INT DEFAULT 1;
 
 -- 2.3 Lecturers Table
 CREATE TABLE IF NOT EXISTS public.lecturers (
     id VARCHAR(100) PRIMARY KEY,
+    auth_user_id UUID UNIQUE REFERENCES public.user_profiles(id) ON DELETE SET NULL,
     name VARCHAR(255) NOT NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
     position VARCHAR(50) DEFAULT 'Senior' CHECK (position IN ('Senior', 'Probationary')),
-    department_id VARCHAR(50),
+    department_id VARCHAR(50) REFERENCES public.departments(id) ON DELETE CASCADE,
+    faculty_id VARCHAR(100) REFERENCES public.faculties(id) ON DELETE CASCADE,
     assigned_courses TEXT[] DEFAULT '{}',
     status VARCHAR(50) DEFAULT 'Active' CHECK (status IN ('Active', 'Pending First Login', 'Deactivated')),
     has_changed_default_password BOOLEAN DEFAULT FALSE,
@@ -58,16 +112,20 @@ CREATE TABLE IF NOT EXISTS public.lecturers (
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
+ALTER TABLE IF EXISTS public.lecturers ADD COLUMN IF NOT EXISTS auth_user_id UUID;
 ALTER TABLE IF EXISTS public.lecturers ADD COLUMN IF NOT EXISTS department_id VARCHAR(50);
+ALTER TABLE IF EXISTS public.lecturers ADD COLUMN IF NOT EXISTS faculty_id VARCHAR(100);
 ALTER TABLE IF EXISTS public.lecturers ADD COLUMN IF NOT EXISTS profile_photo_url TEXT;
 
 -- 2.4 Students Table (Supports custom string IDs & Supabase Auth UUIDs)
 CREATE TABLE IF NOT EXISTS public.students (
     id VARCHAR(100) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    auth_user_id UUID UNIQUE REFERENCES public.user_profiles(id) ON DELETE SET NULL,
     student_id VARCHAR(100) UNIQUE,
     full_name VARCHAR(255) NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
-    department_id VARCHAR(50),
+    department_id VARCHAR(50) REFERENCES public.departments(id) ON DELETE CASCADE,
+    faculty_id VARCHAR(100) REFERENCES public.faculties(id) ON DELETE CASCADE,
     department VARCHAR(255) NOT NULL DEFAULT 'Computer Science',
     academic_year SMALLINT CHECK (academic_year BETWEEN 1 AND 4) NOT NULL DEFAULT 1,
     semester SMALLINT CHECK (semester BETWEEN 1 AND 2) NOT NULL DEFAULT 1,
@@ -81,8 +139,10 @@ CREATE TABLE IF NOT EXISTS public.students (
 );
 
 -- Ensure student_id column and unique index exist for existing databases
+ALTER TABLE IF EXISTS public.students ADD COLUMN IF NOT EXISTS auth_user_id UUID;
 ALTER TABLE IF EXISTS public.students ADD COLUMN IF NOT EXISTS student_id VARCHAR(100);
 ALTER TABLE IF EXISTS public.students ADD COLUMN IF NOT EXISTS department_id VARCHAR(50);
+ALTER TABLE IF EXISTS public.students ADD COLUMN IF NOT EXISTS faculty_id VARCHAR(100);
 ALTER TABLE IF EXISTS public.students ADD COLUMN IF NOT EXISTS academic_year SMALLINT DEFAULT 1;
 ALTER TABLE IF EXISTS public.students ADD COLUMN IF NOT EXISTS semester SMALLINT DEFAULT 1;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_students_student_id ON public.students(student_id);

@@ -31,8 +31,6 @@ export async function middleware(req: NextRequest) {
     // Role-based URL navigation protection
     if (session.role === "student") {
       const isAllowedForStudent =
-        pathname === "/dashboard/student" ||
-        pathname.startsWith("/dashboard/student/") ||
         pathname === "/dashboard/projects" ||
         pathname.startsWith("/dashboard/projects/") ||
         pathname === "/dashboard/courses" ||
@@ -49,9 +47,9 @@ export async function middleware(req: NextRequest) {
         pathname === "/dashboard/profile" ||
         pathname === "/dashboard";
 
-      // If a student tries to navigate to admin-only management URLs, redirect to student workspace
+      // If a student tries to navigate to admin-only management URLs, redirect to dashboard
       if (!isAllowedForStudent) {
-        return NextResponse.redirect(new URL("/dashboard/student", req.url));
+        return NextResponse.redirect(new URL("/dashboard", req.url));
       }
     } else if (session.role === "lecturer") {
       const isAdminOnly =

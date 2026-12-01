@@ -1,131 +1,132 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import {
+  checkGlobalEmailAvailability,
+  checkUniversityFacultyAvailability,
+  createFacultyAdminHierarchy,
+  normalizeEmail,
+} from "@/lib/supabase/identity";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { universityName, faculty, location, email, password } = body;
+    const { universityName, faculty, location, email, password, fullName } = body;
 
-    const trimmedEmail = email?.trim().toLowerCase();
-    if (!trimmedEmail || !password) {
+    const trimmedEmail = normalizeEmail(email);
+    const trimmedUni = (universityName || "").trim();
+    const trimmedFaculty = (faculty || "Faculty of Computing").trim();
+
+    if (!trimmedEmail || !password || !trimmedUni) {
       return NextResponse.json(
-        { success: false, error: "Email and password are required." },
+        { success: false, error: "University name, email, and password are required." },
         { status: 400 }
       );
     }
 
     let userId: string | null = null;
+    let universityId: string | null = null;
+    let facultyId: string | null = null;
     let authCreated = false;
 
     if (isSupabaseConfigured()) {
-      try {
-        const adminClient = createAdminClient();
-        if (adminClient) {
-          // 1. Cross-Role Check: Verify email is not already in students table
-          const { data: stdMatch } = await adminClient
-            .from("students")
-            .select("id, email, full_name")
-            .ilike("email", trimmedEmail)
-            .maybeSingle();
-
-          if (stdMatch) {
-            return NextResponse.json(
-              {
-                success: false,
-                error: `A user with email '${trimmedEmail}' is already registered as a student (${stdMatch.full_name || "Enrolled Student"}). Duplicate users cannot be created.`,
-              },
-              { status: 400 }
-            );
-          }
-
-          // 2. Cross-Role Check: Verify email is not already in lecturers table
-          const { data: lecMatch } = await adminClient
-            .from("lecturers")
-            .select("id, email, name")
-            .ilike("email", trimmedEmail)
-            .maybeSingle();
-
-          if (lecMatch) {
-            return NextResponse.json(
-              {
-                success: false,
-                error: `A user with email '${trimmedEmail}' is already registered as a lecturer (${lecMatch.name || "Academic Lecturer"}). Duplicate users cannot be created.`,
-              },
-              { status: 400 }
-            );
-          }
-
-          // 3. Auth Check: Verify email does not already exist in Supabase Auth
-          const { data: existingUsers } = await adminClient.auth.admin.listUsers();
-          const existing = existingUsers?.users?.find(
-            (u) => (u.email || "").toLowerCase() === trimmedEmail
+      const adminClient = createAdminClient();
+      if (adminClient) {
+        // 1. Enforce One email = One account = One role across all tables & auth.users
+        const emailCheck = await checkGlobalEmailAvailability(adminClient, trimmedEmail);
+        if (emailCheck.taken) {
+          return NextResponse.json(
+            { success: false, error: emailCheck.message },
+            { status: 400 }
           );
-          if (existing) {
-            return NextResponse.json(
-              {
-                success: false,
-                error: `An administrator account with email '${trimmedEmail}' already exists. Duplicate users cannot be created.`,
-              },
-              { status: 400 }
-            );
-          }
-
-          // 4. Attempt to create the user with admin privileges and auto-confirmed email
-          const { data: userData, error: createError } = await adminClient.auth.admin.createUser({
-            email: trimmedEmail,
-            password,
-            email_confirm: true,
-            user_metadata: {
-              role: "admin",
-              university_name: universityName || "University",
-              faculty: faculty || "Faculty of Computing",
-              location: location || "",
-            },
-          });
-
-          if (!createError && userData?.user) {
-            userId = userData.user.id;
-            authCreated = true;
-          } else if (createError) {
-            return NextResponse.json(
-              {
-                success: false,
-                error: createError.message || "Failed to create administrator account",
-              },
-              { status: 400 }
-            );
-          }
-        } else {
-          // Fallback to regular signUp
-          const supabase = createClient();
-          const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-            email: trimmedEmail,
-            password,
-            options: {
-              data: {
-                role: "admin",
-                university_name: universityName || "University",
-              },
-            },
-          });
-          if (signUpError) {
-            return NextResponse.json(
-              { success: false, error: signUpError.message },
-              { status: 400 }
-            );
-          }
-          if (signUpData?.user) {
-            userId = signUpData.user.id;
-            authCreated = true;
-          }
         }
-      } catch (err: any) {
-        console.error("Supabase admin registration warning:", err?.message || err);
-        return NextResponse.json(
-          { success: false, error: err?.message || "Registration failed" },
-          { status: 500 }
+
+        // 2. Enforce Rule 1 & Rule 3: Same university + same faculty cannot register twice
+        const facCheck = await checkUniversityFacultyAvailability(
+          adminClient,
+          trimmedUni,
+          trimmedFaculty
         );
+        if (!facCheck.available) {
+          return NextResponse.json(
+            { success: false, error: facCheck.error },
+            { status: 400 }
+          );
+        }
+
+        // 3. Create Supabase Auth user
+        const { data: userData, error: createError } = await adminClient.auth.admin.createUser({
+          email: trimmedEmail,
+          password,
+          email_confirm: true,
+          user_metadata: {
+            role: "admin",
+            university_name: trimmedUni,
+            faculty: trimmedFaculty,
+            location: (location || "").trim(),
+            full_name: (fullName || `${trimmedUni} Administrator`).trim(),
+          },
+        });
+
+        if (createError || !userData?.user) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: createError?.message || "Failed to create administrator account.",
+            },
+            { status: 400 }
+          );
+        }
+
+        userId = userData.user.id;
+        authCreated = true;
+
+        // 4. Create relational hierarchy: universities -> faculties -> user_profiles -> faculty_admins
+        try {
+          const hierarchy = await createFacultyAdminHierarchy(adminClient, {
+            userId,
+            email: trimmedEmail,
+            universityName: trimmedUni,
+            facultyName: trimmedFaculty,
+            location,
+            fullName,
+          });
+          universityId = hierarchy.university.id;
+          facultyId = hierarchy.faculty.id;
+        } catch (hierErr: any) {
+          // Roll back auth.users if relational hierarchy insert failed
+          await adminClient.auth.admin.deleteUser(userId).catch(() => {});
+          return NextResponse.json(
+            {
+              success: false,
+              error: hierErr?.message || "Failed to register university & faculty.",
+            },
+            { status: 400 }
+          );
+        }
+      } else {
+        const supabase = createClient();
+        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+          email: trimmedEmail,
+          password,
+          options: {
+            data: {
+              role: "admin",
+              university_name: trimmedUni,
+              faculty: trimmedFaculty,
+            },
+          },
+        });
+        if (signUpError) {
+          return NextResponse.json(
+            { success: false, error: signUpError.message },
+            { status: 400 }
+          );
+        }
+        if (signUpData?.user) {
+          userId = signUpData.user.id;
+          authCreated = true;
+        }
       }
     }
 
@@ -136,7 +137,10 @@ export async function POST(req: NextRequest) {
         id: userId || `admin-${Date.now()}`,
         email: trimmedEmail,
         role: "admin",
-        universityName: universityName || "University",
+        universityId,
+        universityName: trimmedUni,
+        facultyId,
+        faculty: trimmedFaculty,
       },
     });
   } catch (err: any) {

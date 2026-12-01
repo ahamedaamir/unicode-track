@@ -884,9 +884,6 @@ export default function StudentsPage() {
               <h3 className="text-lg font-extrabold text-foreground">
                 Student Account Created!
               </h3>
-              <p className="text-xs text-muted-foreground">
-                The student account has been provisioned and is ready for initial onboarding.
-              </p>
             </div>
 
             {/* Confirmation Summary Card */}
@@ -944,14 +941,6 @@ export default function StudentsPage() {
                   )}
                 </div>
               </div>
-            </div>
-
-            {/* Mandatory Change Warning Notice */}
-            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-              <p className="leading-relaxed">
-                The student can use this email address and default password to sign in. The student should change the default password after their first login.
-              </p>
             </div>
 
             {/* Modal Buttons */}

@@ -711,26 +711,6 @@ export default function EnvironmentTestPage() {
     }
   };
 
-  const handleLoadMultiFileDemo = () => {
-    const demoFiles = DEFAULT_MULTI_FILE_DEMOS[selectedLang];
-    if (!demoFiles || demoFiles.length === 0) return;
-
-    if (confirm(`Load multi-file demo for ${currentLangConfig.name}? This loads 2-3 separate files that compile and link together.`)) {
-      setFilesMap((prev) => ({
-        ...prev,
-        [selectedLang]: demoFiles,
-      }));
-      setActiveFileIdMap((prev) => ({
-        ...prev,
-        [selectedLang]: demoFiles[0].id,
-      }));
-      setExecutionResult(null);
-      setTerminalHistory("");
-      setShowAiPrompt(false);
-      setAiDiagnosis(null);
-    }
-  };
-
   // Tab Key & Keyboard Shortcut Handling
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Tab") {
@@ -1016,21 +996,7 @@ export default function EnvironmentTestPage() {
       {/* 2. Code Workspace & Terminal Runner */}
       <div className="space-y-4 w-full">
         {/* Action Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleLoadMultiFileDemo}
-              className="px-3 py-1.5 rounded-[10px] text-xs font-semibold bg-accent-soft hover:bg-accent/20 text-accent border border-accent-border transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
-              title={`Load multi-file example for ${currentLangConfig.name} (e.g. 2 separate files)`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Multi-File Demo</span>
-            </button>
-            <span className="text-xs text-muted-foreground hidden sm:inline">
-              Supports multiple separate <code className="text-accent">{selectedLang === "c" ? ".c / .h" : selectedLang === "python" ? ".py" : ".java"}</code> files
-            </span>
-          </div>
-
+        <div className="flex flex-wrap items-center justify-end gap-2 w-full">
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowStdin(!showStdin)}

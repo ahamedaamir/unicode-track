@@ -31,7 +31,7 @@ import { useAdminData } from "@/context/AdminDataContext";
 // Batches list matching prototype
 const BATCHES = ["1.1", "1.2", "2.1", "2.2", "3.1", "3.2", "4.1", "4.2"] as const;
 
-// Official Courses catalogue
+// Official Courses fallback catalogue
 const COURSES = [
   { c: "ICT2132", n: "Software Engineering" },
   { c: "ICT2152", n: "Systems Analysis & Design" },
@@ -45,27 +45,64 @@ interface RequirementItem {
 
 interface TargetResult {
   m: number[];
+  ev?: string[];
   sum: string;
+  modelUsed?: string;
 }
 
 interface ProjectFile {
   name: string;
+  path: string;
   code: string;
+  language?: string;
+}
+
+interface TargetRepoCommit {
+  hash?: string;
+  shortHash?: string;
+  message: string;
+  author: string;
+  date?: string;
+  branch?: string;
+}
+
+interface GroupTargetData {
+  groupId: string;
+  targetName: string;
+  repoUrl: string;
+  branches: [string, number][];
+  commits: TargetRepoCommit[];
+  members: [string, number][];
+  docs: [string, string, boolean][];
+  files: ProjectFile[];
+  evaluationScore?: number;
+}
+
+interface LiveRepoCacheEntry {
+  loading: boolean;
+  error?: string;
+  repoUrl: string;
+  defaultBranch: string;
+  activeBranch: string;
+  branches: [string, number][];
+  commits: TargetRepoCommit[];
+  members: [string, number][];
+  files: ProjectFile[];
+  totalCommits: number;
+  lastSyncAt?: string;
 }
 
 interface EvaluationProject {
-  id: number;
+  id: string;
+  sourceProjectId: string;
   b: string; // batch
   c: string; // course code
   t: string; // title
+  description?: string;
   g: number; // 1 = group project, 0 = personal/individual project
   tg: string[]; // targets: group names or student index numbers
   fin: number; // 0 = not finalized (in New evaluation), 1 = finalized (in Finished)
-  repo: string; // GitHub repository link
-  branches: [string, number][]; // [branchName, commitCount]
-  members: [string, number][]; // [memberName, commitCount]
-  docs: [string, string, boolean][]; // [docTitle, docType, isUploaded]
-  files: ProjectFile[];
+  targetsData: Record<string, GroupTargetData>;
   reqs: RequirementItem[];
   res: Record<string, TargetResult>;
 }
@@ -78,28 +115,86 @@ const DEFAULT_REQUIREMENTS: RequirementItem[] = [
   { t: "Requirement coverage", m: 15 },
 ];
 
-const EVIDENCE_TEMPLATES = [
-  "Core features implemented and run correctly in sandbox environment",
-  "Readable modular structure, clean separation of concerns and logic",
-  "Tables, constraints and foreign key relations match proposal schema",
-  "Report covers architectural decisions, system defense and diagrams",
-  "Most project specification deliverables verified against criteria",
-];
-
-const DEFAULT_SUMMARY =
-  "Implements the proposed scope and matches the ER diagram and report. Error handling and testing are the main gaps.";
-
-function generateMarks(seed: number, reqs: RequirementItem[]): number[] {
-  return reqs.map((q, i) => Math.round(q.m * (0.68 + ((seed * 7 + i * 13) % 28) / 100)));
+function parseProjectRequirements(raw?: string): RequirementItem[] {
+  if (!raw || !raw.trim()) return DEFAULT_REQUIREMENTS;
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const parsed: RequirementItem[] = [];
+  for (const line of lines) {
+    const cleaned = line.replace(/^\d+[.)]\s*/, "").replace(/^[-*•]\s*/, "").trim();
+    if (!cleaned) continue;
+    const match = cleaned.match(/^(.*?)\s*\((\d+(?:\.\d+)?)\s*%?\s*(?:marks?)?\)$/i);
+    if (match) {
+      parsed.push({
+        t: match[1].trim() || "Requirement",
+        m: Math.max(0, Math.round(Number(match[2]) || 0)),
+      });
+    } else {
+      parsed.push({ t: cleaned, m: 20 });
+    }
+  }
+  return parsed.length > 0 ? parsed : DEFAULT_REQUIREMENTS;
 }
 
-// ----------------------------------------------------------------------------
-// INITIAL SEED PROJECTS WITH REPOSITORIES, TELEMETRY, DELIVERABLES & CODE
-// ----------------------------------------------------------------------------
-const INITIAL_PROJECTS: EvaluationProject[] = [];
+function serializeRequirements(reqs: RequirementItem[]) {
+  const clean = reqs.map((r, i) => `${i + 1}. ${r.t.trim() || "Requirement"}`).join("\n");
+  const withMarks = reqs
+    .map((r, i) => `${i + 1}. ${r.t.trim() || "Requirement"} (${Math.max(0, Number(r.m) || 0)}%)`)
+    .join("\n");
+  return { requirements: clean, requirementsContent: withMarks };
+}
+
+function normalizeGitHubHref(repoUrl: string): string {
+  const trimmed = (repoUrl || "").trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^github\.com\//i.test(trimmed)) return `https://${trimmed}`;
+  return `https://github.com/${trimmed.replace(/^\/+/, "")}`;
+}
+
+function formatRepoDisplay(repoUrl: string): string {
+  return (repoUrl || "")
+    .trim()
+    .replace(/^https?:\/\/(www\.)?/i, "")
+    .replace(/\.git$/i, "");
+}
+
+function flattenRepoFiles(nodes: any[]): ProjectFile[] {
+  const result: ProjectFile[] = [];
+  const walk = (list: any[]) => {
+    for (const node of list || []) {
+      if (node.type === "dir" && Array.isArray(node.children)) {
+        walk(node.children);
+      } else if (node.type === "file") {
+        result.push({
+          name: node.path || node.name,
+          path: node.path || node.name,
+          code: node.content || "",
+          language: node.language,
+        });
+      }
+    }
+  };
+  walk(nodes);
+  return result;
+}
+
+const CODE_FILE_PRIORITY = /\.(c|h|cpp|py|java|ts|tsx|js|jsx|sql|md)$/i;
 
 export default function EvaluationsAndMarksPage() {
-  const { courses: adminCourses, projects: adminProjects, groups: adminGroups, activeRole, showToast } = useAdminData();
+  const {
+    courses: adminCourses,
+    projects: adminProjects,
+    groups: adminGroups,
+    studentAssignments,
+    evaluations: adminEvaluations,
+    activeRole,
+    editProject,
+    saveEvaluation,
+    showToast,
+  } = useAdminData();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -110,63 +205,420 @@ export default function EvaluationsAndMarksPage() {
   const [tab, setTab] = useState<"new" | "fin">("new");
   const [selectedBatch, setSelectedBatch] = useState<string | null>(null);
   const [selectedCourse, setSelectedCourse] = useState<string | null>(null);
-  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedTarget, setSelectedTarget] = useState<string | null>(null);
   const [isFinalizeView, setIsFinalizeView] = useState<boolean>(false);
 
-  // File Code Inspector State
+  // File Code Inspector & Live GitHub Cache State
   const [activeFileIndex, setActiveFileIndex] = useState<number>(0);
+  const [loadingFilePath, setLoadingFilePath] = useState<string | null>(null);
+  const [liveRepoCache, setLiveRepoCache] = useState<Record<string, LiveRepoCacheEntry>>({});
 
   // AI Auto-Detect Runner State
   const [isRunnerActive, setIsRunnerActive] = useState<boolean>(false);
   const [detectedLanguage, setDetectedLanguage] = useState<string | null>(null);
   const [terminalOutput, setTerminalOutput] = useState<string>("$ \n");
 
-  // AI Evaluation Loading State (3-second loader)
+  // AI Evaluation Loading & Error State
   const [isLoadingAi, setIsLoadingAi] = useState<boolean>(false);
   const [evalLoadingStep, setEvalLoadingStep] = useState<string>("");
+  const [aiEvalError, setAiEvalError] = useState<string | null>(null);
 
   // Projects State
-  const [projectsList, setProjectsList] = useState<EvaluationProject[]>(INITIAL_PROJECTS);
-  // Synchronize real database projects from context
+  const [projectsList, setProjectsList] = useState<EvaluationProject[]>([]);
+
+  // Synchronize real database projects, groups, student assignments, and saved evaluations
   React.useEffect(() => {
-    if (adminProjects && adminProjects.length > 0) {
-      const mapped: EvaluationProject[] = adminProjects.map((p, idx) => {
+    if (!adminProjects || adminProjects.length === 0) {
+      setProjectsList([]);
+      return;
+    }
+
+    setProjectsList((prevList) => {
+      const prevMap = new Map(prevList.map((p) => [p.id, p]));
+
+      return adminProjects.map((p) => {
+        const prevProj = prevMap.get(p.id);
+        const isGroupProj = !(p.type === "Individual Project" || p.projectType === "individual");
         const projGroups = adminGroups.filter((g) => g.projectId === p.id);
-        const groupTargets = projGroups.map((g) => g.groupName || ("Group 0" + g.groupNumber));
+        const projAssignments = !isGroupProj
+          ? studentAssignments.filter((a) => a.projectId === p.id)
+          : [];
+
+        const targetsData: Record<string, GroupTargetData> = {};
+        const targetNames: string[] = [];
+
+        if (isGroupProj) {
+          projGroups.forEach((g) => {
+            const tName = g.groupName || `Group ${g.groupNumber}`;
+            targetNames.push(tName);
+            const delivs = g.deliverables || [];
+            const hasProposal =
+              delivs.some((d) => d.type === "proposal") ||
+              g.proposalStatus === "submitted" ||
+              g.proposalStatus === "approved";
+            const hasEr = delivs.some((d) => d.type === "er_diagram");
+            const hasReport = delivs.some((d) => d.type === "final_report");
+
+            targetsData[tName] = {
+              groupId: g.id,
+              targetName: tName,
+              repoUrl: g.repoUrl || "",
+              branches:
+                Array.isArray(g.branches) && g.branches.length > 0
+                  ? g.branches.map((b) => [b.name, b.commitCount || g.totalCommits || 0])
+                  : g.repoUrl
+                  ? [[g.defaultBranch || "main", g.totalCommits || 0]]
+                  : [],
+              commits: (g.commits || []).map((c) => ({
+                hash: c.hash,
+                shortHash: c.shortHash,
+                message: c.message,
+                author: c.author,
+                date: c.date,
+                branch: c.branch,
+              })),
+              members: (g.members || []).map((m) => [
+                m.studentId ? `${m.fullName} (${m.studentId})` : m.fullName,
+                m.commitsCount || 0,
+              ]),
+              docs: [
+                ["GitHub Repository", "REPO", Boolean(g.repoUrl)],
+                ["Project proposal", "PDF", hasProposal],
+                ["ER diagram", "PDF", hasEr],
+                ["Final report", "PDF", hasReport],
+              ],
+              files: [],
+              evaluationScore: g.evaluationScore,
+            };
+          });
+        } else {
+          if (projAssignments.length > 0) {
+            projAssignments.forEach((a) => {
+              const tName = `${a.studentName} (${a.studentId})`;
+              targetNames.push(tName);
+              const matchingMirrorGroup = projGroups.find(
+                (g) => g.workspaceId === a.workspaceId || g.id === a.id
+              );
+              const repoUrl = a.repoUrl || matchingMirrorGroup?.repoUrl || "";
+              const delivs = matchingMirrorGroup?.deliverables || [];
+              targetsData[tName] = {
+                groupId: matchingMirrorGroup?.id || a.id,
+                targetName: tName,
+                repoUrl,
+                branches: repoUrl
+                  ? [[a.defaultBranch || matchingMirrorGroup?.defaultBranch || "main", a.totalCommits || 0]]
+                  : [],
+                commits: [],
+                members: [[tName, a.totalCommits || 0]],
+                docs: [
+                  ["GitHub Repository", "REPO", Boolean(repoUrl)],
+                  [
+                    "Project proposal",
+                    "PDF",
+                    delivs.some((d) => d.type === "proposal") || a.proposalStatus === "submitted",
+                  ],
+                  ["ER diagram", "PDF", delivs.some((d) => d.type === "er_diagram")],
+                  ["Final report", "PDF", delivs.some((d) => d.type === "final_report")],
+                ],
+                files: [],
+                evaluationScore: a.evaluationScore ?? matchingMirrorGroup?.evaluationScore,
+              };
+            });
+          } else {
+            projGroups.forEach((g) => {
+              const tName = g.groupName || `Student ${g.groupNumber}`;
+              targetNames.push(tName);
+              targetsData[tName] = {
+                groupId: g.id,
+                targetName: tName,
+                repoUrl: g.repoUrl || "",
+                branches: g.repoUrl ? [[g.defaultBranch || "main", g.totalCommits || 0]] : [],
+                commits: [],
+                members: (g.members || []).map((m) => [m.fullName, m.commitsCount || 0]),
+                docs: [["GitHub Repository", "REPO", Boolean(g.repoUrl)]],
+                files: [],
+                evaluationScore: g.evaluationScore,
+              };
+            });
+          }
+        }
+
+        const parsedReqs = parseProjectRequirements(p.requirementsContent || p.requirements);
+        const activeReqs = prevProj?.reqs && prevProj.reqs.length > 0 ? prevProj.reqs : parsedReqs;
+
+        // Hydrate saved evaluations if not yet in prevProj.res
+        const mergedRes: Record<string, TargetResult> = { ...(prevProj?.res || {}) };
+        for (const tName of targetNames) {
+          if (!mergedRes[tName]) {
+            const tMeta = targetsData[tName];
+            const savedEval = adminEvaluations?.find(
+              (ev) => ev.projectId === p.id && ev.groupId === tMeta.groupId
+            );
+            if (savedEval) {
+              mergedRes[tName] = {
+                m: activeReqs.map((r, i) => {
+                  const crit =
+                    savedEval.criterionScores?.find(
+                      (c) => (c.criterionName || "").toLowerCase() === r.t.toLowerCase()
+                    ) || savedEval.criterionScores?.[i];
+                  return crit ? crit.finalScore ?? crit.aiScore ?? 0 : 0;
+                }),
+                ev: activeReqs.map((r, i) => {
+                  const crit =
+                    savedEval.criterionScores?.find(
+                      (c) => (c.criterionName || "").toLowerCase() === r.t.toLowerCase()
+                    ) || savedEval.criterionScores?.[i];
+                  return crit?.explanation || "";
+                }),
+                sum: savedEval.lecturerComments || savedEval.summary || "",
+              };
+            }
+          }
+        }
+
         return {
-          id: typeof p.id === "number" ? p.id : idx + 1,
+          id: p.id,
+          sourceProjectId: p.id,
           b: (p.academicYear || 1) + "." + (p.semester || 1),
           c: p.courseCode,
           t: p.title,
-          g: p.type === "Individual Project" || p.projectType === "individual" ? 0 : 1,
-          tg: groupTargets.length > 0 ? groupTargets : ["Group 1"],
-          fin: (p.status as string) === "Completed" || (p.status as string) === "Evaluated" ? 1 : 0,
-          repo: (p as any).githubRepo || (p as any).repoUrl || "",
-          branches: [["main", 0]],
-          members: [],
-          docs: [
-            ["Project proposal", "PDF", Boolean(p.assignmentFilePath)],
-            ["ER diagram", "PDF", Boolean(p.erDiagramRequired)],
-            ["Final report", "PDF", Boolean(p.finalReportRequired)],
-          ],
-          files: [],
-          reqs: DEFAULT_REQUIREMENTS,
-          res: {},
+          description: p.description,
+          g: isGroupProj ? 1 : 0,
+          tg: targetNames.length > 0 ? targetNames : ["Group 1"],
+          fin:
+            prevProj?.fin ??
+            ((p.status as string) === "Completed" ||
+            (p.status as string) === "Evaluated" ||
+            (p.status as string) === "Archived"
+              ? 1
+              : 0),
+          targetsData,
+          reqs: activeReqs,
+          res: mergedRes,
         };
       });
-      setProjectsList(mapped);
-    } else {
-      setProjectsList([]);
-    }
-  }, [adminProjects, adminGroups]);
+    });
+  }, [adminProjects, adminGroups, studentAssignments, adminEvaluations]);
 
   const [toastMessage, setToastMessage] = useState<string>("");
 
-  // Active Project Reference
+  // Active Project & Active Target Helpers
   const currentProject = useMemo(() => {
     return projectsList.find((p) => p.id === selectedProjectId) || null;
   }, [projectsList, selectedProjectId]);
+
+  const currentTargetData = useMemo(() => {
+    if (!currentProject || !selectedTarget) return null;
+    return currentProject.targetsData[selectedTarget] || null;
+  }, [currentProject, selectedTarget]);
+
+  const activeRepoCacheKey =
+    currentTargetData && currentTargetData.repoUrl
+      ? `${currentTargetData.groupId}::${currentTargetData.repoUrl}`
+      : "";
+
+  const activeLiveRepo = activeRepoCacheKey ? liveRepoCache[activeRepoCacheKey] : undefined;
+
+  const displayedFiles: ProjectFile[] = useMemo(() => {
+    if (activeLiveRepo?.files && activeLiveRepo.files.length > 0) {
+      return activeLiveRepo.files;
+    }
+    return currentTargetData?.files || [];
+  }, [activeLiveRepo, currentTargetData]);
+
+  const displayedBranches: [string, number][] = useMemo(() => {
+    if (activeLiveRepo?.branches && activeLiveRepo.branches.length > 0) {
+      return activeLiveRepo.branches;
+    }
+    return currentTargetData?.branches || [];
+  }, [activeLiveRepo, currentTargetData]);
+
+  const displayedCommits: TargetRepoCommit[] = useMemo(() => {
+    if (activeLiveRepo?.commits && activeLiveRepo.commits.length > 0) {
+      return activeLiveRepo.commits;
+    }
+    return currentTargetData?.commits || [];
+  }, [activeLiveRepo, currentTargetData]);
+
+  const displayedMembers: [string, number][] = useMemo(() => {
+    if (activeLiveRepo?.members && activeLiveRepo.members.length > 0) {
+      return activeLiveRepo.members;
+    }
+    return currentTargetData?.members || [];
+  }, [activeLiveRepo, currentTargetData]);
+
+  // Fetch single file content from GitHub API and cache it
+  const fetchFileCodeForTarget = async (
+    cacheKey: string,
+    repoUrl: string,
+    filePath: string,
+    branch?: string
+  ): Promise<string> => {
+    try {
+      setLoadingFilePath(filePath);
+      const url = `/api/github/repository?repoUrl=${encodeURIComponent(repoUrl)}&path=${encodeURIComponent(
+        filePath
+      )}${branch ? `&branch=${encodeURIComponent(branch)}` : ""}`;
+      const res = await fetch(url);
+      const json = await res.json();
+      const content = json?.success ? String(json.content || "") : `// Unable to load ${filePath}: ${json?.error || "Unknown error"}`;
+      setLiveRepoCache((prev) => {
+        const entry = prev[cacheKey];
+        if (!entry) return prev;
+        return {
+          ...prev,
+          [cacheKey]: {
+            ...entry,
+            files: entry.files.map((f) =>
+              f.path === filePath ? { ...f, code: content, language: json?.language || f.language } : f
+            ),
+          },
+        };
+      });
+      return content;
+    } catch (err: any) {
+      return `// Failed to fetch ${filePath}: ${err?.message || "Network error"}`;
+    } finally {
+      setLoadingFilePath((cur) => (cur === filePath ? null : cur));
+    }
+  };
+
+  // Fetch full repository tree, branches, commits & contributors when a target is opened
+  const loadTargetRepository = async (
+    groupId: string,
+    repoUrl: string,
+    branchOverride?: string,
+    forceRefresh = false
+  ) => {
+    if (!repoUrl) return;
+    const cacheKey = `${groupId}::${repoUrl}`;
+    const existing = liveRepoCache[cacheKey];
+    if (!forceRefresh && !branchOverride && existing && (existing.loading || existing.files.length > 0)) {
+      return;
+    }
+
+    setLiveRepoCache((prev) => ({
+      ...prev,
+      [cacheKey]: {
+        loading: true,
+        repoUrl,
+        defaultBranch: existing?.defaultBranch || "main",
+        activeBranch: branchOverride || existing?.activeBranch || "main",
+        branches: existing?.branches || [],
+        commits: existing?.commits || [],
+        members: existing?.members || [],
+        files: existing?.files || [],
+        totalCommits: existing?.totalCommits || 0,
+      },
+    }));
+
+    try {
+      const apiUrl = `/api/github/repository?repoUrl=${encodeURIComponent(repoUrl)}${
+        branchOverride ? `&branch=${encodeURIComponent(branchOverride)}` : ""
+      }`;
+      const res = await fetch(apiUrl, { cache: "no-store" });
+      const json = await res.json();
+      if (!res.ok || !json?.success || !json?.data) {
+        throw new Error(json?.error || "Failed to fetch repository details from GitHub.");
+      }
+
+      const data = json.data;
+      const defaultBranch = data.repository?.defaultBranch || "main";
+      const activeBranch = branchOverride || defaultBranch;
+      const branches: [string, number][] = (data.branches || []).map((b: any) => [
+        b.name,
+        b.commitCount ?? 0,
+      ]);
+      const commits: TargetRepoCommit[] = (data.commits || []).map((c: any) => ({
+        hash: c.hash,
+        shortHash: c.shortHash,
+        message: c.message,
+        author: c.author,
+        date: c.date,
+        branch: c.branch || activeBranch,
+      }));
+      const flatFiles = flattenRepoFiles(data.files || []).sort((a, b) => {
+        const aCode = CODE_FILE_PRIORITY.test(a.name) ? 0 : 1;
+        const bCode = CODE_FILE_PRIORITY.test(b.name) ? 0 : 1;
+        if (aCode !== bCode) return aCode - bCode;
+        return a.name.localeCompare(b.name);
+      });
+
+      const liveContributors: [string, number][] =
+        Array.isArray(data.contributors) && data.contributors.length > 0
+          ? data.contributors.map((c: any) => [c.name || c.login, c.contributions || 0])
+          : [];
+
+      setLiveRepoCache((prev) => ({
+        ...prev,
+        [cacheKey]: {
+          loading: false,
+          repoUrl,
+          defaultBranch,
+          activeBranch,
+          branches,
+          commits,
+          members: liveContributors,
+          files: flatFiles,
+          totalCommits: data.totalCommits || commits.length || 0,
+          lastSyncAt: new Date().toISOString(),
+        },
+      }));
+
+      // Automatically prefetch the primary source file so code viewer & Run button are ready
+      const firstCodeFile = flatFiles.find((f) => CODE_FILE_PRIORITY.test(f.name)) || flatFiles[0];
+      if (firstCodeFile) {
+        setActiveFileIndex(flatFiles.indexOf(firstCodeFile));
+        if (!firstCodeFile.code) {
+          fetchFileCodeForTarget(cacheKey, repoUrl, firstCodeFile.path, activeBranch);
+        }
+      }
+    } catch (err: any) {
+      setLiveRepoCache((prev) => ({
+        ...prev,
+        [cacheKey]: {
+          loading: false,
+          error: err?.message || "Could not load GitHub repository.",
+          repoUrl,
+          defaultBranch: "main",
+          activeBranch: branchOverride || "main",
+          branches: existing?.branches || [],
+          commits: existing?.commits || [],
+          members: existing?.members || [],
+          files: existing?.files || [],
+          totalCommits: existing?.totalCommits || 0,
+        },
+      }));
+    }
+  };
+
+  // Auto-load GitHub data whenever a group/student detail page opens
+  useEffect(() => {
+    if (currentTargetData?.repoUrl) {
+      loadTargetRepository(currentTargetData.groupId, currentTargetData.repoUrl);
+    }
+    setAiEvalError(null);
+  }, [currentTargetData?.groupId, currentTargetData?.repoUrl]);
+
+  // Auto-load selected file code when lecturer clicks a file in the file tree
+  useEffect(() => {
+    const selectedFile = displayedFiles[activeFileIndex];
+    if (
+      selectedFile &&
+      !selectedFile.code &&
+      activeRepoCacheKey &&
+      currentTargetData?.repoUrl &&
+      loadingFilePath !== selectedFile.path
+    ) {
+      fetchFileCodeForTarget(
+        activeRepoCacheKey,
+        currentTargetData.repoUrl,
+        selectedFile.path,
+        activeLiveRepo?.activeBranch
+      );
+    }
+  }, [activeFileIndex, displayedFiles, activeRepoCacheKey]);
 
   // Projects filtered by current tab (new = unfinished, fin = finalized)
   const activeTabProjects = useMemo(() => {
@@ -178,7 +630,7 @@ export default function EvaluationsAndMarksPage() {
     tab?: "new" | "fin";
     b?: string | null;
     c?: string | null;
-    pid?: number | null;
+    pid?: string | null;
     tgt?: string | null;
     fin?: boolean;
     toast?: string;
@@ -193,6 +645,8 @@ export default function EvaluationsAndMarksPage() {
     setActiveFileIndex(0);
     setIsRunnerActive(false);
     setDetectedLanguage(null);
+    setAiEvalError(null);
+    setTerminalOutput("$ \n");
   };
 
   // Target Total Calculation Helper
@@ -207,60 +661,103 @@ export default function EvaluationsAndMarksPage() {
   };
 
   // --------------------------------------------------------------------------
-  // AI AUTO-DETECT LANGUAGE & RUN IN SANDBOX
+  // AI AUTO-DETECT LANGUAGE & RUN IN SANDBOX (USING REAL GITHUB SOURCE FILES)
   // --------------------------------------------------------------------------
   const runProjectWithAiAutoDetect = async () => {
-    if (!currentProject || !currentProject.files.length) return;
+    if (!currentProject || !currentTargetData) return;
+
+    const files = displayedFiles;
+    if (!files.length) {
+      setTerminalOutput(
+        currentTargetData.repoUrl
+          ? "$ No runnable source files found in this GitHub repository.\n"
+          : "$ No GitHub repository has been submitted by this student/group yet.\n"
+      );
+      return;
+    }
 
     setIsRunnerActive(true);
     setTerminalOutput(
-      `$ [UniCodeTrack AI Detective]: Inspecting repository files...\n`
+      `$ [UniCodeTrack AI Detective]: Inspecting repository files (${files
+        .slice(0, 12)
+        .map((f) => f.name)
+        .join(", ")})...\n`
     );
 
-    // 1. Analyze files to infer language (AI thinking simulation)
-    const files = currentProject.files;
-    const hasC = files.some((f) => f.name.endsWith(".c") || f.name.endsWith(".h"));
-    const hasPy = files.some((f) => f.name.endsWith(".py"));
-    const hasJava = files.some((f) => f.name.endsWith(".java"));
+    const hasC = files.some((f) => /\.(c|h)$/i.test(f.name));
+    const hasPy = files.some((f) => /\.py$/i.test(f.name));
+    const hasJava = files.some((f) => /\.java$/i.test(f.name));
 
-    let langName = "C";
-    let endpoint = "/api/code/run-c";
-    let commandStr = "gcc -O2 -std=c11 -Wall main.c -o program.exe && ./program.exe";
-    let primaryFile = files.find((f) => f.name === "main.c") || files[0];
+    let langName = "";
+    let endpoint = "";
+    let commandStr = "";
+    let primaryFile: ProjectFile | undefined;
 
-    if (hasPy) {
+    if (hasC) {
+      langName = "C";
+      endpoint = "/api/code/run-c";
+      primaryFile =
+        files.find((f) => /(^|\/)main\.c$/i.test(f.name)) ||
+        files.find((f) => /\.c$/i.test(f.name)) ||
+        files[0];
+      commandStr = `gcc -O2 -std=c11 -Wall ${primaryFile.name} -o program.exe && ./program.exe`;
+    } else if (hasPy) {
       langName = "Python 3";
       endpoint = "/api/code/run-python";
-      commandStr = "py -u main.py";
-      primaryFile = files.find((f) => f.name === "main.py") || files[0];
+      primaryFile =
+        files.find((f) => /(^|\/)(main|app)\.py$/i.test(f.name)) ||
+        files.find((f) => /\.py$/i.test(f.name)) ||
+        files[0];
+      commandStr = `py -u ${primaryFile.name}`;
     } else if (hasJava) {
       langName = "Java (OpenJDK 25)";
       endpoint = "/api/code/run-java";
-      commandStr = "javac Main.java && java Main";
-      primaryFile = files.find((f) => f.name === "Main.java") || files[0];
+      primaryFile =
+        files.find((f) => /(^|\/)Main\.java$/i.test(f.name)) ||
+        files.find((f) => /\.java$/i.test(f.name)) ||
+        files[0];
+      commandStr = `javac ${primaryFile.name} && java ${primaryFile.name.split("/").pop()?.replace(/\.java$/i, "") || "Main"}`;
+    } else {
+      const detectedExts = Array.from(
+        new Set(files.map((f) => f.name.split(".").pop()?.toLowerCase()).filter(Boolean))
+      ).slice(0, 6);
+      setDetectedLanguage(detectedExts.join(", ").toUpperCase() || "Web / Other");
+      setTerminalOutput(
+        `$ Inspected ${files.length} repository files (${detectedExts.join(", ")}).\n` +
+          `$ Sandbox execution currently supports C (.c), Python (.py), and Java (.java) entrypoints.\n` +
+          `$ You can inspect all files above and click "Evaluate with AI" to grade the full repository with Gemini AI.\n`
+      );
+      setIsRunnerActive(false);
+      return;
     }
 
     setDetectedLanguage(langName);
 
-    // Step 2: Display AI analysis in terminal
-    await new Promise((r) => setTimeout(r, 600));
+    let sourceCode = primaryFile.code;
+    if (!sourceCode && activeRepoCacheKey && currentTargetData.repoUrl) {
+      sourceCode = await fetchFileCodeForTarget(
+        activeRepoCacheKey,
+        currentTargetData.repoUrl,
+        primaryFile.path,
+        activeLiveRepo?.activeBranch
+      );
+    }
 
     const initialLog =
-      `$ [UniCodeTrack AI Detective]: Inspected files (${files.map((f) => f.name).join(", ")})\n` +
-      `$ Inferred Target Runtime: ${langName}\n` +
+      `$ [UniCodeTrack AI Detective]: Selected entry file ${primaryFile.name}\n` +
+      `$ Runtime: ${langName}\n` +
       `$ ${commandStr}\n` +
       `Compiling and executing in sandbox...\n\n`;
 
     setTerminalOutput(initialLog);
 
-    // Step 3: Call runtime execution sandbox API
     try {
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          sourceCode: primaryFile.code,
-          filename: primaryFile.name,
+          sourceCode: sourceCode || "",
+          filename: primaryFile.name.split("/").pop() || primaryFile.name,
         }),
       });
 
@@ -294,94 +791,222 @@ export default function EvaluationsAndMarksPage() {
   };
 
   // --------------------------------------------------------------------------
-  // AI EVALUATION: 3-SECOND LOADER WITH AI CRITERIA MATCHING
+  // LIVE GEMINI AI EVALUATION AGAINST LECTURER REQUIREMENTS & STUDENT SUBMISSION
   // --------------------------------------------------------------------------
-  const runAiEvaluation = () => {
-    if (!currentProject || !selectedTarget) return;
+  const runAiEvaluation = async () => {
+    if (!currentProject || !selectedTarget || !currentTargetData) return;
 
     setIsLoadingAi(true);
-    setEvalLoadingStep("Reading proposal and checking requirement scope…");
+    setAiEvalError(null);
+    setEvalLoadingStep("Gathering student repository code, branches, commits & deliverables…");
 
-    setTimeout(() => {
-      setEvalLoadingStep("Scanning repository files and C code…");
-    }, 1000);
+    try {
+      // Prefetch up to 6 key source files so Gemini evaluates actual code
+      const candidateFiles = displayedFiles
+        .filter((f) => CODE_FILE_PRIORITY.test(f.name))
+        .slice(0, 6);
+      const sourceFilesPayload: Array<{ name: string; content: string }> = [];
 
-    setTimeout(() => {
-      setEvalLoadingStep("Comparing database ER diagram with final report…");
-    }, 2000);
+      for (const file of candidateFiles) {
+        let code = file.code;
+        if (!code && activeRepoCacheKey && currentTargetData.repoUrl) {
+          code = await fetchFileCodeForTarget(
+            activeRepoCacheKey,
+            currentTargetData.repoUrl,
+            file.path,
+            activeLiveRepo?.activeBranch
+          );
+        }
+        if (code) {
+          sourceFilesPayload.push({ name: file.name, content: code });
+        }
+      }
 
-    setTimeout(() => {
-      const targetIndex = currentProject.tg.indexOf(selectedTarget);
-      const generated = generateMarks(
-        targetIndex + currentProject.id * 3,
-        currentProject.reqs
-      );
+      setEvalLoadingStep("Evaluating requirements against submitted code & deliverables with Gemini AI…");
 
-      setProjectsList((prevList) => {
-        return prevList.map((p) => {
+      const res = await fetch("/api/ai/evaluate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: currentProject.sourceProjectId,
+          groupId: currentTargetData.groupId,
+          projectTitle: currentProject.t,
+          courseCode: currentProject.c,
+          projectType: currentProject.g ? "group" : "individual",
+          requirements: currentProject.reqs.map((r) => ({ title: r.t, maxMarks: r.m })),
+          repoUrl: currentTargetData.repoUrl,
+          branches: displayedBranches.map(([name, commitsCount]) => ({ name, commitsCount })),
+          commits: displayedCommits.slice(0, 15).map((c) => ({
+            sha: c.shortHash || c.hash,
+            message: c.message,
+            author: c.author,
+            date: c.date,
+          })),
+          memberContributions: displayedMembers.map(([name, commitsCount]) => ({
+            name,
+            commitsCount,
+          })),
+          deliverablesSummary: currentTargetData.docs.map(([title, , uploaded]) => ({
+            title,
+            uploaded,
+          })),
+          sourceFiles: sourceFilesPayload,
+          filesSummary: displayedFiles.map((f) => f.name),
+          executionOutput: terminalOutput !== "$ \n" ? terminalOutput : undefined,
+          proposalText: currentProject.description,
+        }),
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json?.success || !json?.evaluation) {
+        throw new Error(json?.error || "Gemini AI evaluation failed.");
+      }
+
+      const evalData = json.evaluation;
+      const aiMarks: number[] = currentProject.reqs.map((reqItem, idx) => {
+        const crit =
+          evalData.criteriaScores?.find(
+            (c: any) => String(c.criterion || "").toLowerCase() === reqItem.t.toLowerCase()
+          ) || evalData.criteriaScores?.[idx];
+        return Math.max(0, Math.min(reqItem.m, Math.round(Number(crit?.awardedMarks ?? 0))));
+      });
+      const aiEvidence: string[] = currentProject.reqs.map((reqItem, idx) => {
+        const crit =
+          evalData.criteriaScores?.find(
+            (c: any) => String(c.criterion || "").toLowerCase() === reqItem.t.toLowerCase()
+          ) || evalData.criteriaScores?.[idx];
+        return String(crit?.feedback || "").trim() || "Checked against submitted project artifacts.";
+      });
+      const aiSummary = String(evalData.summary || "").trim() || "Evaluated by Gemini AI.";
+      const totalScore = aiMarks.reduce((a, b) => a + b, 0);
+      const totalMax = currentProject.reqs.reduce((a, r) => a + (Number(r.m) || 0), 0) || 100;
+
+      setProjectsList((prevList) =>
+        prevList.map((p) => {
           if (p.id === currentProject.id) {
             return {
               ...p,
               res: {
                 ...p.res,
                 [selectedTarget]: {
-                  m: generated,
-                  sum: DEFAULT_SUMMARY,
+                  m: aiMarks,
+                  ev: aiEvidence,
+                  sum: aiSummary,
+                  modelUsed: evalData.modelUsed,
                 },
               },
             };
           }
           return p;
-        });
+        })
+      );
+
+      const nowIso = new Date().toISOString();
+      saveEvaluation({
+        id: `eval-${currentProject.sourceProjectId}-${currentTargetData.groupId}`,
+        projectId: currentProject.sourceProjectId,
+        groupId: currentTargetData.groupId,
+        groupName: selectedTarget,
+        rubricId: `rubric-${currentProject.sourceProjectId}`,
+        version: 1,
+        commitSha: displayedCommits[0]?.shortHash || displayedCommits[0]?.hash || "HEAD",
+        repoUrl: currentTargetData.repoUrl || "",
+        status: "ai_completed",
+        totalScore,
+        maxScore: totalMax,
+        percentage: Math.round((totalScore / totalMax) * 100),
+        aiModel: evalData.modelUsed || "gemini-3.5-flash",
+        summary: aiSummary,
+        lecturerComments: aiSummary,
+        criterionScores: currentProject.reqs.map((r, i) => ({
+          id: `cs-${currentTargetData.groupId}-${i}`,
+          criterionId: `req-${i}`,
+          criterionName: r.t,
+          maxMarks: r.m,
+          aiScore: aiMarks[i] ?? 0,
+          lecturerScore: aiMarks[i] ?? 0,
+          finalScore: aiMarks[i] ?? 0,
+          percentage: r.m > 0 ? Math.round(((aiMarks[i] ?? 0) / r.m) * 100) : 0,
+          explanation: aiEvidence[i] || "",
+          evidence: [],
+          suggestions: [],
+        })),
+        requirementsCoverage: currentProject.reqs.map((r, i) => ({
+          requirement: r.t,
+          status:
+            (aiMarks[i] ?? 0) >= r.m * 0.75
+              ? "Implemented"
+              : (aiMarks[i] ?? 0) > 0
+              ? "Partial"
+              : "Missing",
+          explanation: aiEvidence[i] || "",
+        })),
+        generalSuggestions: Array.isArray(evalData.discrepancies) ? evalData.discrepancies : [],
+        evaluatedAt: nowIso,
+        createdAt: nowIso,
+        updatedAt: nowIso,
       });
 
+      showToast("Gemini AI evaluation completed and marks populated!", "success");
+    } catch (err: any) {
+      const msg = err?.message || "Failed to evaluate with Gemini AI.";
+      setAiEvalError(msg);
+      showToast(msg, "error");
+    } finally {
       setIsLoadingAi(false);
       setEvalLoadingStep("");
-    }, 3000);
+    }
   };
 
   // --------------------------------------------------------------------------
-  // REQUIREMENTS MANAGEMENT: EDIT, ADD, REMOVE, UPDATE WEIGHTS
+  // REQUIREMENTS MANAGEMENT: EDIT, ADD, REMOVE, UPDATE WEIGHTS & PERSIST TO PROJECT
   // --------------------------------------------------------------------------
+  const persistProjectRequirements = (sourceProjectId: string, updatedReqs: RequirementItem[]) => {
+    const serialized = serializeRequirements(updatedReqs);
+    editProject(sourceProjectId, serialized);
+    fetch("/api/projects", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectId: sourceProjectId,
+        requirements: serialized.requirements,
+        requirementsContent: serialized.requirementsContent,
+      }),
+    }).catch(() => {});
+  };
+
   const handleUpdateReqTitle = (reqIdx: number, newTitle: string) => {
     if (!currentProject || currentProject.fin) return;
+    const updatedReqs = [...currentProject.reqs];
+    updatedReqs[reqIdx] = { ...updatedReqs[reqIdx], t: newTitle };
     setProjectsList((prev) =>
-      prev.map((p) => {
-        if (p.id === currentProject.id) {
-          const updatedReqs = [...p.reqs];
-          updatedReqs[reqIdx] = { ...updatedReqs[reqIdx], t: newTitle };
-          return { ...p, reqs: updatedReqs };
-        }
-        return p;
-      })
+      prev.map((p) => (p.id === currentProject.id ? { ...p, reqs: updatedReqs } : p))
     );
+    persistProjectRequirements(currentProject.sourceProjectId, updatedReqs);
   };
 
   const handleUpdateReqMark = (reqIdx: number, newMark: number) => {
     if (!currentProject || currentProject.fin) return;
+    const updatedReqs = [...currentProject.reqs];
+    updatedReqs[reqIdx] = { ...updatedReqs[reqIdx], m: newMark };
     setProjectsList((prev) =>
-      prev.map((p) => {
-        if (p.id === currentProject.id) {
-          const updatedReqs = [...p.reqs];
-          updatedReqs[reqIdx] = { ...updatedReqs[reqIdx], m: newMark };
-          return { ...p, reqs: updatedReqs };
-        }
-        return p;
-      })
+      prev.map((p) => (p.id === currentProject.id ? { ...p, reqs: updatedReqs } : p))
     );
+    persistProjectRequirements(currentProject.sourceProjectId, updatedReqs);
   };
 
   const handleAddRequirement = () => {
     if (!currentProject || currentProject.fin) return;
+    const updatedReqs = [...currentProject.reqs, { t: "New Requirement", m: 10 }];
     setProjectsList((prev) =>
       prev.map((p) => {
         if (p.id === currentProject.id) {
-          const updatedReqs = [...p.reqs, { t: "New Requirement", m: 10 }];
           const updatedRes: Record<string, TargetResult> = {};
           Object.entries(p.res).forEach(([tKey, tVal]) => {
             updatedRes[tKey] = {
               ...tVal,
-              m: [...tVal.m, 8],
+              m: [...tVal.m, 0],
+              ev: [...(tVal.ev || []), "Pending re-evaluation for newly added requirement."],
             };
           });
           return { ...p, reqs: updatedReqs, res: updatedRes };
@@ -389,19 +1014,21 @@ export default function EvaluationsAndMarksPage() {
         return p;
       })
     );
+    persistProjectRequirements(currentProject.sourceProjectId, updatedReqs);
   };
 
   const handleDeleteRequirement = (reqIdx: number) => {
     if (!currentProject || currentProject.fin || currentProject.reqs.length <= 1) return;
+    const updatedReqs = currentProject.reqs.filter((_, idx) => idx !== reqIdx);
     setProjectsList((prev) =>
       prev.map((p) => {
         if (p.id === currentProject.id) {
-          const updatedReqs = p.reqs.filter((_, idx) => idx !== reqIdx);
           const updatedRes: Record<string, TargetResult> = {};
           Object.entries(p.res).forEach(([tKey, tVal]) => {
             updatedRes[tKey] = {
               ...tVal,
               m: tVal.m.filter((_, idx) => idx !== reqIdx),
+              ev: tVal.ev ? tVal.ev.filter((_, idx) => idx !== reqIdx) : undefined,
             };
           });
           return { ...p, reqs: updatedReqs, res: updatedRes };
@@ -409,6 +1036,7 @@ export default function EvaluationsAndMarksPage() {
         return p;
       })
     );
+    persistProjectRequirements(currentProject.sourceProjectId, updatedReqs);
   };
 
   // --------------------------------------------------------------------------
@@ -486,16 +1114,13 @@ export default function EvaluationsAndMarksPage() {
       y += 6;
 
       doc.setFontSize(9);
-      doc.text(
-        `Repository: github.com/${project.repo}  |  Generated: ${new Date().toLocaleDateString()}`,
-        14,
-        y
-      );
+      doc.text(`Generated: ${new Date().toLocaleDateString()}`, 14, y);
       y += 12;
 
       // Group or Student evaluations
       project.tg.forEach((targetName) => {
         const result = project.res[targetName];
+        const tRepo = project.targetsData[targetName]?.repoUrl;
         if (y > 230) {
           doc.addPage();
           y = 20;
@@ -504,7 +1129,12 @@ export default function EvaluationsAndMarksPage() {
         doc.setFontSize(13);
         const total = calculateTotalMarks(result);
         doc.text(`${targetName}   —   Total Score: ${total} / 100`, 14, y);
-        y += 7;
+        y += 6;
+        if (tRepo) {
+          doc.setFontSize(9);
+          doc.text(`Repository: ${tRepo}`, 14, y);
+          y += 5;
+        }
 
         doc.setFontSize(10);
         project.reqs.forEach((q, i) => {
@@ -788,6 +1418,7 @@ export default function EvaluationsAndMarksPage() {
         <div className="proj-grid">
           {currentProject.tg.map((targetName) => {
             const targetResult = currentProject.res[targetName];
+            const targetInfo = currentProject.targetsData[targetName];
             const isEvaluated = Boolean(targetResult);
             const totalScore = calculateTotalMarks(targetResult);
 
@@ -803,6 +1434,11 @@ export default function EvaluationsAndMarksPage() {
                 <span className={`proj-tag ${isEvaluated ? "ok" : "no"}`}>
                   {isEvaluated ? "Evaluated" : "Pending"}
                 </span>
+                {targetInfo?.repoUrl && (
+                  <span className="text-[11px] font-mono text-teal-400 block mt-1.5 truncate">
+                    {formatRepoDisplay(targetInfo.repoUrl)}
+                  </span>
+                )}
               </div>
             );
           })}
@@ -818,6 +1454,20 @@ export default function EvaluationsAndMarksPage() {
   const renderDetailView = () => {
     if (!currentProject || !selectedTarget) return null;
 
+    const targetMeta = currentProject.targetsData[selectedTarget];
+    const targetRepoUrl = targetMeta?.repoUrl || "";
+    const targetRepoHref = normalizeGitHubHref(targetRepoUrl);
+    const totalCommitsCount =
+      activeLiveRepo?.totalCommits ??
+      (displayedBranches.length > 0
+        ? displayedBranches.reduce((a, b) => a + b[1], 0)
+        : 0);
+    const maxCommitBar = Math.max(
+      1,
+      ...displayedBranches.map((b) => b[1]),
+      ...displayedMembers.map((m) => m[1])
+    );
+
     const isReadOnly = Boolean(currentProject.fin);
     const targetResult = currentProject.res[selectedTarget];
     const totalRequirementMarks = currentProject.reqs.reduce((a, q) => a + (Number(q.m) || 0), 0);
@@ -830,7 +1480,7 @@ export default function EvaluationsAndMarksPage() {
         <b className="text-base text-foreground block">Requirements</b>
         <p className="text-xs text-muted-foreground my-1 mb-3">
           Set when the project was created. Edits apply to every{" "}
-          {isGroup ? "group" : "student"} in this project.
+          {isGroup ? "group" : "student"} in this project and save automatically.
         </p>
 
         <div className="space-y-2">
@@ -891,32 +1541,40 @@ export default function EvaluationsAndMarksPage() {
     const rightColumn = (
       <div className="proj-card">
         <div className="proj-row mb-3">
-          <b className="text-base text-foreground">Evaluation</b>
+          <b className="text-base text-foreground">Evaluation (Gemini AI)</b>
           <span className="proj-sp"></span>
           {targetResult && (
             <span className="proj-tag ok" style={{ margin: 0 }}>
-              {currentTotalScore} / 100
+              {currentTotalScore} / {totalRequirementMarks}
             </span>
           )}
         </div>
 
+        {aiEvalError && (
+          <div className="mb-3 p-3 rounded-[10px] bg-red-950/40 border border-red-500/30 text-red-300 text-xs flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+            <span>{aiEvalError}</span>
+          </div>
+        )}
+
         {isLoadingAi ? (
           <div className="py-6 text-center space-y-3 animate-in fade-in-50">
             <p className="text-xs text-accent font-mono">
-              {evalLoadingStep || "Checking requirements against code, ER diagram and reports…"}
+              {evalLoadingStep || "Checking requirements against code, commits and deliverables…"}
             </p>
             <button className="proj-btn p text-xs font-semibold px-4 py-2 opacity-85 cursor-not-allowed">
               <span className="sp2"></span>
-              Evaluating with AI Engine…
+              Evaluating with Gemini AI…
             </button>
           </div>
         ) : !targetResult ? (
           <div className="py-6 space-y-3">
             <p className="text-xs text-muted-foreground leading-relaxed">
-              The AI engine compares each requirement with this{" "}
-              {isGroup ? "group" : "student"}&apos;s code and reports, then suggests marks.
+              Gemini AI inspects each lecturer requirement against this{" "}
+              {isGroup ? "group" : "student"}&apos;s uploaded GitHub code, commits, deliverables, and execution output, then assigns marks.
             </p>
-            <button className="proj-btn p text-xs font-semibold" onClick={runAiEvaluation}>
+            <button className="proj-btn p text-xs font-semibold flex items-center gap-1.5" onClick={runAiEvaluation}>
+              <Sparkles className="w-3.5 h-3.5" />
               Evaluate with AI
             </button>
           </div>
@@ -927,7 +1585,7 @@ export default function EvaluationsAndMarksPage() {
                 <tr className="border-b border-border text-muted-foreground">
                   <th className="py-2 px-1">Requirement</th>
                   <th className="py-2 px-1 text-center">Mark</th>
-                  <th className="py-2 px-1">Evidence</th>
+                  <th className="py-2 px-1">Gemini AI Evidence</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -947,7 +1605,7 @@ export default function EvaluationsAndMarksPage() {
                       <span className="text-muted-foreground text-xs font-mono">/ {req.m}</span>
                     </td>
                     <td className="py-2 px-1 text-muted-foreground text-[11px] font-mono">
-                      {EVIDENCE_TEMPLATES[i % EVIDENCE_TEMPLATES.length]}
+                      {targetResult.ev?.[i] || "Checked against submitted repository artifacts."}
                     </td>
                   </tr>
                 ))}
@@ -973,7 +1631,7 @@ export default function EvaluationsAndMarksPage() {
                   onClick={runAiEvaluation}
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  Re-evaluate
+                  Re-evaluate with Gemini AI
                 </button>
               </div>
             )}
@@ -1008,38 +1666,63 @@ export default function EvaluationsAndMarksPage() {
         <h1 className="text-2xl font-bold text-white tracking-tight">
           {selectedTarget} · {currentProject.t}
         </h1>
-        <p className="sub text-sm text-muted-foreground mb-4 flex items-center gap-1.5 flex-wrap">
+        <div className="sub text-sm text-muted-foreground mb-4 flex items-center gap-2 flex-wrap">
           <span>Linked repository:</span>
-          <a
-            href={`https://github.com/${currentProject.repo}`}
-            target="_blank"
-            rel="noreferrer"
-            className="font-mono text-teal-400 hover:underline flex items-center gap-1"
-          >
-            <span>github.com/{currentProject.repo}</span>
-            <ExternalLink className="w-3 h-3 text-teal-400" />
-          </a>
-        </p>
+          {targetRepoUrl ? (
+            <>
+              <a
+                href={targetRepoHref}
+                target="_blank"
+                rel="noreferrer"
+                className="font-mono text-teal-400 hover:underline flex items-center gap-1"
+              >
+                <span>{formatRepoDisplay(targetRepoUrl)}</span>
+                <ExternalLink className="w-3 h-3 text-teal-400" />
+              </a>
+              <button
+                type="button"
+                onClick={() =>
+                  targetMeta &&
+                  loadTargetRepository(targetMeta.groupId, targetRepoUrl, activeLiveRepo?.activeBranch, true)
+                }
+                disabled={activeLiveRepo?.loading}
+                className="proj-btn text-[11px] py-0.5 px-2 flex items-center gap-1"
+              >
+                <RotateCcw className={`w-3 h-3 ${activeLiveRepo?.loading ? "animate-spin" : ""}`} />
+                {activeLiveRepo?.loading ? "Syncing..." : "Refresh Repo"}
+              </button>
+            </>
+          ) : (
+            <span className="text-amber-400 text-xs font-medium">
+              Not yet uploaded by {isGroup ? "this group" : "this student"}
+            </span>
+          )}
+        </div>
+
+        {activeLiveRepo?.error && (
+          <div className="mb-4 p-3 rounded-[12px] bg-amber-950/30 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>GitHub sync notice: {activeLiveRepo.error}</span>
+          </div>
+        )}
 
         {/* 1. Repository Stats Grid */}
         <div className="proj-stats">
           <div className="proj-card">
-            <b>{currentProject.branches.length}</b>
+            <b>{displayedBranches.length}</b>
             <span>Branches</span>
           </div>
           <div className="proj-card">
-            <b>
-              {currentProject.branches.reduce((a, b) => a + b[1], 0)}
-            </b>
+            <b>{totalCommitsCount}</b>
             <span>Total commits</span>
           </div>
           <div className="proj-card">
-            <b>{isGroup ? currentProject.members.length : 1}</b>
+            <b>{isGroup ? Math.max(displayedMembers.length, targetMeta?.members.length || 0) : 1}</b>
             <span>{isGroup ? "Contributors" : "Contributor"}</span>
           </div>
           <div className="proj-card">
-            <b>1 h ago</b>
-            <span>Last activity</span>
+            <b>{displayedCommits[0]?.date ? new Date(displayedCommits[0].date).toLocaleDateString() : "—"}</b>
+            <span>Latest commit</span>
           </div>
         </div>
 
@@ -1047,43 +1730,98 @@ export default function EvaluationsAndMarksPage() {
         <div className="proj-two mb-4">
           <div className="proj-card">
             <b className="text-base text-white">Branches</b>
-            {currentProject.branches.map((bItem) => (
-              <div key={bItem[0]} className="mt-3">
-                <div className="proj-row">
-                  <span className="font-mono text-xs text-slate-200">{bItem[0]}</span>
-                  <span className="proj-sp"></span>
-                  <span className="text-xs text-muted-foreground">{bItem[1]} commits</span>
-                </div>
-                <div className="proj-bar">
-                  <i style={{ width: `${(bItem[1] / 42) * 100}%` }}></i>
-                </div>
-              </div>
-            ))}
+            {displayedBranches.length === 0 ? (
+              <p className="text-xs text-muted-foreground mt-3">
+                {targetRepoUrl ? "Loading branches..." : "No repository linked yet."}
+              </p>
+            ) : (
+              displayedBranches.map((bItem) => {
+                const isSelectedBranch = (activeLiveRepo?.activeBranch || activeLiveRepo?.defaultBranch) === bItem[0];
+                return (
+                  <div
+                    key={bItem[0]}
+                    onClick={() =>
+                      targetMeta &&
+                      targetRepoUrl &&
+                      loadTargetRepository(targetMeta.groupId, targetRepoUrl, bItem[0], true)
+                    }
+                    className={`mt-3 cursor-pointer rounded-md p-1.5 -mx-1.5 transition-colors ${
+                      isSelectedBranch ? "bg-accent/10 border border-accent/30" : "hover:bg-muted/40"
+                    }`}
+                  >
+                    <div className="proj-row">
+                      <span className="font-mono text-xs text-slate-200 flex items-center gap-1.5">
+                        <GitBranch className="w-3 h-3 text-teal-400" />
+                        {bItem[0]}
+                      </span>
+                      <span className="proj-sp"></span>
+                      <span className="text-xs text-muted-foreground">{bItem[1]} commits</span>
+                    </div>
+                    <div className="proj-bar">
+                      <i style={{ width: `${Math.min(100, Math.round((bItem[1] / maxCommitBar) * 100))}%` }}></i>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
 
           <div className="proj-card">
             <b className="text-base text-white">
               {isGroup ? "Commits per member" : "Member Commits"}
             </b>
-            {currentProject.members.map((mItem) => (
-              <div key={mItem[0]} className="mt-3">
-                <div className="proj-row">
-                  <span className="text-xs font-medium text-slate-200">{mItem[0]}</span>
-                  <span className="proj-sp"></span>
-                  <span className="text-xs text-muted-foreground">{mItem[1]} commits</span>
+            {displayedMembers.length === 0 ? (
+              <p className="text-xs text-muted-foreground mt-3">
+                {targetRepoUrl ? "No contributor commit counts recorded yet." : "No repository linked yet."}
+              </p>
+            ) : (
+              displayedMembers.map((mItem) => (
+                <div key={mItem[0]} className="mt-3">
+                  <div className="proj-row">
+                    <span className="text-xs font-medium text-slate-200">{mItem[0]}</span>
+                    <span className="proj-sp"></span>
+                    <span className="text-xs text-muted-foreground">{mItem[1]} commits</span>
+                  </div>
+                  <div className="proj-bar">
+                    <i style={{ width: `${Math.min(100, Math.round((mItem[1] / maxCommitBar) * 100))}%` }}></i>
+                  </div>
                 </div>
-                <div className="proj-bar">
-                  <i style={{ width: `${(mItem[1] / 42) * 100}%` }}></i>
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
+
+        {/* 2b. Recent Commits History */}
+        {displayedCommits.length > 0 && (
+          <>
+            <div className="proj-sec">
+              Recent Commits ({activeLiveRepo?.activeBranch || activeLiveRepo?.defaultBranch || "main"})
+            </div>
+            <div className="proj-card mb-6 max-h-56 overflow-y-auto divide-y divide-border">
+              {displayedCommits.slice(0, 15).map((commit, idx) => (
+                <div key={commit.hash || idx} className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <p className="text-foreground font-medium truncate">{commit.message}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {commit.author}
+                      {commit.date ? ` · ${new Date(commit.date).toLocaleString()}` : ""}
+                    </p>
+                  </div>
+                  {commit.shortHash && (
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-muted border border-border text-teal-400 shrink-0">
+                      {commit.shortHash}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
 
         {/* 3. Deliverables Status */}
         <div className="proj-sec">Deliverables</div>
         <div className="proj-row mb-6">
-          {currentProject.docs.map((d) => (
+          {(targetMeta?.docs || []).map((d) => (
             <div key={d[0]} className="proj-card proj-doc" style={{ minWidth: 210 }}>
               <div className="proj-ic">{d[1]}</div>
               <div>
@@ -1097,21 +1835,39 @@ export default function EvaluationsAndMarksPage() {
         </div>
 
         {/* 4. Code & Files Inspection on the Same Platform */}
-        <div className="proj-sec">Project Source Files (Read-only)</div>
+        <div className="proj-sec">
+          Project Source Files (Read-only)
+          {activeLiveRepo?.activeBranch ? ` · ${activeLiveRepo.activeBranch}` : ""}
+        </div>
         <div className="proj-ws mb-6">
           <div className="proj-tree">
-            {currentProject.files.map((file, idx) => (
-              <div
-                key={file.name}
-                className={activeFileIndex === idx ? "on" : ""}
-                onClick={() => setActiveFileIndex(idx)}
-              >
-                {file.name}
+            {displayedFiles.length === 0 ? (
+              <div className="text-xs text-muted-foreground p-2">
+                {activeLiveRepo?.loading
+                  ? "Fetching files from GitHub..."
+                  : targetRepoUrl
+                  ? "No files found in repository."
+                  : "Waiting for student GitHub URL."}
               </div>
-            ))}
+            ) : (
+              displayedFiles.map((file, idx) => (
+                <div
+                  key={file.path || file.name}
+                  className={activeFileIndex === idx ? "on" : ""}
+                  onClick={() => setActiveFileIndex(idx)}
+                >
+                  {file.name}
+                </div>
+              ))
+            )}
           </div>
           <pre className="proj-pre">
-            {currentProject.files[activeFileIndex]?.code || "// No file selected"}
+            {loadingFilePath && displayedFiles[activeFileIndex]?.path === loadingFilePath
+              ? `// Loading ${loadingFilePath} from GitHub...`
+              : displayedFiles[activeFileIndex]?.code ||
+                (displayedFiles[activeFileIndex]
+                  ? "// Click file or wait for content fetch..."
+                  : "// No repository file selected")}
           </pre>
         </div>
 

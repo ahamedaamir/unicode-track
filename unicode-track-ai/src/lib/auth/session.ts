@@ -11,8 +11,11 @@ export interface SessionPayload {
   role: "admin" | "lecturer" | "student";
   name?: string;
   adminEmail?: string;
+  universityId?: string;
   universityName?: string;
+  facultyId?: string;
   faculty?: string;
+  departmentId?: string;
   exp: number; // Expiration timestamp in milliseconds
 }
 

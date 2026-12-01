@@ -416,105 +416,104 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     } catch { }
   }, []);
 
-  // Sync real database tables from Supabase on mount
+  // Sync faculty-isolated departments, courses, lecturers, and students via /api/academic
+  const syncAcademicFromServer = async () => {
+    if (typeof window === "undefined") return;
+    try {
+      const res = await fetch("/api/academic", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data?.success || !data?.supabaseConfigured) return;
+
+      if (Array.isArray(data.departments)) {
+        const dbDepts: Department[] = data.departments.map((d: any) => ({
+          id: d.id,
+          name: d.name,
+          createdAt: d.created_at ? d.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
+          adminEmail: d.admin_email || data.adminEmail || "admin@university.edu",
+        }));
+        setMasterDepartments((prev) => {
+          const map = new Map(prev.map((item) => [item.id, item]));
+          dbDepts.forEach((d) => map.set(d.id, { ...map.get(d.id), ...d }));
+          return Array.from(map.values());
+        });
+      }
+
+      if (Array.isArray(data.courses)) {
+        const dbCourses: Course[] = data.courses.map((c: any) => ({
+          id: c.id,
+          code: c.course_code || c.code,
+          name: c.course_name || c.name,
+          departmentId: c.department_id,
+          academicYear: (Number(c.academic_year || c.academicYear || 1) || 1) as 1 | 2 | 3 | 4,
+          semester: (Number(c.semester || 1) || 1) as 1 | 2,
+          createdAt: c.created_at ? c.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
+          adminEmail: c.admin_email || data.adminEmail || "admin@university.edu",
+        }));
+        setMasterCourses((prev) => {
+          const map = new Map(prev.map((item) => [item.id, item]));
+          dbCourses.forEach((c) => map.set(c.id, { ...map.get(c.id), ...c }));
+          return Array.from(map.values());
+        });
+      }
+
+      if (Array.isArray(data.lecturers)) {
+        const dbLecturers: Lecturer[] = data.lecturers.map((l: any) => ({
+          id: l.id,
+          name: l.name,
+          email: l.email,
+          position: l.position || "Senior",
+          departmentId: l.department_id || undefined,
+          assignedCourses: l.assigned_courses || [],
+          status: l.status || "Active",
+          hasChangedDefaultPassword: Boolean(l.has_changed_default_password),
+          defaultPassword: l.default_password || "",
+          createdAt: l.created_at ? l.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
+          adminEmail: l.admin_email || data.adminEmail || "",
+        }));
+        setMasterLecturers((prev) => {
+          const map = new Map(prev.map((item) => [item.id, item]));
+          dbLecturers.forEach((l) => map.set(l.id, { ...map.get(l.id), ...l }));
+          return Array.from(map.values());
+        });
+      }
+
+      if (Array.isArray(data.students)) {
+        const dbStudents: Student[] = data.students.map((s: any) => ({
+          id: s.student_id || s.id,
+          studentId: s.student_id,
+          fullName: s.full_name,
+          email: s.email,
+          departmentId: s.department_id || "",
+          academicYear: s.academic_year || 1,
+          semester: s.semester || 1,
+          defaultPassword: s.default_password || "",
+          profilePhotoUrl: s.profile_photo_url || null,
+          accountStatus: s.account_status || "active",
+          mustChangePassword: Boolean(s.must_change_password),
+          createdAt: s.created_at ? s.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
+          adminEmail: s.admin_email || data.adminEmail || "admin@university.edu",
+        }));
+        setMasterStudents((prev) => {
+          const map = new Map(prev.map((item) => [item.id, item]));
+          dbStudents.forEach((s) => map.set(s.id, { ...map.get(s.id), ...s }));
+          return Array.from(map.values());
+        });
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    syncAcademicFromServer();
+  }, [activeRole, activeAdminEmail, activeLecturerEmail, activeStudentEmail]);
+
+  // Sync secondary project/group tables from Supabase on mount
   useEffect(() => {
     if (typeof window === "undefined" || !isSupabaseConfigured()) return;
     try {
       const supabase = createClient();
 
-      // 1. Fetch departments
-      supabase.from("departments").select("*").then(({ data, error }) => {
-        if (!error && data && data.length > 0) {
-          setMasterDepartments((prev) => {
-            const dbDepts = data.map((d: any) => ({
-              id: d.id,
-              name: d.name,
-              createdAt: d.created_at ? d.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
-              adminEmail: d.admin_email || "admin@university.edu",
-            }));
-            const map = new Map(prev.map((item) => [item.id, item]));
-            dbDepts.forEach((d: Department) => map.set(d.id, { ...map.get(d.id), ...d }));
-            return Array.from(map.values());
-          });
-        }
-      });
-
-      // 2. Fetch courses
-      supabase.from("courses").select("*").then(({ data, error }) => {
-        if (!error && data && data.length > 0) {
-          setMasterCourses((prev) => {
-            const dbCourses = data.map((c: any) => ({
-              id: c.id,
-              code: c.course_code || c.code,
-              name: c.course_name || c.name,
-              departmentId: c.department_id,
-              academicYear: (Number(c.academic_year || c.academicYear || 1) || 1) as 1 | 2 | 3 | 4,
-              semester: (Number(c.semester || 1) || 1) as 1 | 2,
-              createdAt: c.created_at ? c.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
-              adminEmail: c.admin_email || "admin@university.edu",
-            }));
-            const map = new Map(prev.map((item) => [item.id, item]));
-            dbCourses.forEach((c: Course) => map.set(c.id, { ...map.get(c.id), ...c }));
-            return Array.from(map.values());
-          });
-        }
-      });
-
-      // 3. Fetch lecturers from Supabase
-      supabase.from("lecturers").select("*").then(({ data, error }) => {
-        if (!error && data && data.length > 0) {
-          const dbLecturers: Lecturer[] = data
-            .map((l: any) => ({
-              id: l.id,
-              name: l.name,
-              email: l.email,
-              position: l.position || "Senior",
-              assignedCourses: l.assigned_courses || [],
-              status: l.status || "Active",
-              hasChangedDefaultPassword: Boolean(l.has_changed_default_password),
-              defaultPassword: l.default_password || "",
-              createdAt: l.created_at ? l.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
-              adminEmail: l.admin_email || "",
-            }));
-          if (dbLecturers.length > 0) {
-            setMasterLecturers((prev) => {
-              const map = new Map(prev.map((item) => [item.id, item]));
-              dbLecturers.forEach((l) => map.set(l.id, { ...map.get(l.id), ...l }));
-              return Array.from(map.values());
-            });
-          }
-        }
-      });
-
-      // 4. Fetch students from Supabase
-      supabase.from("students").select("*").then(({ data, error }) => {
-        if (!error && data && data.length > 0) {
-          const dbStudents: Student[] = data.map((s: any) => ({
-            id: s.student_id || s.id,
-            studentId: s.student_id,
-            fullName: s.full_name,
-            email: s.email,
-            departmentId: s.department_id || "",
-            academicYear: s.academic_year || 1,
-            semester: s.semester || 1,
-            defaultPassword: s.default_password || "",
-            profilePhotoUrl: s.profile_photo_url || null,
-            accountStatus: s.account_status || "active",
-            mustChangePassword: Boolean(s.must_change_password),
-            createdAt: s.created_at ? s.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
-            adminEmail: s.admin_email || "admin@university.edu",
-          }));
-          if (dbStudents.length > 0) {
-            setMasterStudents((prev) => {
-              const map = new Map(prev.map((item) => [item.id, item]));
-              dbStudents.forEach((s) => map.set(s.id, { ...map.get(s.id), ...s }));
-              return Array.from(map.values());
-            });
-          }
-        }
-      });
-
-      // 5. Fetch projects
+      // Fetch projects
       supabase.from("projects").select("*").then(({ data, error }) => {
         if (!error && data && data.length > 0) {
           const dbProjects: Project[] = data.map((p: any) => {
@@ -720,6 +719,50 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
                   ...existing,
                   ...dbP,
                   adminEmail: dbP.adminEmail || existing?.adminEmail || "admin@university.edu",
+                });
+              }
+              return Array.from(map.values());
+            });
+          }
+
+          if (data.success && Array.isArray(data.groups) && data.groups.length > 0) {
+            setGroups((prev) => {
+              const map = new Map(prev.map((g) => [g.id, g]));
+              for (const dbG of data.groups as ProjectGroup[]) {
+                const existing = map.get(dbG.id);
+                map.set(dbG.id, {
+                  ...existing,
+                  ...dbG,
+                  repoUrl: dbG.repoUrl || existing?.repoUrl,
+                  repoName: dbG.repoName || existing?.repoName,
+                  repoOwner: dbG.repoOwner || existing?.repoOwner,
+                  defaultBranch: dbG.defaultBranch || existing?.defaultBranch || "main",
+                  repoStatus: dbG.repoUrl ? "connected" : existing?.repoStatus || dbG.repoStatus || "disconnected",
+                  totalCommits: dbG.totalCommits || existing?.totalCommits || 0,
+                  members: (dbG.members && dbG.members.length > 0 ? dbG.members : existing?.members) || [],
+                  deliverables: existing?.deliverables,
+                  branches: existing?.branches,
+                  commits: existing?.commits,
+                  proposal: existing?.proposal,
+                });
+              }
+              return Array.from(map.values());
+            });
+          }
+
+          if (data.success && Array.isArray(data.assignments) && data.assignments.length > 0) {
+            setStudentAssignments((prev) => {
+              const map = new Map(prev.map((a) => [a.id, a]));
+              for (const dbA of data.assignments as ProjectStudentAssignment[]) {
+                const existing = map.get(dbA.id);
+                map.set(dbA.id, {
+                  ...existing,
+                  ...dbA,
+                  repoUrl: dbA.repoUrl || existing?.repoUrl,
+                  repoName: dbA.repoName || existing?.repoName,
+                  repoOwner: dbA.repoOwner || existing?.repoOwner,
+                  defaultBranch: dbA.defaultBranch || existing?.defaultBranch || "main",
+                  repoStatus: dbA.repoUrl ? "connected" : existing?.repoStatus || dbA.repoStatus || "disconnected",
                 });
               }
               return Array.from(map.values());
@@ -962,6 +1005,31 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     return updated;
   };
 
+  const syncAcademicRequest = async (
+    method: "POST" | "PATCH" | "DELETE",
+    payload: Record<string, any> | { entity: string; id: string }
+  ) => {
+    try {
+      const url =
+        method === "DELETE"
+          ? `/api/academic?entity=${encodeURIComponent(payload.entity)}&id=${encodeURIComponent(payload.id)}`
+          : "/api/academic";
+      const res = await fetch(url, {
+        method,
+        headers: method === "DELETE" ? undefined : { "Content-Type": "application/json" },
+        body: method === "DELETE" ? undefined : JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok || json?.success === false) {
+        if (json?.error) showToast(json.error, "error");
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   // ==========================================
   // Department Actions (Admin Only)
   // ==========================================
@@ -989,18 +1057,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     const updatedActs = addActivity("created new department", trimmed, "department");
     persist(updatedDepts, masterCourses, masterLecturers, masterStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        supabase.from("departments").insert({
-          id: newDept.id,
-          name: newDept.name,
-          admin_email: newDept.adminEmail,
-        }).then(({ error }) => {
-          if (error) logSupabaseNotice("insert department", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("POST", { entity: "department", data: newDept });
     showToast(`Department "${trimmed}" created successfully!`, "success");
     return { success: true };
   };
@@ -1025,14 +1082,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     const updatedActs = addActivity("updated department name to", trimmed, "department");
     persist(updatedDepts, masterCourses, masterLecturers, masterStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        supabase.from("departments").update({ name: trimmed }).eq("id", id).then(({ error }) => {
-          if (error) logSupabaseNotice("update department", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("PATCH", { entity: "department", id, updates: { name: trimmed } });
     showToast(`Department updated to "${trimmed}"`, "success");
     return { success: true };
   };
@@ -1045,14 +1095,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     const updatedActs = addActivity("deleted department", dept?.name || id, "department");
     persist(updatedDepts, masterCourses, masterLecturers, masterStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        supabase.from("departments").delete().eq("id", id).then(({ error }) => {
-          if (error) logSupabaseNotice("delete department", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("DELETE", { entity: "department", id });
     showToast(`Department "${dept?.name}" removed`, "info");
   };
 
@@ -1080,14 +1123,18 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: `Course Code "${trimmedCode}" already exists in your faculty` };
     }
 
-    const deptObj = departmentId ? masterDepartments.find((d) => d.id === departmentId) : undefined;
+    const resolvedDeptId = departmentId || (departments.length > 0 ? departments[0].id : undefined);
+    if (!resolvedDeptId) {
+      return { success: false, error: "Please create a department first before adding courses." };
+    }
+    const deptObj = masterDepartments.find((d) => d.id === resolvedDeptId);
 
     const newCourse: Course = {
       id: `crs-${Date.now()}`,
       code: trimmedCode,
       name: trimmedName,
-      departmentId: departmentId || (masterDepartments.length > 0 ? masterDepartments[0].id : undefined),
-      departmentName: deptObj?.name || (masterDepartments.length > 0 ? masterDepartments[0].name : undefined),
+      departmentId: resolvedDeptId,
+      departmentName: deptObj?.name,
       academicYear,
       semester,
       createdAt: new Date().toISOString().split("T")[0],
@@ -1098,24 +1145,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     const updatedActs = addActivity("added course", `${trimmedCode}: ${trimmedName} (Year ${academicYear}, Sem ${semester})`, "course");
     persist(masterDepartments, updatedCourses, masterLecturers, masterStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        supabase.from("courses").insert({
-          id: newCourse.id,
-          code: newCourse.code,
-          course_code: newCourse.code,
-          name: newCourse.name,
-          course_name: newCourse.name,
-          department_id: newCourse.departmentId,
-          academic_year: newCourse.academicYear,
-          semester: newCourse.semester,
-          admin_email: newCourse.adminEmail,
-        }).then(({ error }) => {
-          if (error) logSupabaseNotice("insert course", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("POST", { entity: "course", data: newCourse });
     showToast(`Course "${trimmedCode} - ${trimmedName}" (Year ${academicYear}, Sem ${semester}) added successfully!`, "success");
     return { success: true };
   };
@@ -1161,22 +1191,11 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     const updatedActs = addActivity("updated course details for", trimmedCode, "course");
     persist(masterDepartments, updatedCourses, masterLecturers, masterStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        supabase.from("courses").update({
-          code: trimmedCode,
-          course_code: trimmedCode,
-          name: trimmedName,
-          course_name: trimmedName,
-          department_id: departmentId,
-          academic_year: academicYear,
-          semester: semester,
-        }).eq("id", id).then(({ error }) => {
-          if (error) logSupabaseNotice("update course", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("PATCH", {
+      entity: "course",
+      id,
+      updates: { code: trimmedCode, name: trimmedName, departmentId, academicYear, semester },
+    });
     showToast(`Course ${trimmedCode} updated`, "success");
     return { success: true };
   };
@@ -1189,14 +1208,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     const updatedActs = addActivity("deleted course", crs?.code || id, "course");
     persist(masterDepartments, updatedCourses, masterLecturers, masterStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        supabase.from("courses").delete().eq("id", id).then(({ error }) => {
-          if (error) logSupabaseNotice("delete course", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("DELETE", { entity: "course", id });
     showToast(`Course "${crs?.code}" removed`, "info");
   };
 
@@ -1298,12 +1310,17 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: check.message || `A user with email "${trimmedEmail}" already exists` };
     }
 
+    const resolvedDeptId = data.departmentId || departments[0]?.id;
+    if (!resolvedDeptId) {
+      return { success: false, error: "Please create a department first. Every lecturer belongs to a department in their faculty." };
+    }
+
     const newLecturer: Lecturer = {
       id: `lec-${Date.now()}`,
       name: trimmedName,
       email: trimmedEmail,
       position: data.position,
-      departmentId: data.departmentId,
+      departmentId: resolvedDeptId,
       assignedCourses: data.assignedCourses || [],
       status: "Pending First Login",
       hasChangedDefaultPassword: false,
@@ -1321,24 +1338,11 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     );
     persist(masterDepartments, masterCourses, updatedLecturers, masterStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        supabase.from("lecturers").insert({
-          id: newLecturer.id,
-          name: newLecturer.name,
-          email: newLecturer.email,
-          position: newLecturer.position,
-          assigned_courses: newLecturer.assignedCourses,
-          status: newLecturer.status,
-          default_password: newLecturer.defaultPassword,
-          has_changed_default_password: false,
-          admin_email: newLecturer.adminEmail,
-        }).then(({ error }) => {
-          if (error) logSupabaseNotice("insert lecturer", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("POST", { entity: "lecturer", data: newLecturer }).then((ok) => {
+      if (!ok) {
+        setMasterLecturers((prev) => prev.filter((l) => l.id !== newLecturer.id));
+      }
+    });
 
     showToast(`Lecturer account created for ${trimmedName}!`, "success");
     return { success: true, lecturer: newLecturer };
@@ -1373,20 +1377,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     const updatedActs = addActivity("updated lecturer record", updates.name || lec.name, "lecturer");
     persist(masterDepartments, masterCourses, updatedLecturers, masterStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        const payload: any = {};
-        if (updates.name) payload.name = updates.name;
-        if (updates.email) payload.email = updates.email;
-        if (updates.position) payload.position = updates.position;
-        if (updates.assignedCourses) payload.assigned_courses = updates.assignedCourses;
-        if (updates.status) payload.status = updates.status;
-        supabase.from("lecturers").update(payload).eq("id", id).then(({ error }) => {
-          if (error) logSupabaseNotice("update lecturer", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("PATCH", { entity: "lecturer", id, updates });
 
     showToast("Lecturer details updated successfully", "success");
     return { success: true };
@@ -1409,14 +1400,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     );
     persist(masterDepartments, masterCourses, updatedLecturers, masterStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        supabase.from("lecturers").update({ status: nextStatus }).eq("id", id).then(({ error }) => {
-          if (error) logSupabaseNotice("toggle lecturer status", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("PATCH", { entity: "lecturer", id, updates: { status: nextStatus } });
 
     showToast(`Lecturer ${lec.name} is now ${nextStatus}`, nextStatus === "Active" ? "success" : "info");
   };
@@ -1429,14 +1413,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     const updatedActs = addActivity("removed lecturer account", lec?.name || id, "lecturer");
     persist(masterDepartments, masterCourses, updatedLecturers, masterStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        supabase.from("lecturers").delete().eq("id", id).then(({ error }) => {
-          if (error) logSupabaseNotice("delete lecturer", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("DELETE", { entity: "lecturer", id });
 
     showToast(`Lecturer ${lec?.name} removed`, "info");
   };
@@ -1460,18 +1437,11 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     const updatedActs = addActivity("completed first-login password change", trimmedEmail, "system");
     persist(masterDepartments, masterCourses, updatedLecturers, masterStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        supabase.from("lecturers").update({
-          has_changed_default_password: true,
-          status: "Active",
-          default_password: newPass,
-        }).eq("email", trimmedEmail).then(({ error }) => {
-          if (error) logSupabaseNotice("update lecturer password", error);
-        });
-      } catch { }
-    }
+    fetch("/api/auth/change-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: trimmedEmail, newPassword: newPass, role: "lecturer" }),
+    }).catch(() => {});
 
     showToast("Password updated successfully! Welcome to your dashboard.", "success");
     return true;
@@ -1567,28 +1537,11 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     const updatedActs = addActivity("registered new student account", `${trimmedName} (${trimmedId})`, "student");
     persist(masterDepartments, masterCourses, masterLecturers, updatedStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        const deptObj = masterDepartments.find((d) => d.id === newStudent.departmentId);
-        supabase.from("students").insert({
-          id: newStudent.id,
-          student_id: newStudent.studentId,
-          full_name: newStudent.fullName,
-          email: newStudent.email,
-          department_id: newStudent.departmentId,
-          department: deptObj?.name || "Computer Science",
-          academic_year: newStudent.academicYear,
-          semester: newStudent.semester,
-          default_password: newStudent.defaultPassword,
-          account_status: newStudent.accountStatus,
-          must_change_password: true,
-          admin_email: newStudent.adminEmail,
-        }).then(({ error }) => {
-          if (error) logSupabaseNotice("insert student", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("POST", { entity: "student", data: newStudent }).then((ok) => {
+      if (!ok) {
+        setMasterStudents((prev) => prev.filter((s) => s.id !== newStudent.id));
+      }
+    });
 
     showToast(`Student ${trimmedName} (${trimmedId}) created successfully!`, "success");
 
@@ -1653,23 +1606,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     );
     persist(masterDepartments, masterCourses, masterLecturers, updatedStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        const payload: any = {};
-        if (updates.studentId) payload.student_id = updates.studentId;
-        if (updates.fullName) payload.full_name = updates.fullName;
-        if (updates.email) payload.email = updates.email;
-        if (updates.departmentId) payload.department_id = updates.departmentId;
-        if (updates.academicYear) payload.academic_year = updates.academicYear;
-        if (updates.semester) payload.semester = updates.semester;
-        if (updates.accountStatus) payload.account_status = updates.accountStatus;
-        const targetId = std.studentId || id;
-        supabase.from("students").update(payload).or(`student_id.eq.${targetId},id.eq.${targetId}`).then(({ error }) => {
-          if (error) logSupabaseNotice("update student", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("PATCH", { entity: "student", id: std.studentId || id, updates });
 
     showToast("Student details updated successfully", "success");
     return { success: true };
@@ -1692,14 +1629,11 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     );
     persist(masterDepartments, masterCourses, masterLecturers, updatedStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        supabase.from("students").update({ account_status: nextStatus }).eq("student_id", id).then(({ error }) => {
-          if (error) logSupabaseNotice("toggle student status", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("PATCH", {
+      entity: "student",
+      id: std.studentId || id,
+      updates: { accountStatus: nextStatus },
+    });
 
     showToast(
       `Student ${std.fullName} is now ${nextStatus === "active" ? "Active" : "Deactivated"}`,
@@ -1719,14 +1653,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     );
     persist(masterDepartments, masterCourses, masterLecturers, updatedStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        supabase.from("students").delete().eq("student_id", id).then(({ error }) => {
-          if (error) logSupabaseNotice("delete student", error);
-        });
-      } catch { }
-    }
+    syncAcademicRequest("DELETE", { entity: "student", id: std?.studentId || id });
 
     showToast(`Student ${std?.fullName || "record"} deleted`, "info");
   };
@@ -1758,17 +1685,11 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     );
     persist(masterDepartments, masterCourses, masterLecturers, updatedStudents, updatedActs);
 
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        supabase.from("students").update({
-          must_change_password: false,
-          default_password: newPass,
-        }).eq("email", trimmedEmail).then(({ error }) => {
-          if (error) logSupabaseNotice("update student password", error);
-        });
-      } catch { }
-    }
+    fetch("/api/auth/change-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: trimmedEmail, newPassword: newPass, role: "student" }),
+    }).catch(() => {});
 
     showToast("Password updated successfully!", "success");
     return true;
@@ -2177,6 +2098,16 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     setTimelineActivities(updatedTimeline);
 
     persist(undefined, undefined, undefined, undefined, undefined, undefined, updatedGroups, updatedTimeline);
+
+    // Sync created/updated groups to Supabase database
+    if (isSupabaseConfigured() && newGroups.length > 0) {
+      fetch("/api/projects", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: projectId, project: { id: projectId }, groups: newGroups }),
+      }).catch(() => {});
+    }
+
     showToast(`${newGroups.length} group workspaces confirmed and initialized!`, "success");
   };
 
@@ -2214,6 +2145,14 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       proposalStatus: a.proposalStatus,
       createdAt: a.createdAt,
     }));
+
+    if (isSupabaseConfigured() && newAssignments.length > 0) {
+      fetch("/api/projects", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: projectId, project: { id: projectId }, assignments: newAssignments }),
+      }).catch(() => {});
+    }
 
     setProjectGroups(projectId, personalGroups);
     showToast(`${newAssignments.length} personal student workspaces initialized!`, "success");
@@ -2494,55 +2433,55 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         return updated;
       });
 
-      // Synchronize with remote Supabase database
-      if (isSupabaseConfigured()) {
-        try {
-          const supabase = createClient();
-          supabase
-            .from("project_groups")
-            .update({
-              repo_url: verifiedRepoUrl,
-              repo_name: repoName,
-              repo_owner: repoOwner,
-              default_branch: defaultBranch,
-              repo_status: "connected",
-              last_sync_at: now,
-              total_commits: totalCommits,
-            })
-            .eq("id", groupId)
-            .then(({ error }) => {
-              if (error) {
-                supabase
-                  .from("student_groups")
-                  .update({
-                    repo_url: verifiedRepoUrl,
-                    repo_name: repoName,
-                    repo_owner: repoOwner,
-                    repo_status: "connected",
-                  })
-                  .eq("id", groupId)
-                  .then(({ error: err2 }) => {
-                    if (err2) logSupabaseNotice("update student_groups repo", err2);
-                  });
-              }
-            });
+      // Synchronize with remote Supabase database via server route (bypasses client RLS gaps)
+      const syncedGroupPayload = {
+        ...grp,
+        repoUrl: verifiedRepoUrl,
+        repoName,
+        repoOwner,
+        defaultBranch,
+        repoStatus: "connected" as const,
+        lastSyncAt: now,
+        totalCommits,
+        members: updatedMembers.length > 0 ? updatedMembers : grp.members,
+      };
+      const matchedAssignment = studentAssignments.find(
+        (a) =>
+          a.id === groupId ||
+          a.workspaceId === grp!.workspaceId ||
+          (a.projectId === grp!.projectId && a.studentId === uploaderStudentId)
+      );
 
-          supabase
-            .from("project_student_assignments")
-            .update({
-              repo_url: verifiedRepoUrl,
-              repo_name: repoName,
-              repo_owner: repoOwner,
-              default_branch: defaultBranch,
-              repo_status: "connected",
-              total_commits: totalCommits,
-            })
-            .eq("id", groupId)
-            .then(({ error }) => {
-              if (error) logSupabaseNotice("update project_student_assignments repo", error);
-            });
-        } catch { }
-      }
+      fetch("/api/projects", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: grp.projectId,
+          group: syncedGroupPayload,
+          assignment: matchedAssignment
+            ? {
+                ...matchedAssignment,
+                repoUrl: verifiedRepoUrl,
+                repoName,
+                repoOwner,
+                defaultBranch,
+                repoStatus: "connected",
+                lastSyncAt: now,
+                totalCommits,
+              }
+            : undefined,
+        }),
+      })
+        .then(() => {
+          try {
+            if (typeof BroadcastChannel !== "undefined") {
+              const bc = new BroadcastChannel("unicodetrack_projects_channel");
+              bc.postMessage({ type: "projects_updated" });
+              bc.close();
+            }
+          } catch {}
+        })
+        .catch(() => {});
 
       addTimelineActivity({
         projectId: grp.projectId,
@@ -2959,6 +2898,20 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     try {
       localStorage.setItem("unicodetrack_evaluations_store", JSON.stringify(nextEvaluations));
     } catch { }
+
+    if (evaluation.groupId) {
+      fetch("/api/projects", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: evaluation.projectId,
+          groupId: evaluation.groupId,
+          evaluationScore: evaluation.totalScore,
+          evaluationStatus: evaluation.status,
+        }),
+      }).catch(() => {});
+    }
+
     return { success: true };
   };
 

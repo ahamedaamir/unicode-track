@@ -21,6 +21,8 @@ export async function POST(req: NextRequest) {
 
     // 1. Wipe all data tables in safe foreign-key order
     const tables = [
+      "student_notifications",
+      "hackathons",
       "quiz_submissions",
       "quiz_questions",
       "quizzes",
@@ -44,6 +46,10 @@ export async function POST(req: NextRequest) {
       "lecturers",
       "courses",
       "departments",
+      "faculty_admins",
+      "user_profiles",
+      "faculties",
+      "universities",
     ];
     const results: Record<string, string> = {};
 

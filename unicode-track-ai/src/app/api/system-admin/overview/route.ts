@@ -29,56 +29,36 @@ export interface AdminUserRecord {
   departmentsCount: number;
 }
 
-export async function GET(req: NextRequest) {
+export async function GET(_req: NextRequest) {
   try {
     const adminClient = isSupabaseConfigured() ? createAdminClient() : null;
 
-    // Real data containers
-    const rawAdmins: AdminUserRecord[] = [];
+    let universities: any[] = [];
+    let faculties: any[] = [];
+    let facultyAdmins: any[] = [];
     let lecturers: any[] = [];
     let students: any[] = [];
     let departments: any[] = [];
     let courses: any[] = [];
     let projects: any[] = [];
 
-    // 1. Fetch real records from Supabase
     if (adminClient) {
       try {
-        // List real Auth users
-        const { data: usersData } = await adminClient.auth.admin.listUsers();
-        if (usersData?.users) {
-          for (const u of usersData.users) {
-            const meta = u.user_metadata || {};
-            const email = (u.email || "").toLowerCase();
+        const [uniRes, facRes, faRes, lecRes, stdRes, deptRes, crsRes, prjRes] =
+          await Promise.allSettled([
+            adminClient.from("universities").select("*"),
+            adminClient.from("faculties").select("*"),
+            adminClient.from("faculty_admins").select("*"),
+            adminClient.from("lecturers").select("*"),
+            adminClient.from("students").select("*"),
+            adminClient.from("departments").select("*"),
+            adminClient.from("courses").select("*"),
+            adminClient.from("projects").select("*"),
+          ]);
 
-            // Consider university admins who have role 'admin' or university metadata
-            if (meta.role === "admin" || meta.university_name) {
-              rawAdmins.push({
-                id: u.id,
-                email,
-                universityName: (meta.university_name || "Unassigned University").trim(),
-                faculty: (meta.faculty || "Faculty of Technology").trim(),
-                location: (meta.location || "Campus").trim(),
-                status: u.email_confirmed_at ? "Verified" : "Active",
-                registeredAt: u.created_at || new Date().toISOString(),
-                source: "supabase",
-                lecturersCount: 0,
-                studentsCount: 0,
-                departmentsCount: 0,
-              });
-            }
-          }
-        }
-
-        // Fetch real database tables
-        const [lecRes, stdRes, deptRes, crsRes, prjRes] = await Promise.allSettled([
-          adminClient.from("lecturers").select("*"),
-          adminClient.from("students").select("*"),
-          adminClient.from("departments").select("*"),
-          adminClient.from("courses").select("*"),
-          adminClient.from("projects").select("*"),
-        ]);
-
+        if (uniRes.status === "fulfilled" && Array.isArray(uniRes.value.data)) universities = uniRes.value.data;
+        if (facRes.status === "fulfilled" && Array.isArray(facRes.value.data)) faculties = facRes.value.data;
+        if (faRes.status === "fulfilled" && Array.isArray(faRes.value.data)) facultyAdmins = faRes.value.data;
         if (lecRes.status === "fulfilled" && Array.isArray(lecRes.value.data)) lecturers = lecRes.value.data;
         if (stdRes.status === "fulfilled" && Array.isArray(stdRes.value.data)) students = stdRes.value.data;
         if (deptRes.status === "fulfilled" && Array.isArray(deptRes.value.data)) departments = deptRes.value.data;
@@ -89,72 +69,64 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 2. Count real subordinate statistics per admin
-    const enrichedAdmins = rawAdmins.map((adm) => {
-      const email = adm.email.toLowerCase();
-      const admLecs = lecturers.filter((l) => (l.admin_email || "").toLowerCase() === email).length;
-      const admStds = students.filter((s) => (s.admin_email || "").toLowerCase() === email).length;
-      const admDepts = departments.filter((d) => (d.admin_email || "").toLowerCase() === email).length;
+    const uniById = new Map(universities.map((u: any) => [u.id, u]));
+    const facById = new Map(faculties.map((f: any) => [f.id, f]));
+
+    const enrichedAdmins: AdminUserRecord[] = facultyAdmins.map((fa: any) => {
+      const fac = facById.get(fa.faculty_id);
+      const uni = uniById.get(fa.university_id);
+      const email = (fa.email || "").toLowerCase();
+      const facId = fa.faculty_id;
+
+      const admLecs = lecturers.filter(
+        (l) => l.faculty_id === facId || (l.admin_email || "").toLowerCase() === email
+      ).length;
+      const admStds = students.filter(
+        (s) => s.faculty_id === facId || (s.admin_email || "").toLowerCase() === email
+      ).length;
+      const admDepts = departments.filter(
+        (d) => d.faculty_id === facId || (d.admin_email || "").toLowerCase() === email
+      ).length;
 
       return {
-        ...adm,
+        id: fa.id,
+        email,
+        universityName: uni?.name || "University",
+        faculty: fac?.name || "Faculty",
+        location: fac?.location || uni?.location || "Campus",
+        status: (fa.status as any) || "Verified",
+        registeredAt: fa.created_at || new Date().toISOString(),
+        source: "supabase",
         lecturersCount: admLecs,
         studentsCount: admStds,
         departmentsCount: admDepts,
       };
     });
 
-    // 3. Group by University to generate Universities & Faculties Summary
-    const uniMap: Record<string, UniversitySummary> = {};
+    const universitiesList: UniversitySummary[] = universities.map((u: any) => {
+      const uniFacs = faculties.filter((f: any) => f.university_id === u.id);
+      const uniFacIds = new Set(uniFacs.map((f: any) => f.id));
+      const uniAdmins = facultyAdmins.filter((fa: any) => fa.university_id === u.id);
 
-    for (const adm of enrichedAdmins) {
-      const uName = adm.universityName || "Independent University";
-      if (!uniMap[uName]) {
-        uniMap[uName] = {
-          id: `uni-${encodeURIComponent(uName)}`,
-          name: uName,
-          location: adm.location || "Main Campus",
-          faculties: [],
-          adminEmails: [],
-          adminsCount: 0,
-          lecturersCount: 0,
-          studentsCount: 0,
-          departmentsCount: 0,
-          coursesCount: 0,
-        };
-      }
-
-      const uni = uniMap[uName];
-      if (adm.faculty && !uni.faculties.includes(adm.faculty)) {
-        uni.faculties.push(adm.faculty);
-      }
-      if (!uni.adminEmails.includes(adm.email)) {
-        uni.adminEmails.push(adm.email);
-        uni.adminsCount++;
-      }
-      uni.lecturersCount += adm.lecturersCount;
-      uni.studentsCount += adm.studentsCount;
-      uni.departmentsCount += adm.departmentsCount;
-
-      const admCrs = courses.filter((c) => (c.admin_email || "").toLowerCase() === adm.email.toLowerCase()).length;
-      uni.coursesCount += admCrs;
-    }
-
-    const universitiesList = Object.values(uniMap);
-
-    // 4. Compute 100% Real Global Platform Totals
-    const allFacultiesSet = new Set<string>();
-    for (const u of universitiesList) {
-      for (const f of u.faculties) {
-        allFacultiesSet.add(`${u.name}::${f}`);
-      }
-    }
+      return {
+        id: u.id,
+        name: u.name,
+        location: u.location || "Main Campus",
+        faculties: uniFacs.map((f: any) => f.name),
+        adminEmails: uniAdmins.map((a: any) => a.email),
+        adminsCount: uniAdmins.length,
+        lecturersCount: lecturers.filter((l: any) => uniFacIds.has(l.faculty_id)).length,
+        studentsCount: students.filter((s: any) => uniFacIds.has(s.faculty_id)).length,
+        departmentsCount: departments.filter((d: any) => uniFacIds.has(d.faculty_id)).length,
+        coursesCount: courses.filter((c: any) => uniFacIds.has(c.faculty_id)).length,
+      };
+    });
 
     return NextResponse.json({
       success: true,
       stats: {
         totalUniversities: universitiesList.length,
-        totalFaculties: allFacultiesSet.size,
+        totalFaculties: faculties.length,
         totalAdmins: enrichedAdmins.length,
         totalLecturers: lecturers.length,
         totalStudents: students.length,

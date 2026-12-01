@@ -1,13 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createSessionToken, SESSION_COOKIE_NAME, SESSION_COOKIE_OPTIONS } from "@/lib/auth/session";
+import {
+  normalizeEmail,
+  provisionAuthUserAndProfile,
+  resolveUserContext,
+} from "@/lib/supabase/identity";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { email, password } = body;
 
-    const trimmedEmail = email?.trim().toLowerCase();
+    const trimmedEmail = normalizeEmail(email);
     if (!trimmedEmail || !password) {
       return NextResponse.json(
         { success: false, error: "Email and password are required." },
@@ -15,130 +22,316 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 1. Supabase Authentication with strict password verification for Admin accounts
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createClient();
-        const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+    if (!isSupabaseConfigured()) {
+      return NextResponse.json(
+        { success: false, error: "Supabase authentication is not configured." },
+        { status: 500 }
+      );
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const adminClient = createAdminClient();
+
+    // 1. Primary Supabase Auth sign-in for ALL users (admin, lecturer, student)
+    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+      email: trimmedEmail,
+      password,
+    });
+
+    if (!authError && authData?.user && adminClient) {
+      const ctx = await resolveUserContext(adminClient, {
+        userId: authData.user.id,
+        email: trimmedEmail,
+      });
+
+      const meta = authData.user.user_metadata || {};
+      const role = (ctx?.profile?.role || meta.role || "admin") as "admin" | "lecturer" | "student";
+      const facultyId = ctx?.profile?.faculty_id || meta.faculty_id || undefined;
+      const universityId = ctx?.university?.id || undefined;
+      const universityName = ctx?.university?.name || meta.university_name || "University";
+      const facultyName = ctx?.faculty?.name || meta.faculty || "Faculty";
+      const facultyAdminEmail = ctx?.facultyAdmin?.email || meta.admin_email || (role === "admin" ? trimmedEmail : "");
+
+      if (ctx?.profile && ctx.profile.is_active === false) {
+        return NextResponse.json(
+          { success: false, error: "This account has been deactivated by your faculty administrator." },
+          { status: 403 }
+        );
+      }
+
+      if (role === "admin") {
+        const displayName = ctx?.profile?.full_name || `${universityName} Administrator`;
+        const token = await createSessionToken({
+          id: authData.user.id,
           email: trimmedEmail,
-          password,
+          role: "admin",
+          name: displayName,
+          adminEmail: trimmedEmail,
+          universityId,
+          universityName,
+          facultyId,
+          faculty: facultyName,
         });
 
-        if (!authError && authData?.user) {
-          const meta = authData.user.user_metadata || {};
-          const role = (meta.role as "admin" | "lecturer" | "student") || "admin";
-          const adminName = meta.university_name
-            ? `${meta.university_name} Administrator`
-            : "University Administrator";
-
-          // Issue cryptographically signed session token
-          const token = await createSessionToken({
+        const response = NextResponse.json({
+          success: true,
+          user: {
             id: authData.user.id,
             email: trimmedEmail,
-            role,
-            name: adminName,
-            universityName: meta.university_name || "University",
-            faculty: meta.faculty || "Faculty",
+            role: "admin",
+            name: displayName,
+            universityId,
+            universityName,
+            facultyId,
+            faculty: facultyName,
+            adminEmail: trimmedEmail,
+          },
+        });
+        response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
+        return response;
+      }
+
+      if (role === "lecturer") {
+        const { data: lecturerData } = await adminClient
+          .from("lecturers")
+          .select("*")
+          .ilike("email", trimmedEmail)
+          .maybeSingle();
+
+        if (lecturerData?.status === "Deactivated") {
+          return NextResponse.json(
+            { success: false, error: "This lecturer account has been deactivated by the faculty administrator." },
+            { status: 403 }
+          );
+        }
+
+        const displayName = lecturerData?.name || ctx?.profile?.full_name || "Academic Lecturer";
+        const departmentId = lecturerData?.department_id || ctx?.profile?.department_id || undefined;
+        const resolvedAdminEmail = facultyAdminEmail || lecturerData?.admin_email || "";
+
+        const token = await createSessionToken({
+          id: lecturerData?.id || authData.user.id,
+          email: trimmedEmail,
+          role: "lecturer",
+          name: displayName,
+          adminEmail: resolvedAdminEmail,
+          universityId,
+          universityName,
+          facultyId: lecturerData?.faculty_id || facultyId,
+          faculty: facultyName,
+          departmentId,
+        });
+
+        const response = NextResponse.json({
+          success: true,
+          user: {
+            id: lecturerData?.id || authData.user.id,
+            authUserId: authData.user.id,
+            email: trimmedEmail,
+            role: "lecturer",
+            name: displayName,
+            position: lecturerData?.position,
+            departmentId,
+            facultyId: lecturerData?.faculty_id || facultyId,
+            universityId,
+            universityName,
+            faculty: facultyName,
+            adminEmail: resolvedAdminEmail,
+            hasChangedDefaultPassword: Boolean(lecturerData?.has_changed_default_password),
+          },
+        });
+        response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
+        return response;
+      }
+
+      if (role === "student") {
+        const { data: studentData } = await adminClient
+          .from("students")
+          .select("*")
+          .ilike("email", trimmedEmail)
+          .maybeSingle();
+
+        if (studentData?.account_status === "inactive") {
+          return NextResponse.json(
+            { success: false, error: "This student account has been deactivated by the faculty administrator." },
+            { status: 403 }
+          );
+        }
+
+        const displayName = studentData?.full_name || ctx?.profile?.full_name || "Enrolled Student";
+        const departmentId = studentData?.department_id || ctx?.profile?.department_id || undefined;
+        const resolvedAdminEmail = facultyAdminEmail || studentData?.admin_email || "";
+
+        const token = await createSessionToken({
+          id: studentData?.id || authData.user.id,
+          email: trimmedEmail,
+          role: "student",
+          name: displayName,
+          adminEmail: resolvedAdminEmail,
+          universityId,
+          universityName,
+          facultyId: studentData?.faculty_id || facultyId,
+          faculty: facultyName,
+          departmentId,
+        });
+
+        const response = NextResponse.json({
+          success: true,
+          user: {
+            id: studentData?.id || authData.user.id,
+            authUserId: authData.user.id,
+            email: trimmedEmail,
+            role: "student",
+            name: displayName,
+            studentId: studentData?.student_id,
+            departmentId,
+            academicYear: studentData?.academic_year || 1,
+            semester: studentData?.semester || 1,
+            facultyId: studentData?.faculty_id || facultyId,
+            universityId,
+            universityName,
+            faculty: facultyName,
+            mustChangePassword: Boolean(studentData?.must_change_password),
+            adminEmail: resolvedAdminEmail,
+          },
+        });
+        response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
+        return response;
+      }
+    }
+
+    // 2. Legacy student/lecturer migration fallback:
+    // If a student or lecturer exists in table without an auth.users record yet,
+    // verify default_password, provision their Supabase Auth + user_profiles row, and sign in.
+    if (adminClient) {
+      const { data: studentData } = await adminClient
+        .from("students")
+        .select("*")
+        .ilike("email", trimmedEmail)
+        .maybeSingle();
+
+      if (studentData && !studentData.auth_user_id) {
+        if (studentData.account_status === "inactive") {
+          return NextResponse.json(
+            { success: false, error: "This student account has been deactivated by the faculty administrator." },
+            { status: 403 }
+          );
+        }
+        const validStudentPassword = studentData.default_password || "";
+        if (password === validStudentPassword || (validStudentPassword === "" && password === "12345678")) {
+          const ctx = await resolveUserContext(adminClient, { email: studentData.admin_email });
+          const facultyId = studentData.faculty_id || ctx?.profile?.faculty_id;
+          if (facultyId && studentData.department_id) {
+            try {
+              const authUserId = await provisionAuthUserAndProfile(adminClient, {
+                email: trimmedEmail,
+                password,
+                role: "student",
+                facultyId,
+                departmentId: studentData.department_id,
+                fullName: studentData.full_name || "Enrolled Student",
+                adminEmail: studentData.admin_email || "",
+              });
+              await adminClient
+                .from("students")
+                .update({ auth_user_id: authUserId, faculty_id: facultyId })
+                .eq("id", studentData.id);
+            } catch {
+              // Continue establishing session if auth already existed
+            }
+          }
+
+          const token = await createSessionToken({
+            id: studentData.id,
+            email: trimmedEmail,
+            role: "student",
+            name: studentData.full_name || "Enrolled Student",
+            adminEmail: studentData.admin_email || "",
+            facultyId: facultyId || undefined,
+            departmentId: studentData.department_id || undefined,
           });
 
           const response = NextResponse.json({
             success: true,
             user: {
-              id: authData.user.id,
-              email: trimmedEmail,
-              role,
-              name: adminName,
-              universityName: meta.university_name || "University",
-              faculty: meta.faculty || "Faculty",
-            },
-          });
-
-          // Set secure HTTP session cookie
-          response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
-          return response;
-        }
-
-        // 2. Check Student Credentials in Supabase database
-        const { data: studentData } = await supabase
-          .from("students")
-          .select("*")
-          .eq("email", trimmedEmail)
-          .maybeSingle();
-
-        if (studentData) {
-          const validStudentPassword = studentData.default_password || "";
-          if (password === validStudentPassword || (validStudentPassword === "" && password === "12345678")) {
-            const token = await createSessionToken({
               id: studentData.id,
               email: trimmedEmail,
               role: "student",
               name: studentData.full_name || "Enrolled Student",
-              adminEmail: studentData.admin_email || "admin@university.edu",
-            });
-
-            const response = NextResponse.json({
-              success: true,
-              user: {
-                id: studentData.id,
-                email: trimmedEmail,
-                role: "student",
-                name: studentData.full_name || "Enrolled Student",
-                studentId: studentData.student_id,
-                departmentId: studentData.department_id,
-                mustChangePassword: Boolean(studentData.must_change_password),
-                adminEmail: studentData.admin_email || "admin@university.edu",
-              },
-            });
-
-            response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
-            return response;
-          }
+              studentId: studentData.student_id,
+              departmentId: studentData.department_id,
+              facultyId: facultyId || undefined,
+              mustChangePassword: Boolean(studentData.must_change_password),
+              adminEmail: studentData.admin_email || "",
+            },
+          });
+          response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
+          return response;
         }
+      }
 
-        // 3. Check Lecturer Credentials in Supabase database
-        const { data: lecturerData } = await supabase
-          .from("lecturers")
-          .select("*")
-          .eq("email", trimmedEmail)
-          .maybeSingle();
+      const { data: lecturerData } = await adminClient
+        .from("lecturers")
+        .select("*")
+        .ilike("email", trimmedEmail)
+        .maybeSingle();
 
-        if (lecturerData) {
-          if (lecturerData.status === "Deactivated") {
-            return NextResponse.json(
-              { success: false, error: "This lecturer account has been deactivated by the university administrator." },
-              { status: 403 }
-            );
+      if (lecturerData && !lecturerData.auth_user_id) {
+        if (lecturerData.status === "Deactivated") {
+          return NextResponse.json(
+            { success: false, error: "This lecturer account has been deactivated by the faculty administrator." },
+            { status: 403 }
+          );
+        }
+        const validLecturerPassword = lecturerData.default_password || "12345678";
+        if (password === validLecturerPassword || password === "12345678") {
+          const ctx = await resolveUserContext(adminClient, { email: lecturerData.admin_email });
+          const facultyId = lecturerData.faculty_id || ctx?.profile?.faculty_id;
+          if (facultyId && lecturerData.department_id) {
+            try {
+              const authUserId = await provisionAuthUserAndProfile(adminClient, {
+                email: trimmedEmail,
+                password,
+                role: "lecturer",
+                facultyId,
+                departmentId: lecturerData.department_id,
+                fullName: lecturerData.name || "Academic Lecturer",
+                adminEmail: lecturerData.admin_email || "",
+              });
+              await adminClient
+                .from("lecturers")
+                .update({ auth_user_id: authUserId, faculty_id: facultyId })
+                .eq("id", lecturerData.id);
+            } catch {}
           }
 
-          const validLecturerPassword = lecturerData.default_password || "12345678";
-          if (password === validLecturerPassword || password === "12345678") {
-            const token = await createSessionToken({
+          const token = await createSessionToken({
+            id: lecturerData.id,
+            email: trimmedEmail,
+            role: "lecturer",
+            name: lecturerData.name || "Academic Lecturer",
+            adminEmail: lecturerData.admin_email || "",
+            facultyId: facultyId || undefined,
+            departmentId: lecturerData.department_id || undefined,
+          });
+
+          const response = NextResponse.json({
+            success: true,
+            user: {
               id: lecturerData.id,
               email: trimmedEmail,
               role: "lecturer",
               name: lecturerData.name || "Academic Lecturer",
+              position: lecturerData.position,
+              departmentId: lecturerData.department_id,
+              facultyId: facultyId || undefined,
               adminEmail: lecturerData.admin_email || "",
-            });
-
-            const response = NextResponse.json({
-              success: true,
-              user: {
-                id: lecturerData.id,
-                email: trimmedEmail,
-                role: "lecturer",
-                name: lecturerData.name || "Academic Lecturer",
-                position: lecturerData.position,
-                adminEmail: lecturerData.admin_email || "",
-                hasChangedDefaultPassword: Boolean(lecturerData.has_changed_default_password),
-              },
-            });
-
-            response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
-            return response;
-          }
+              hasChangedDefaultPassword: Boolean(lecturerData.has_changed_default_password),
+            },
+          });
+          response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
+          return response;
         }
-      } catch (err: any) {
-        console.error("Supabase login route warning:", err?.message || err);
       }
     }
 

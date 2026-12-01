@@ -2,8 +2,104 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { saveStudentNotification } from "@/lib/notifications";
+import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/auth/session";
 import { Project } from "@/types/admin";
-import { ProjectGroup } from "@/types/project";
+import { ProjectGroup, ProjectStudentAssignment } from "@/types/project";
+
+function fallbackMemberEmail(member: { email?: string; studentId?: string; fullName?: string }, idx: number): string {
+  if (member.email && member.email.trim()) return member.email.trim().toLowerCase();
+  const slug = (member.studentId || member.fullName || `member-${idx + 1}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  return `${slug || `member${idx + 1}`}@student.local`;
+}
+
+async function upsertGroupsAndAssignments(
+  supabase: any,
+  projectId: string,
+  groups?: ProjectGroup[],
+  assignments?: ProjectStudentAssignment[]
+) {
+  if (groups && groups.length > 0) {
+    for (const grp of groups) {
+      const groupId = grp.id || `grp-${projectId}-${grp.groupNumber}`;
+      const { error: groupError } = await supabase.from("project_groups").upsert(
+        {
+          id: groupId,
+          project_id: projectId,
+          group_number: grp.groupNumber,
+          group_name: grp.groupName,
+          workspace_id: grp.workspaceId || `ws-${projectId}-${grp.groupNumber}`,
+          repo_url: grp.repoUrl || null,
+          repo_name: grp.repoName || null,
+          repo_owner: grp.repoOwner || null,
+          default_branch: grp.defaultBranch || "main",
+          repo_status: grp.repoStatus || "disconnected",
+          last_sync_at: grp.lastSyncAt || null,
+          total_commits: grp.totalCommits || 0,
+          status: grp.status || "active",
+          progress: grp.progress || 0,
+          proposal_status: grp.proposalStatus || "not_submitted",
+          evaluation_score: grp.evaluationScore ?? null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "id" }
+      );
+
+      if (!groupError && grp.members && grp.members.length > 0) {
+        for (let idx = 0; idx < grp.members.length; idx++) {
+          const member = grp.members[idx];
+          const email = fallbackMemberEmail(member, idx);
+          await supabase.from("group_members").upsert(
+            {
+              id: `gm-${groupId}-${idx}-${email.replace(/[^a-z0-9]/g, "").slice(0, 20)}`,
+              group_id: groupId,
+              student_id: member.studentId || `std-${idx + 1}`,
+              full_name: member.fullName || "Student",
+              email,
+              department: member.department || "",
+              role: member.role || "Member",
+              commits_count: member.commitsCount || 0,
+            },
+            { onConflict: "group_id,email" }
+          );
+        }
+      }
+    }
+  }
+
+  if (assignments && assignments.length > 0) {
+    for (const asgn of assignments) {
+      const asgnId = asgn.id || `asgn-${projectId}-${asgn.studentId}`;
+      await supabase.from("project_student_assignments").upsert(
+        {
+          id: asgnId,
+          project_id: projectId,
+          student_id: asgn.studentId,
+          student_email: (asgn.studentEmail || "").toLowerCase(),
+          student_name: asgn.studentName,
+          department_id: asgn.departmentId || null,
+          academic_year: asgn.academicYear || 1,
+          semester: asgn.semester || 1,
+          workspace_id: asgn.workspaceId || `ws-ind-${projectId}-${asgn.studentId}`,
+          repo_url: asgn.repoUrl || null,
+          repo_name: asgn.repoName || null,
+          repo_owner: asgn.repoOwner || null,
+          default_branch: asgn.defaultBranch || "main",
+          repo_status: asgn.repoStatus || "disconnected",
+          last_sync_at: asgn.lastSyncAt || null,
+          total_commits: asgn.totalCommits || 0,
+          status: asgn.status || "active",
+          progress: asgn.progress || 0,
+          proposal_status: asgn.proposalStatus || "not_submitted",
+          evaluation_score: asgn.evaluationScore ?? null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "id" }
+      );
+    }
+  }
+}
 
 /**
  * Server-side API endpoint for UniCodeTrack AI Projects and Academic Groups
@@ -13,7 +109,15 @@ import { ProjectGroup } from "@/types/project";
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { project, groups }: { project: Project; groups?: ProjectGroup[] } = body;
+    const {
+      project,
+      groups,
+      assignments,
+    }: {
+      project: Project;
+      groups?: ProjectGroup[];
+      assignments?: ProjectStudentAssignment[];
+    } = body;
 
     if (!project || !project.title || !project.courseCode || !project.departmentId) {
       return NextResponse.json(
@@ -101,8 +205,6 @@ export async function POST(req: NextRequest) {
             status: projectWithId.status || "Draft",
             lecturer_id: projectWithId.lecturerId || null,
             lecturer_name: projectWithId.lecturerName || null,
-            admin_email: projectWithId.adminEmail ? projectWithId.adminEmail.trim().toLowerCase() : null,
-            requirements: projectWithId.requirements || projectWithId.requirementsContent || null,
             proposal_required: Boolean(projectWithId.proposalRequired),
             github_required: projectWithId.githubRequired !== undefined ? Boolean(projectWithId.githubRequired) : true,
             er_diagram_required: Boolean(projectWithId.erDiagramRequired),
@@ -121,46 +223,8 @@ export async function POST(req: NextRequest) {
         } else {
           savedToSupabase = true;
 
-          // 2. Upsert academic groups in Supabase if provided
-          if (groups && groups.length > 0) {
-            for (const grp of groups) {
-              const groupId = grp.id || `grp-${projectId}-${grp.groupNumber}`;
-              const { error: groupError } = await supabase.from("project_groups").upsert(
-                {
-                  id: groupId,
-                  project_id: projectId,
-                  group_number: grp.groupNumber,
-                  group_name: grp.groupName,
-                  workspace_id: grp.workspaceId || `ws-${projectId}-${grp.groupNumber}`,
-                  repo_status: grp.repoStatus || "disconnected",
-                  total_commits: grp.totalCommits || 0,
-                  status: grp.status || "active",
-                  progress: grp.progress || 0,
-                  proposal_status: grp.proposalStatus || "not_submitted",
-                  updated_at: new Date().toISOString(),
-                },
-                { onConflict: "id" }
-              );
-
-              if (!groupError && grp.members && grp.members.length > 0) {
-                // Upsert group members
-                for (const member of grp.members) {
-                  await supabase.from("group_members").upsert(
-                    {
-                      group_id: groupId,
-                      student_id: member.studentId || "std-unknown",
-                      full_name: member.fullName,
-                      email: member.email.toLowerCase(),
-                      department: member.department || "",
-                      role: member.role || "Member",
-                      commits_count: member.commitsCount || 0,
-                    },
-                    { onConflict: "group_id,email" }
-                  );
-                }
-              }
-            }
-          }
+          // 2. Upsert academic groups and student assignments in Supabase if provided
+          await upsertGroupsAndAssignments(supabase, projectId, groups, assignments);
 
           if (
             projectWithId.status === "Published" ||
@@ -217,8 +281,17 @@ export async function GET(req: NextRequest) {
     const departmentId = searchParams.get("departmentId");
 
     if (isSupabaseConfigured()) {
+      const sessionToken = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+      const session = sessionToken ? await verifySessionToken(sessionToken) : null;
+
       const supabase = createAdminClient() || createClient();
       let query = supabase.from("projects").select("*");
+
+      if (session?.facultyId) {
+        query = query.eq("faculty_id", session.facultyId);
+      } else if (session?.adminEmail) {
+        query = query.eq("admin_email", session.adminEmail.trim().toLowerCase());
+      }
 
       if (courseCode && courseCode !== "all") {
         query = query.eq("course_code", courseCode);
@@ -257,33 +330,98 @@ export async function GET(req: NextRequest) {
           }
         }
 
-        // Fetch group counts and student assignment counts for each project
+        // Fetch group records, group members, and student assignments for each project
         const projectIds = filteredProjects.map((p: any) => p.id);
         const groupCountsMap: Record<string, number> = {};
         const assignmentCountsMap: Record<string, number> = {};
+        let formattedGroups: ProjectGroup[] = [];
+        let formattedAssignments: ProjectStudentAssignment[] = [];
 
         if (projectIds.length > 0) {
           const [{ data: dbGroups }, { data: dbAssignments }] = await Promise.all([
             supabase
               .from("project_groups")
-              .select("id, project_id")
+              .select("*")
               .in("project_id", projectIds),
             supabase
               .from("project_student_assignments")
-              .select("id, project_id")
+              .select("*")
               .in("project_id", projectIds),
           ]);
 
-          if (dbGroups) {
-            for (const g of dbGroups) {
-              groupCountsMap[g.project_id] = (groupCountsMap[g.project_id] || 0) + 1;
+          const groupIds = (dbGroups || []).map((g: any) => g.id);
+          const membersByGroup: Record<string, any[]> = {};
+          if (groupIds.length > 0) {
+            const { data: dbMembers } = await supabase
+              .from("group_members")
+              .select("*")
+              .in("group_id", groupIds);
+            for (const m of dbMembers || []) {
+              if (!membersByGroup[m.group_id]) membersByGroup[m.group_id] = [];
+              membersByGroup[m.group_id].push({
+                studentId: m.student_id,
+                fullName: m.full_name,
+                email: m.email,
+                department: m.department || "",
+                role: m.role || "Member",
+                commitsCount: m.commits_count || 0,
+              });
             }
           }
 
+          if (dbGroups) {
+            formattedGroups = dbGroups.map((g: any) => {
+              groupCountsMap[g.project_id] = (groupCountsMap[g.project_id] || 0) + 1;
+              return {
+                id: g.id,
+                projectId: g.project_id,
+                groupNumber: g.group_number,
+                groupName: g.group_name,
+                workspaceId: g.workspace_id,
+                repoUrl: g.repo_url || undefined,
+                repoName: g.repo_name || undefined,
+                repoOwner: g.repo_owner || undefined,
+                defaultBranch: g.default_branch || "main",
+                repoStatus: g.repo_status || "disconnected",
+                lastSyncAt: g.last_sync_at || undefined,
+                totalCommits: g.total_commits || 0,
+                status: g.status || "active",
+                progress: g.progress || 0,
+                proposalStatus: g.proposal_status || "not_submitted",
+                evaluationScore: g.evaluation_score ?? undefined,
+                members: membersByGroup[g.id] || [],
+                createdAt: g.created_at || new Date().toISOString(),
+              };
+            });
+          }
+
           if (dbAssignments) {
-            for (const a of dbAssignments) {
+            formattedAssignments = dbAssignments.map((a: any) => {
               assignmentCountsMap[a.project_id] = (assignmentCountsMap[a.project_id] || 0) + 1;
-            }
+              return {
+                id: a.id,
+                projectId: a.project_id,
+                studentId: a.student_id,
+                studentEmail: a.student_email,
+                studentName: a.student_name,
+                departmentId: a.department_id || "",
+                academicYear: a.academic_year || 1,
+                semester: a.semester || 1,
+                workspaceId: a.workspace_id,
+                repoUrl: a.repo_url || undefined,
+                repoName: a.repo_name || undefined,
+                repoOwner: a.repo_owner || undefined,
+                defaultBranch: a.default_branch || "main",
+                repoStatus: a.repo_status || "disconnected",
+                lastSyncAt: a.last_sync_at || undefined,
+                totalCommits: a.total_commits || 0,
+                status: a.status || "active",
+                progress: a.progress || 0,
+                proposalStatus: a.proposal_status || "not_submitted",
+                evaluationScore: a.evaluation_score ?? undefined,
+                createdAt: a.created_at || new Date().toISOString(),
+              };
+            });
           }
         }
 
@@ -334,6 +472,8 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({
           success: true,
           projects: formattedProjects,
+          groups: formattedGroups,
+          assignments: formattedAssignments,
           source: "supabase",
         });
       }
@@ -460,6 +600,8 @@ export async function PUT(req: NextRequest) {
         if (project.deadline !== undefined) updatePayload.deadline = project.deadline ? new Date(project.deadline).toISOString() : null;
         if (project.status !== undefined) updatePayload.status = project.status;
         if (project.requirements !== undefined) updatePayload.requirements = project.requirements;
+        if (project.requirementsContent !== undefined) updatePayload.requirements_content = project.requirementsContent;
+        if (project.requirementsSource !== undefined) updatePayload.requirements_source = project.requirementsSource;
         if (project.instructions !== undefined) updatePayload.instructions = project.instructions;
         if (project.proposalRequired !== undefined) updatePayload.proposal_required = project.proposalRequired;
         if (project.erDiagramRequired !== undefined) updatePayload.er_diagram_required = project.erDiagramRequired;
@@ -490,6 +632,10 @@ export async function PUT(req: NextRequest) {
           }
         } else {
           updatedInSupabase = true;
+        }
+
+        if (Array.isArray(body.groups) || Array.isArray(body.assignments)) {
+          await upsertGroupsAndAssignments(supabase, projectId, body.groups, body.assignments);
         }
 
         if (
@@ -534,6 +680,67 @@ export async function PUT(req: NextRequest) {
   } catch (error: any) {
     return NextResponse.json(
       { success: false, error: error.message || "Failed to update project." },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * PATCH /api/projects - Syncs group repo connection, deliverables, or evaluation scores to Supabase
+ */
+export async function PATCH(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const {
+      projectId,
+      group,
+      assignment,
+      requirementsContent,
+      requirements,
+      evaluationScore,
+      evaluationStatus,
+      groupId,
+    } = body;
+
+    if (!isSupabaseConfigured()) {
+      return NextResponse.json({ success: true, updatedInSupabase: false });
+    }
+
+    const supabase = createAdminClient() || createClient();
+
+    if (projectId && (requirementsContent !== undefined || requirements !== undefined)) {
+      const reqUpdate: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (requirementsContent !== undefined) reqUpdate.requirements_content = requirementsContent;
+      if (requirements !== undefined) reqUpdate.requirements = requirements;
+      await supabase.from("projects").update(reqUpdate).eq("id", projectId);
+    }
+
+    if (group && group.id) {
+      await upsertGroupsAndAssignments(supabase, group.projectId || projectId, [group], undefined);
+    } else if (groupId && (evaluationScore !== undefined || evaluationStatus !== undefined)) {
+      const evalUpdate: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (evaluationScore !== undefined) evalUpdate.evaluation_score = Math.round(Number(evaluationScore));
+      if (evaluationStatus !== undefined) evalUpdate.lecturer_evaluation_status = evaluationStatus;
+      await supabase.from("project_groups").update(evalUpdate).eq("id", groupId);
+    }
+
+    if (assignment && assignment.id) {
+      await upsertGroupsAndAssignments(
+        supabase,
+        assignment.projectId || projectId,
+        undefined,
+        [assignment]
+      );
+    }
+
+    return NextResponse.json({ success: true, updatedInSupabase: true });
+  } catch (error: any) {
+    return NextResponse.json(
+      { success: false, error: error?.message || "Failed to patch project workspace state." },
       { status: 500 }
     );
   }

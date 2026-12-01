@@ -26,19 +26,17 @@ export function createGeminiClient(): GoogleGenAI | null {
 
 /**
  * Supported production Gemini models in order of priority.
- * gemini-2.5-flash: high speed, advanced reasoning, verified active on current keys.
- * gemini-2.0-flash: general purpose high performance.
- * gemini-1.5-flash: universal fallback across all Google AI Studio tiers.
- * gemini-3.5-flash / gemini-3.5-flash-lite: latest generation preview models.
+ * Active 3.x models are tried first so keys without legacy 1.5/2.x access succeed immediately.
  */
 const ACTIVE_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
-  "gemini-1.5-flash",
-  "gemini-2.5-pro",
   "gemini-3.5-flash",
   "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.6-flash",
+  "gemini-3.7-flash",
   "gemini-3.8-flash",
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
 ];
 
 export interface GenerateGeminiOptions {

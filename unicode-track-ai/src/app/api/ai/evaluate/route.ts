@@ -1,12 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callLiveGemini, getGeminiApiKey } from "@/services/ai/gemini-client";
 
+interface RequirementCriterion {
+  title: string;
+  maxMarks: number;
+}
+
+interface SourceFileSnippet {
+  name: string;
+  content: string;
+}
+
 interface EvaluateRequestPayload {
   projectId: string;
   groupId: string;
   projectTitle: string;
   courseCode?: string;
   projectType?: "group" | "individual";
+  requirements?: RequirementCriterion[];
+  repoUrl?: string;
+  branches?: Array<{ name: string; commitsCount?: number }>;
+  commits?: Array<{ sha?: string; message: string; author?: string; date?: string }>;
+  memberContributions?: Array<{ name: string; commitsCount: number }>;
+  deliverablesSummary?: Array<{ title: string; uploaded: boolean; fileName?: string }>;
+  sourceFiles?: SourceFileSnippet[];
+  executionOutput?: string;
   proposalText?: string;
   proposalFileName?: string;
   sourceCodeSnippet?: string;
@@ -27,10 +45,19 @@ export async function POST(req: NextRequest) {
       projectTitle,
       courseCode = "CS492",
       projectType = "group",
-      proposalText = "Real-time Telemetry & Ingestion System",
+      requirements,
+      repoUrl,
+      branches,
+      commits,
+      memberContributions,
+      deliverablesSummary,
+      sourceFiles,
+      executionOutput,
+      proposalText,
       sourceCodeSnippet = "",
-      erDiagramDescription = "PostgreSQL Relational ER model with foreign key cascades",
-      finalReportText = "Comprehensive architectural report covering circular buffers, CRC16 verification, and normalized DDL schema.",
+      filesSummary,
+      erDiagramDescription,
+      finalReportText,
       rubricMaxScore = 100,
     } = body;
 
@@ -42,54 +69,89 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const prompt = `You are a university academic evaluator and senior computer science professor grading an undergraduate ${projectType} capstone project.
-Evaluate the student submission by cross-referencing and matching:
-1. PROJECT PROPOSAL:
-${proposalText}
+    const activeRequirements: RequirementCriterion[] =
+      Array.isArray(requirements) && requirements.length > 0
+        ? requirements.map((r) => ({
+            title: String(r.title || "Requirement").trim(),
+            maxMarks: Math.max(0, Number(r.maxMarks) || 0),
+          }))
+        : [
+            { title: "Proposal Alignment & Architecture", maxMarks: 25 },
+            { title: "Code Implementation & Quality", maxMarks: 30 },
+            { title: "ER Diagram & Database Correctness", maxMarks: 25 },
+            { title: "Final Report & System Documentation", maxMarks: 20 },
+          ];
 
-2. SOURCE CODE IMPLEMENTATION (C Project):
-${sourceCodeSnippet || "Standard C real-time sensor processing with circular queues, bounds checking, and CRC validation."}
+    const totalMax = activeRequirements.reduce((sum, r) => sum + r.maxMarks, 0) || rubricMaxScore;
 
-3. ER DIAGRAM & DATABASE ARCHITECTURE:
-${erDiagramDescription}
+    const codeSection =
+      Array.isArray(sourceFiles) && sourceFiles.length > 0
+        ? sourceFiles
+            .slice(0, 12)
+            .map(
+              (f) =>
+                `--- FILE: ${f.name} ---\n${(f.content || "").slice(0, 3500)}`
+            )
+            .join("\n\n")
+        : sourceCodeSnippet || "No source code files were loaded from the student repository.";
 
-4. FINAL REPORT:
-${finalReportText}
+    const repoSection = [
+      repoUrl ? `Repository URL: ${repoUrl}` : "Repository URL: Not linked",
+      Array.isArray(branches) && branches.length > 0
+        ? `Branches: ${branches.map((b) => `${b.name}${b.commitsCount !== undefined ? ` (${b.commitsCount} commits)` : ""}`).join(", ")}`
+        : "Branches: None recorded",
+      Array.isArray(memberContributions) && memberContributions.length > 0
+        ? `Member Commits: ${memberContributions.map((m) => `${m.name}: ${m.commitsCount} commits`).join(", ")}`
+        : "",
+      Array.isArray(commits) && commits.length > 0
+        ? `Recent Commits:\n${commits.slice(0, 15).map((c) => `- [${c.author || "author"}] ${c.message}`).join("\n")}`
+        : "",
+      Array.isArray(filesSummary) && filesSummary.length > 0
+        ? `File Tree: ${filesSummary.slice(0, 40).join(", ")}`
+        : "",
+      Array.isArray(deliverablesSummary) && deliverablesSummary.length > 0
+        ? `Deliverables Status: ${deliverablesSummary.map((d) => `${d.title}: ${d.uploaded ? `Uploaded${d.fileName ? ` (${d.fileName})` : ""}` : "Not uploaded"}`).join("; ")}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const prompt = `You are a strict, fair university academic evaluator grading an undergraduate ${projectType} project.
+
+PROJECT CONTEXT:
+- Course: ${courseCode}
+- Project Title: ${projectTitle}
+${proposalText ? `- Project Proposal / Scope:\n${proposalText}` : ""}
+${erDiagramDescription ? `- ER / Database Design Context:\n${erDiagramDescription}` : ""}
+${finalReportText ? `- Final Report Context:\n${finalReportText}` : ""}
+
+STUDENT SUBMISSION & GITHUB REPOSITORY TELEMETRY:
+${repoSection}
+
+${executionOutput ? `SANDBOX CODE EXECUTION OUTPUT:\n${executionOutput.slice(0, 2000)}\n` : ""}
+
+STUDENT SOURCE CODE FILES:
+${codeSection}
+
+LECTURER GRADING REQUIREMENTS (Evaluate EVERY single requirement in exact order):
+${activeRequirements.map((r, i) => `${i + 1}. "${r.title}" (Max Marks: ${r.maxMarks})`).join("\n")}
 
 EVALUATION INSTRUCTIONS:
-- Match how accurately the source code implements the milestones promised in the project proposal.
-- Verify whether the ER diagram entities and database relational models align with the data processing in the code.
-- Assess whether the final report accurately documents the real implementation or contains hallucinations.
-- Assign an objective final mark out of ${rubricMaxScore}.
-- Provide a concise academic evaluation summary (2-4 sentences).
+- Grade strictly based ONLY on the actual student code, GitHub branches/commits, deliverables, and execution output provided above.
+- If a repository is missing, has no source code, or deliverables are not uploaded, deduct marks fairly and explicitly note what is missing in feedback/evidence.
+- For EVERY requirement listed above, return one entry in "criteriaScores" with the exact "criterion" title, exact "maxMarks", an integer "awardedMarks" between 0 and maxMarks, and specific "feedback" citing observed files, functions, commits, or missing deliverables.
+- Total maximum score across all requirements is ${totalMax}.
+- Provide a concise 2-4 sentence academic evaluation "summary".
 
-Return STRICTLY a JSON object matching this schema (no markdown formatting, no backticks):
+Return STRICTLY valid JSON (no markdown fences, no commentary):
 {
-  "finalMarks": 92,
+  "finalMarks": 0,
   "criteriaScores": [
     {
-      "criterion": "Proposal Alignment & Architecture",
-      "maxMarks": 25,
-      "awardedMarks": 23,
-      "feedback": "..."
-    },
-    {
-      "criterion": "C Code Implementation & Quality",
+      "criterion": "Exact requirement title",
       "maxMarks": 30,
-      "awardedMarks": 28,
-      "feedback": "..."
-    },
-    {
-      "criterion": "ER Diagram & Database Correctness",
-      "maxMarks": 25,
-      "awardedMarks": 23,
-      "feedback": "..."
-    },
-    {
-      "criterion": "Final Report & System Documentation",
-      "maxMarks": 20,
-      "awardedMarks": 18,
-      "feedback": "..."
+      "awardedMarks": 24,
+      "feedback": "Specific evidence from the student's code/repo/deliverables."
     }
   ],
   "summary": "...",
@@ -118,13 +180,51 @@ Return STRICTLY a JSON object matching this schema (no markdown formatting, no b
       .replace(/```\s*$/i, "")
       .trim();
 
-    const parsed = JSON.parse(cleanJson);
+    let parsed: any;
+    try {
+      parsed = JSON.parse(cleanJson);
+    } catch {
+      const startIdx = cleanJson.indexOf("{");
+      const endIdx = cleanJson.lastIndexOf("}");
+      if (startIdx !== -1 && endIdx > startIdx) {
+        parsed = JSON.parse(cleanJson.substring(startIdx, endIdx + 1));
+      } else {
+        throw new Error("Gemini returned unparseable evaluation JSON.");
+      }
+    }
+
+    const rawScores = Array.isArray(parsed.criteriaScores) ? parsed.criteriaScores : [];
+    const criteriaScores = activeRequirements.map((reqItem, idx) => {
+      const matched =
+        rawScores.find(
+          (s: any) =>
+            String(s.criterion || "").trim().toLowerCase() === reqItem.title.toLowerCase()
+        ) || rawScores[idx];
+      const awarded = Math.max(
+        0,
+        Math.min(reqItem.maxMarks, Math.round(Number(matched?.awardedMarks ?? matched?.score ?? 0)))
+      );
+      return {
+        criterion: reqItem.title,
+        maxMarks: reqItem.maxMarks,
+        awardedMarks: awarded,
+        feedback:
+          String(matched?.feedback || matched?.evidence || "").trim() ||
+          "Evaluated against submitted repository and project requirements.",
+      };
+    });
+
+    const computedFinalMarks = criteriaScores.reduce((sum, c) => sum + c.awardedMarks, 0);
+
     const aiResult = {
-      finalMarks: Number(parsed.finalMarks) || 88,
-      criteriaScores: Array.isArray(parsed.criteriaScores) ? parsed.criteriaScores : [],
-      summary: parsed.summary || "Project satisfies capstone standards with verified C code implementation and aligned relational models.",
-      strengths: Array.isArray(parsed.strengths) ? parsed.strengths : ["Modular circular buffer implementation in C", "Consistent ER diagram foreign keys"],
+      finalMarks: computedFinalMarks,
+      criteriaScores,
+      summary:
+        String(parsed.summary || "").trim() ||
+        "Evaluation completed against lecturer requirements and submitted repository artifacts.",
+      strengths: Array.isArray(parsed.strengths) ? parsed.strengths : [],
       discrepancies: Array.isArray(parsed.discrepancies) ? parsed.discrepancies : [],
+      modelUsed: result.model,
       source: "gemini" as const,
     };
 

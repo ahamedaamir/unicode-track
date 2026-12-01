@@ -48,7 +48,6 @@ export function CreateProjectPrototypeForm({
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [type, setType] = useState<"group" | "individual">("group");
-  const [descText, setDescText] = useState("");
   const [descPdfName, setDescPdfName] = useState("");
   const [descPdfSize, setDescPdfSize] = useState("");
   const [descPdfDataUrl, setDescPdfDataUrl] = useState("");
@@ -177,7 +176,6 @@ export function CreateProjectPrototypeForm({
     setFrom("");
     setTo("");
     setType("group");
-    setDescText("");
     setDescPdfName("");
     setDescPdfSize("");
     setDescPdfDataUrl("");
@@ -285,7 +283,7 @@ export function CreateProjectPrototypeForm({
 
       const projectPayload: Omit<Project, "id"> = {
         title: title.trim(),
-        description: descText.trim() || `${title.trim()} — academic project for ${course} (${dept}), Batch ${batch}.`,
+        description: `${title.trim()} — academic project for ${course} (${dept}), Batch ${batch}.`,
         academicYear,
         semester,
         departmentId: matchingDept?.id || "dept-1",
@@ -301,7 +299,6 @@ export function CreateProjectPrototypeForm({
         projectDescriptionPdfUrl: descPdfDataUrl || undefined,
         projectDescriptionFileName: descPdfName || undefined,
         projectDescriptionFileSize: descPdfSize || undefined,
-        projectDescriptionText: descText.trim() || undefined,
         lecturerId: currentLecturer?.id || "faculty",
         lecturerName: currentLecturer?.name || "Lecturer",
         proposalRequired: Boolean(d.proposal.on),
@@ -603,19 +600,8 @@ export function CreateProjectPrototypeForm({
         )}
       </div>
 
-      <div className="proj-sec">Project Overview & Description (Optional)</div>
-      <textarea
-        className="proj-in text-sm py-2.5 px-3.5 bg-muted border border-border text-foreground rounded-[10px] focus:outline-none focus:border-accent min-h-[75px] resize-y"
-        placeholder="Brief summary of the project goals, architecture scope, and guidelines..."
-        value={descText}
-        onChange={(e) => setDescText(e.target.value)}
-      />
-
       <div className="proj-sec">Project Description & Specification PDF (Optional)</div>
       <div className="p-4 rounded-xl border border-border bg-card/60 space-y-3">
-        <p className="text-xs text-muted-foreground">
-          Upload the official project specification PDF. Students can download this document directly in their project workspace or view an AI summary in English, Sinhala (සිංහල), or Tamil (தமிழ்).
-        </p>
 
         {descPdfName ? (
           <div className="p-3 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-between gap-3">
