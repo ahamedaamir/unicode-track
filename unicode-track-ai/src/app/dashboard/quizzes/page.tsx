@@ -43,6 +43,7 @@ import {
   Copy,
 } from "lucide-react";
 import { useAdminData } from "@/context/AdminDataContext";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 
@@ -112,6 +113,7 @@ export interface QuizItem {
   joinedStudents: JoinedStudent[];
   submissions: StudentSubmission[];
   createdAt: string;
+  adminEmail?: string;
 }
 
 const STORAGE_KEY = "unicodetrack_quizzes_store_v2";
@@ -158,7 +160,7 @@ const PRESET_EVALUATION_GUIDELINES = [
 ];
 
 function QuizzesContent() {
-  const { students, courses, departments, activeRole, activeStudentEmail } = useAdminData();
+  const { students, courses, departments, activeRole, activeStudentEmail, activeStudentId, activeAdminEmail } = useAdminData();
 
   const isLecturerOrAdmin = activeRole === "admin" || activeRole === "lecturer";
 
@@ -214,15 +216,46 @@ function QuizzesContent() {
   // Lecturer Live Quiz Running Timer State
   const [lecturerTimerRemaining, setLecturerTimerRemaining] = useState<number>(0);
 
-  // Resolve current logged-in student & their exact batch
+  // Resolve current logged-in student & their exact batch and department
   const currentStudent = useMemo(() => {
-    return students.find((s) => s.email?.toLowerCase() === activeStudentEmail?.toLowerCase()) || null;
-  }, [students, activeStudentEmail]);
+    const emailLower = activeStudentEmail?.trim().toLowerCase();
+    return (
+      students.find(
+        (s) =>
+          (emailLower && s.email?.toLowerCase() === emailLower) ||
+          (activeStudentId && (s.studentId === activeStudentId || s.id === activeStudentId))
+      ) || null
+    );
+  }, [students, activeStudentEmail, activeStudentId]);
 
   const currentStudentBatch = useMemo(() => {
     if (!currentStudent) return "1.1";
     return `${Number(currentStudent.academicYear || 1)}.${Number(currentStudent.semester || 1)}`;
   }, [currentStudent]);
+
+  const normalizeDeptId = (deptValue?: string): string => {
+    const raw = (deptValue || "").trim();
+    if (!raw) return "";
+    const matched = departments.find(
+      (d) => d.id === raw || d.name.trim().toLowerCase() === raw.toLowerCase()
+    );
+    return matched ? matched.id : raw.toLowerCase();
+  };
+
+  const currentStudentDeptId = useMemo(() => {
+    if (!currentStudent) return "";
+    return normalizeDeptId(currentStudent.departmentId || (currentStudent as any).department || "");
+  }, [currentStudent, departments]);
+
+  const effectiveAdminEmail = useMemo(() => {
+    const candidate =
+      currentStudent?.adminEmail ||
+      activeAdminEmail ||
+      departments[0]?.adminEmail ||
+      courses[0]?.adminEmail ||
+      "";
+    return candidate.trim().toLowerCase();
+  }, [currentStudent, activeAdminEmail, departments, courses]);
 
   // Synchronize student ID and name from authenticated context
   useEffect(() => {
@@ -299,46 +332,99 @@ function QuizzesContent() {
   const [isTerminalRunning, setIsTerminalRunning] = useState<boolean>(false);
   const terminalBottomRef = useRef<HTMLDivElement | null>(null);
 
-  // Load quizzes from persistent localStorage on mount
+  const inFlightMutationsRef = useRef<number>(0);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const activeQuizIdRef = useRef(activeQuizId);
+  activeQuizIdRef.current = activeQuizId;
+  const quizzesRef = useRef(quizzes);
+  quizzesRef.current = quizzes;
+  const handleStartTakingQuizRef = useRef<(quiz: QuizItem) => void>(() => {});
+  const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
+
+  // Save quizzes to localStorage cache and notify same-browser tabs immediately
+  const persistQuizzes = (updated: QuizItem[]) => {
+    setQuizzes(updated);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      window.dispatchEvent(new Event("unicodetrack_quiz_sync"));
+      broadcastChannelRef.current?.postMessage({ type: "quizzes_updated", quizzes: updated });
+    } catch {}
+  };
+
+  const fetchQuizzesFromServer = async () => {
+    if (inFlightMutationsRef.current > 0) return;
+    try {
+      const qs = effectiveAdminEmail
+        ? `?adminEmail=${encodeURIComponent(effectiveAdminEmail)}`
+        : "";
+      const res = await fetch(`/api/quizzes${qs}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data?.success || !data?.supabaseConfigured || !Array.isArray(data.quizzes)) {
+        return;
+      }
+      if (inFlightMutationsRef.current > 0) return;
+
+      const remoteQuizzes: QuizItem[] = data.quizzes;
+      setQuizzes(remoteQuizzes);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(remoteQuizzes));
+      } catch {}
+
+      if (activeQuizIdRef.current) {
+        const current = remoteQuizzes.find((q) => q.id === activeQuizIdRef.current);
+        if (current && viewRef.current === "waiting_room" && current.status === "live") {
+          handleStartTakingQuizRef.current(current);
+          setToastMessage("The lecturer has started the quiz! Good luck!");
+        }
+      }
+    } catch {
+      // Keep local state if network temporarily unavailable
+    }
+  };
+
+  const fetchQuizzesFromServerRef = useRef(fetchQuizzesFromServer);
+  fetchQuizzesFromServerRef.current = fetchQuizzesFromServer;
+
+  // Load quizzes from localStorage cache immediately, then hydrate from Supabase API
   useEffect(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed)) {
-          // Remove any legacy hardcoded demo quiz and normalize fields
           const realQuizzes: QuizItem[] = parsed
             .filter((q: QuizItem) => q.id !== "quiz-demo-1")
             .map((q: any) => ({
               ...q,
               batch: q.batch || "1.1",
               joinCode: q.joinCode || Math.floor(1000 + Math.random() * 9000).toString(),
-              status: q.status || "live",
+              status: q.status === "upcoming" ? "waiting" : q.status || "waiting",
               joinedStudents: Array.isArray(q.joinedStudents) ? q.joinedStudents : [],
             }));
           setQuizzes(realQuizzes);
           localStorage.setItem(STORAGE_KEY, JSON.stringify(realQuizzes));
-          return;
         }
       }
     } catch {}
 
-    setQuizzes([]);
-  }, [courses]);
+    fetchQuizzesFromServerRef.current();
+  }, [effectiveAdminEmail]);
 
-  // Multi-tab storage sync & fast event synchronization
+  // Live synchronization: BroadcastChannel + storage + Supabase Realtime + 2s server polling
   useEffect(() => {
-    const handleSync = () => {
+    const handleLocalSync = () => {
       try {
         const stored = localStorage.getItem(STORAGE_KEY);
         if (stored) {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed)) {
             setQuizzes(parsed);
-            if (activeQuizId) {
-              const current = parsed.find((q) => q.id === activeQuizId);
-              if (current && view === "waiting_room" && current.status === "live") {
-                handleStartTakingQuiz(current);
+            if (activeQuizIdRef.current) {
+              const current = parsed.find((q: QuizItem) => q.id === activeQuizIdRef.current);
+              if (current && viewRef.current === "waiting_room" && current.status === "live") {
+                handleStartTakingQuizRef.current(current);
                 setToastMessage("The lecturer has started the quiz! Good luck!");
               }
             }
@@ -347,25 +433,75 @@ function QuizzesContent() {
       } catch {}
     };
 
-    window.addEventListener("storage", handleSync);
-    window.addEventListener("unicodetrack_quiz_sync", handleSync);
-    const interval = setInterval(handleSync, 500);
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        const bc = new BroadcastChannel("unicodetrack_quizzes_channel");
+        broadcastChannelRef.current = bc;
+        bc.onmessage = (event) => {
+          if (event.data?.type === "quizzes_updated" && Array.isArray(event.data.quizzes)) {
+            setQuizzes(event.data.quizzes);
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(event.data.quizzes));
+            } catch {}
+            if (activeQuizIdRef.current) {
+              const current = event.data.quizzes.find((q: QuizItem) => q.id === activeQuizIdRef.current);
+              if (current && viewRef.current === "waiting_room" && current.status === "live") {
+                handleStartTakingQuizRef.current(current);
+                setToastMessage("The lecturer has started the quiz! Good luck!");
+              }
+            }
+          }
+        };
+      } catch {}
+    }
+
+    window.addEventListener("storage", handleLocalSync);
+    window.addEventListener("unicodetrack_quiz_sync", handleLocalSync);
+
+    let realtimeChannel: any = null;
+    let supabaseClient: any = null;
+    if (isSupabaseConfigured()) {
+      try {
+        supabaseClient = createClient();
+        realtimeChannel = supabaseClient
+          .channel("unicodetrack_quizzes_live")
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "quizzes" },
+            () => {
+              fetchQuizzesFromServerRef.current();
+            }
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "quiz_submissions" },
+            () => {
+              fetchQuizzesFromServerRef.current();
+            }
+          )
+          .subscribe();
+      } catch {}
+    }
+
+    const pollInterval = setInterval(() => {
+      fetchQuizzesFromServerRef.current();
+    }, 2000);
 
     return () => {
-      window.removeEventListener("storage", handleSync);
-      window.removeEventListener("unicodetrack_quiz_sync", handleSync);
-      clearInterval(interval);
+      window.removeEventListener("storage", handleLocalSync);
+      window.removeEventListener("unicodetrack_quiz_sync", handleLocalSync);
+      clearInterval(pollInterval);
+      if (broadcastChannelRef.current) {
+        broadcastChannelRef.current.close();
+        broadcastChannelRef.current = null;
+      }
+      if (supabaseClient && realtimeChannel) {
+        try {
+          supabaseClient.removeChannel(realtimeChannel);
+        } catch {}
+      }
     };
-  }, [view, activeQuizId]);
-
-  // Save quizzes whenever updated
-  const persistQuizzes = (updated: QuizItem[]) => {
-    setQuizzes(updated);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-      window.dispatchEvent(new Event("unicodetrack_quiz_sync"));
-    } catch {}
-  };
+  }, []);
 
   const activeQuiz = useMemo(() => {
     return quizzes.find((q) => q.id === activeQuizId) || null;
@@ -391,15 +527,22 @@ function QuizzesContent() {
       setLecturerTimerRemaining(remaining);
       if (remaining <= 0) {
         // Automatically mark as finished when duration expires
-        const updated = quizzes.map((q) => (q.id === activeQuiz.id ? { ...q, status: "finished" as const } : q));
+        const updated = quizzesRef.current.map((q) =>
+          q.id === activeQuiz.id ? { ...q, status: "finished" as const } : q
+        );
         persistQuizzes(updated);
+        fetch("/api/quizzes", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "finish_quiz", quizId: activeQuiz.id }),
+        }).catch(() => {});
       }
     }, 1000);
 
     return () => clearInterval(timer);
   }, [view, activeQuiz?.id, activeQuiz?.status, activeQuiz?.startTime, activeQuiz?.durationMinutes]);
 
-  const handleDeleteQuiz = (id: string, e?: React.MouseEvent) => {
+  const handleDeleteQuiz = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     if (confirm("Are you sure you want to delete this quiz? This action cannot be undone.")) {
       const updated = quizzes.filter((q) => q.id !== id);
@@ -409,6 +552,14 @@ function QuizzesContent() {
         setView("list");
       }
       setToastMessage("Quiz deleted successfully.");
+
+      inFlightMutationsRef.current += 1;
+      try {
+        await fetch(`/api/quizzes?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      } catch {
+      } finally {
+        inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
+      }
     }
   };
 
@@ -418,27 +569,38 @@ function QuizzesContent() {
       if (selectedBatchFilter === "all") return quizzes;
       return quizzes.filter((q) => (q.batch || "1.1") === selectedBatchFilter);
     }
-    // Students strictly only see quizzes matching their exact active batch and department
+    // Students strictly only see quizzes matching their exact active batch, department, and institution
     return quizzes.filter((q) => {
-      const matchBatch = (q.batch || "1.1") === currentStudentBatch;
+      if (effectiveAdminEmail && q.adminEmail && q.adminEmail.trim().toLowerCase() !== effectiveAdminEmail) {
+        return false;
+      }
+
+      const matchBatch = String(q.batch || "1.1").trim() === String(currentStudentBatch).trim();
       if (!matchBatch) return false;
 
-      // Department check for student
-      if (currentStudent?.departmentId) {
-        if (q.departmentId && q.departmentId !== currentStudent.departmentId) {
+      // Department check for student (normalized across ID or name)
+      if (currentStudentDeptId) {
+        const targetCourse = q.courseCode
+          ? courses.find((c) => c.code.toLowerCase().trim() === q.courseCode.toLowerCase().trim())
+          : undefined;
+        const quizDeptId = normalizeDeptId(q.departmentId || targetCourse?.departmentId || "");
+        if (quizDeptId && quizDeptId !== currentStudentDeptId) {
           return false;
-        }
-        if (q.courseCode) {
-          const targetCourse = courses.find((c) => c.code.toLowerCase().trim() === q.courseCode.toLowerCase().trim());
-          if (targetCourse?.departmentId && targetCourse.departmentId !== currentStudent.departmentId) {
-            return false;
-          }
         }
       }
 
       return true;
     });
-  }, [quizzes, isLecturerOrAdmin, selectedBatchFilter, currentStudentBatch, currentStudent, courses]);
+  }, [
+    quizzes,
+    isLecturerOrAdmin,
+    selectedBatchFilter,
+    currentStudentBatch,
+    currentStudentDeptId,
+    effectiveAdminEmail,
+    courses,
+    departments,
+  ]);
 
   // Sync Lecturer Terminal when quiz is opened in detail view
   useEffect(() => {
@@ -536,14 +698,22 @@ function QuizzesContent() {
     setStudentAnswers(initialAnswers);
 
     // Initialize live countdown timer
-    const totalSeconds = quiz.durationMinutes * 60;
+    let totalSeconds = quiz.durationMinutes * 60;
+    if (quiz.status === "live" && quiz.startTime) {
+      const startMs = new Date(quiz.startTime).getTime();
+      if (!Number.isNaN(startMs)) {
+        const elapsed = Math.floor((Date.now() - startMs) / 1000);
+        totalSeconds = Math.max(1, totalSeconds - Math.max(0, elapsed));
+      }
+    }
     setTimerSecondsLeft(totalSeconds);
     setQuizTimerActive(true);
     setView("student");
   };
+  handleStartTakingQuizRef.current = handleStartTakingQuiz;
 
   // Lecturer starts quiz now - locks out further students and triggers countdown
-  const handleStartQuizByLecturer = () => {
+  const handleStartQuizByLecturer = async () => {
     if (!activeQuiz) return;
     const count = activeQuiz.joinedStudents?.length || 0;
     if (
@@ -554,12 +724,13 @@ function QuizzesContent() {
       return;
     }
 
+    const startTimeIso = new Date().toISOString();
     const updatedQuizzes = quizzes.map((q) => {
       if (q.id === activeQuiz.id) {
         return {
           ...q,
           status: "live" as const,
-          startTime: new Date().toISOString(),
+          startTime: startTimeIso,
         };
       }
       return q;
@@ -567,13 +738,30 @@ function QuizzesContent() {
 
     persistQuizzes(updatedQuizzes);
     setToastMessage(`Quiz is now LIVE! Timer started. Student entry is permanently closed.`);
+
+    inFlightMutationsRef.current += 1;
+    try {
+      const res = await fetch("/api/quizzes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "start_quiz", quizId: activeQuiz.id }),
+      });
+      const data = await res.json();
+      if (data?.success && data?.quiz) {
+        const synced = quizzesRef.current.map((q) => (q.id === data.quiz.id ? data.quiz : q));
+        persistQuizzes(synced);
+      }
+    } catch {
+    } finally {
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
+    }
   };
 
   // Student enters 4-digit PIN to join lobby
-  const handleConfirmJoinPin = () => {
+  const handleConfirmJoinPin = async () => {
     if (!targetJoinQuiz) return;
 
-    let currentQuiz = targetJoinQuiz;
+    let currentQuiz = quizzes.find((q) => q.id === targetJoinQuiz.id) || targetJoinQuiz;
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
@@ -587,6 +775,16 @@ function QuizzesContent() {
       setJoinPinError(`Access restricted. This quiz is exclusively scheduled for Batch ${currentQuiz.batch}. Your enrolled batch is Batch ${currentStudentBatch}.`);
       return;
     }
+
+    const targetCourse = currentQuiz.courseCode
+      ? courses.find((c) => c.code.toLowerCase().trim() === currentQuiz.courseCode.toLowerCase().trim())
+      : undefined;
+    const quizDeptId = normalizeDeptId(currentQuiz.departmentId || targetCourse?.departmentId || "");
+    if (currentStudentDeptId && quizDeptId && currentStudentDeptId !== quizDeptId) {
+      setJoinPinError("Access restricted. This quiz is scheduled for a different academic department.");
+      return;
+    }
+
     if (currentQuiz.status === "live") {
       setJoinPinError("The lecturer has already started this quiz! Late joining is locked.");
       return;
@@ -611,7 +809,36 @@ function QuizzesContent() {
       joinedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     };
 
-    const existing = currentQuiz.joinedStudents || [];
+    inFlightMutationsRef.current += 1;
+    let finalQuiz: QuizItem | null = null;
+    try {
+      const res = await fetch("/api/quizzes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "join_lobby",
+          quizId: currentQuiz.id,
+          student: newJoined,
+          pin: joinPinInput.trim(),
+          studentBatch: currentStudentBatch,
+          studentDepartmentId: currentStudentDeptId || currentStudent?.departmentId || "",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data?.success === false) {
+        setJoinPinError(data?.error || "Unable to join quiz lobby.");
+        return;
+      }
+      if (data?.supabaseConfigured && data?.quiz) {
+        finalQuiz = data.quiz;
+      }
+    } catch {
+      // Fallback to local update if offline
+    } finally {
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
+    }
+
+    const existing = (finalQuiz || currentQuiz).joinedStudents || [];
     const alreadyIn = existing.some(
       (s) => s.studentId === sId || s.studentEmail?.toLowerCase() === sEmail.toLowerCase()
     );
@@ -619,7 +846,7 @@ function QuizzesContent() {
 
     const updatedQuizzes = quizzes.map((q) => {
       if (q.id === currentQuiz.id) {
-        return {
+        return finalQuiz || {
           ...q,
           joinedStudents: updatedJoined,
         };
@@ -795,6 +1022,22 @@ function QuizzesContent() {
 
     persistQuizzes(updatedQuizzes);
 
+    inFlightMutationsRef.current += 1;
+    try {
+      await fetch("/api/quizzes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "submit_answers",
+          quizId: activeQuiz.id,
+          submission: finalSubmission,
+        }),
+      });
+    } catch {
+    } finally {
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
+    }
+
     setSubmittedQuizResult(finalSubmission);
     setIsEvaluatingStudentCode(false);
     setStudentSubmitted(true);
@@ -931,6 +1174,23 @@ function QuizzesContent() {
 
         persistQuizzes(updatedQuizzes);
         setToastMessage(`AI evaluated ${updatedSubmissions.length} submissions in lecturer terminal!`);
+
+        inFlightMutationsRef.current += 1;
+        try {
+          await fetch("/api/quizzes", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "save_evaluations",
+              quizId: targetQuiz.id,
+              submissions: updatedSubmissions,
+              status: "finished",
+            }),
+          });
+        } catch {
+        } finally {
+          inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
+        }
       } else {
         setTerminalLines((prev) => [
           ...prev,
@@ -1064,6 +1324,15 @@ function QuizzesContent() {
       });
 
       persistQuizzes(updatedQuizzes);
+      fetch("/api/quizzes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "submit_answers",
+          quizId: targetQuiz.id,
+          submission: newSub,
+        }),
+      }).catch(() => {});
       setTerminalLines((prev) => [
         ...prev,
         `$ ${trimmed}`,
@@ -1163,7 +1432,7 @@ function QuizzesContent() {
   // --------------------------------------------------------------------------
   // CREATE QUIZ SUBMISSION HANDLER
   // --------------------------------------------------------------------------
-  const handlePublishQuiz = () => {
+  const handlePublishQuiz = async () => {
     if (!formTopic.trim()) {
       setFormError("Please enter a quiz topic / title, or upload a questions PDF to auto-detect.");
       return;
@@ -1191,6 +1460,17 @@ function QuizzesContent() {
 
     setFormError("");
     const randomCode = Math.floor(1000 + Math.random() * 9000).toString();
+    const selectedCourseObj = courses.find((c) => c.code === formCourse);
+    const selectedDeptObj = departments.find((d) => d.id === formDepartmentId);
+    const quizAdminEmail = (
+      selectedCourseObj?.adminEmail ||
+      selectedDeptObj?.adminEmail ||
+      effectiveAdminEmail ||
+      ""
+    )
+      .trim()
+      .toLowerCase();
+
     const newQuiz: QuizItem = {
       id: `quiz-${Date.now()}`,
       title: formTopic.trim(),
@@ -1210,6 +1490,7 @@ function QuizzesContent() {
       joinedStudents: [],
       submissions: [],
       createdAt: new Date().toISOString().split("T")[0],
+      adminEmail: quizAdminEmail || undefined,
     };
 
     const updated = [newQuiz, ...quizzes];
@@ -1217,6 +1498,23 @@ function QuizzesContent() {
     setActiveQuizId(newQuiz.id);
     setView("detail");
     setToastMessage(`Quiz "${newQuiz.title}" published! 4-Digit Code: ${randomCode}. Waiting for Batch ${formBatch} students to join.`);
+
+    inFlightMutationsRef.current += 1;
+    try {
+      const res = await fetch("/api/quizzes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quiz: newQuiz }),
+      });
+      const data = await res.json();
+      if (data?.success && data?.quiz) {
+        const synced = quizzesRef.current.map((q) => (q.id === newQuiz.id ? data.quiz : q));
+        persistQuizzes(synced);
+      }
+    } catch {
+    } finally {
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
+    }
   };
 
   // Add question to creation form
@@ -2530,9 +2828,6 @@ function QuizzesContent() {
                 <h2 className="text-xl sm:text-2xl font-extrabold text-foreground">
                   Students Joining Lobby
                 </h2>
-                <p className="text-xs text-muted-foreground mt-1 max-w-xl">
-                  Students enrolled in <strong>Batch {activeQuiz.batch}</strong> will enter the 4-digit code below to join this assessment. When you click <strong>Start Quiz Now</strong>, the quiz starts lively for all joined students without refreshing.
-                </p>
               </div>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
@@ -2549,7 +2844,7 @@ function QuizzesContent() {
             </div>
 
             {/* 4-Digit Code Box & Joined Counter */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
               {/* 4-Digit PIN Display */}
               <div className="p-5 rounded-[16px] bg-[#0d0d0f] border border-accent/30 flex flex-col items-center justify-center space-y-3 text-center">
                 <span className="text-xs text-muted-foreground font-medium uppercase tracking-wider flex items-center gap-1.5">
@@ -2591,19 +2886,6 @@ function QuizzesContent() {
                 <span className="text-[11px] text-muted-foreground">
                   Ready in the waiting room
                 </span>
-              </div>
-
-              {/* Lockout Rule Notice */}
-              <div className="p-5 rounded-[16px] bg-muted/60 border border-border flex flex-col justify-center space-y-2 text-xs">
-                <div className="flex items-center gap-2 text-amber-400 font-semibold">
-                  <Lock className="w-4 h-4 shrink-0" />
-                  <span>Waiting Area Active</span>
-                </div>
-                <ul className="text-[11px] text-muted-foreground space-y-1 list-disc list-inside">
-                  <li>Only Batch {activeQuiz.batch} students can join.</li>
-                  <li>Live sync updates joined student count automatically.</li>
-                  <li>Click &ldquo;Start Quiz Now&rdquo; to begin the quiz.</li>
-                </ul>
               </div>
             </div>
 
@@ -2686,6 +2968,11 @@ function QuizzesContent() {
                     const updated = quizzes.map((q) => (q.id === activeQuiz.id ? { ...q, status: "finished" as const } : q));
                     persistQuizzes(updated);
                     setToastMessage("Quiz concluded.");
+                    fetch("/api/quizzes", {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "finish_quiz", quizId: activeQuiz.id }),
+                    }).catch(() => {});
                   }
                 }}
                 variant="outline"
