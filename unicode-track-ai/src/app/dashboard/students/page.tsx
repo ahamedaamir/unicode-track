@@ -18,7 +18,6 @@ import {
   AlertCircle, 
   CheckCircle2, 
   Power, 
-  EyeOff, 
   Sparkles,
   Filter,
   Hash
@@ -76,9 +75,7 @@ export default function StudentsPage() {
     departmentId: "",
     academicYear: 1 as 1 | 2 | 3 | 4,
     semester: 1 as 1 | 2,
-    defaultPassword: "",
   });
-  const [showAddPassword, setShowAddPassword] = useState(false);
   const [addErrors, setAddErrors] = useState<Record<string, string>>({});
   const [copiedPassword, setCopiedPassword] = useState(false);
 
@@ -129,10 +126,8 @@ export default function StudentsPage() {
       departmentId: departments.length > 0 ? departments[0].id : "",
       academicYear: 1,
       semester: 1,
-      defaultPassword: "password123",
     });
     setAddErrors({});
-    setShowAddPassword(false);
     setAddModalOpen(true);
   };
 
@@ -182,12 +177,6 @@ export default function StudentsPage() {
       errs.semester = "Please select a Semester.";
     }
 
-    if (!addForm.defaultPassword) {
-      errs.defaultPassword = "Default password is required.";
-    } else if (addForm.defaultPassword.length < 8) {
-      errs.defaultPassword = "Default password must contain at least 8 characters.";
-    }
-
     setAddErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -204,7 +193,7 @@ export default function StudentsPage() {
       departmentId: addForm.departmentId,
       academicYear: addForm.academicYear,
       semester: addForm.semester,
-      defaultPassword: addForm.defaultPassword,
+      defaultPassword: "12345678",
     });
 
     if (result.success && result.student) {
@@ -810,41 +799,15 @@ export default function StudentsPage() {
                 </div>
               </div>
 
-              {/* Field 6: Default Password */}
-              <div>
-                <label className="block text-xs font-semibold text-foreground mb-1">
-                  Default Password <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <input
-                    type={showAddPassword ? "text" : "password"}
-                    value={addForm.defaultPassword}
-                    onChange={(e) => {
-                      setAddForm({ ...addForm, defaultPassword: e.target.value });
-                      if (addErrors.defaultPassword) setAddErrors((prev) => ({ ...prev, defaultPassword: "" }));
-                    }}
-                    placeholder="Enter default password (minimum 8 characters)"
-                    className={`w-full px-3.5 py-2.5 pl-9 pr-10 rounded-xl border text-xs text-foreground bg-card focus:outline-none focus:ring-2 ${
-                      addErrors.defaultPassword
-                        ? "border-rose-300 focus:ring-rose-500"
-                        : "border-border focus:ring-accent focus:border-accent focus:border-transparent"
-                    }`}
-                  />
-                  <Lock className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
-                  <button
-                    type="button"
-                    onClick={() => setShowAddPassword(!showAddPassword)}
-                    className="absolute right-3 top-2.5 text-muted-foreground hover:text-muted-foreground focus:outline-none"
-                    aria-label="Toggle password visibility"
-                  >
-                    {showAddPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
+              {/* Field 6: Fixed Auto-Assigned Default Password (Read-Only) */}
+              <div className="p-3 rounded-xl bg-muted border border-border flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Lock className="w-4 h-4 text-muted-foreground shrink-0" />
+                  <span>Default Password (Auto-assigned)</span>
                 </div>
-                {addErrors.defaultPassword && (
-                  <p className="mt-1 text-[11px] text-rose-600 flex items-center gap-1">
-                    <AlertCircle className="w-3 h-3" /> {addErrors.defaultPassword}
-                  </p>
-                )}
+                <code className="text-xs font-mono font-bold text-foreground bg-card px-2.5 py-1 rounded-lg border border-border select-all">
+                  12345678
+                </code>
               </div>
 
 
@@ -924,7 +887,7 @@ export default function StudentsPage() {
               <div className="flex justify-between items-center py-1">
                 <span className="text-muted-foreground font-medium">Default Password</span>
                 <div className="flex items-center gap-1.5 font-mono font-bold text-foreground bg-card px-2 py-0.5 rounded border border-border">
-                  <span>{successCreatedStudent.defaultPassword || "********"}</span>
+                  <span>{successCreatedStudent.defaultPassword || "12345678"}</span>
                   {successCreatedStudent.defaultPassword && (
                     <button
                       onClick={() => handleCopyPassword(successCreatedStudent.defaultPassword!)}

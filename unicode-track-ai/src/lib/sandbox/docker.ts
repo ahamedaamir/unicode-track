@@ -8,6 +8,7 @@ const execFileAsync = promisify(execFile);
 export const RUNNER_IMAGE_NAME = "unicodetrack-runner:latest";
 export const CONTAINER_NAME_PREFIX = "unicodetrack-eval-";
 export const MAVEN_CACHE_VOLUME = "unicodetrack-m2-cache";
+export const NPM_CACHE_VOLUME = "unicodetrack-npm-cache";
 
 export interface LocalDockerStatus {
   online: boolean;
@@ -156,6 +157,7 @@ export async function runDockerCliContainer(options: {
   timeoutMs?: number;
   allowNetwork?: boolean;
   mountMavenCache?: boolean;
+  mountNpmCache?: boolean;
   cpus?: number;
   memory?: string;
 }): Promise<{ stdout: string; stderr: string; exitCode: number; timedOut: boolean; durationSec: string }> {
@@ -177,6 +179,7 @@ export async function runDockerCliContainer(options: {
     "-v",
     `${mountPath}:/workspace`,
     ...(options.mountMavenCache ? ["-v", `${MAVEN_CACHE_VOLUME}:/root/.m2`] : []),
+    ...(options.mountNpmCache ? ["-v", `${NPM_CACHE_VOLUME}:/root/.npm`] : []),
     "-w",
     "/workspace",
     RUNNER_IMAGE_NAME,
@@ -242,21 +245,27 @@ export async function startDetachedDockerContainer(options: {
   containerPort: number;
   shellCommand: string;
   mountMavenCache?: boolean;
+  mountNpmCache?: boolean;
+  cpus?: number;
+  memory?: string;
 }): Promise<{ hostPort: number; containerId: string }> {
   const mountPath = toDockerMountPath(options.workDir);
+  const cpus = options.cpus ?? 1.5;
+  const memory = options.memory ?? "1024m";
   const args = [
     "run",
     "-d",
     "--name",
     options.containerName,
-    "--cpus=1.5",
-    "--memory=1024m",
+    `--cpus=${cpus}`,
+    `--memory=${memory}`,
     "--pids-limit=256",
     "-p",
     `127.0.0.1:0:${options.containerPort}`,
     "-v",
     `${mountPath}:/workspace`,
     ...(options.mountMavenCache ? ["-v", `${MAVEN_CACHE_VOLUME}:/root/.m2`] : []),
+    ...(options.mountNpmCache ? ["-v", `${NPM_CACHE_VOLUME}:/root/.npm`] : []),
     "-w",
     "/workspace",
     RUNNER_IMAGE_NAME,

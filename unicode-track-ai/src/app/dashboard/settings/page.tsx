@@ -102,13 +102,13 @@ export default function SettingsPage() {
 
         <div className="p-3.5 rounded-xl bg-muted border border-border text-xs space-y-2">
           <div className="flex items-center justify-between">
-            <span className="font-semibold text-foreground">Assigned Lecturer Default Password</span>
+            <span className="font-semibold text-foreground">Assigned Account Default Password</span>
             <code className="font-mono font-bold text-teal-800 bg-card px-2.5 py-1 rounded border border-teal-200">
-              UniCode@2004
+              12345678
             </code>
           </div>
           <p className="text-[11px] text-muted-foreground leading-relaxed">
-            All newly registered lecturer accounts receive this temporary password. Upon first authentication, lecturers are forced to navigate to <code>/change-password</code> before gaining access to academic workspaces.
+            All newly registered lecturer and student accounts automatically receive this temporary password (read-only). Upon first authentication, users are required to update their password at <code>/change-password</code> before gaining access to workspaces.
           </p>
         </div>
       </div>

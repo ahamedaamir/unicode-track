@@ -93,7 +93,13 @@ export async function detectProjectRunPlan(
     const hasC = filePaths.some((p) => /\.(c|h)$/i.test(p));
     const hasCpp = filePaths.some((p) => /\.(cpp|cc|hpp)$/i.test(p));
     const hasPy = filePaths.some((p) => p.toLowerCase().endsWith(".py"));
-    const hasPkgJson = filePaths.some((p) => path.posix.basename(p).toLowerCase() === "package.json");
+    const pkgJsonPaths = filePaths
+      .filter((p) => !p.includes("node_modules/") && path.posix.basename(p).toLowerCase() === "package.json")
+      .sort((a, b) => a.split("/").length - b.split("/").length);
+    const hasPkgJson = pkgJsonPaths.length > 0;
+    const htmlPaths = filePaths
+      .filter((p) => !p.includes("node_modules/") && path.posix.basename(p).toLowerCase() === "index.html")
+      .sort((a, b) => a.split("/").length - b.split("/").length);
 
     if (hasJava) {
       const javaMain =
@@ -148,6 +154,50 @@ export async function detectProjectRunPlan(
       };
     }
 
+    if (hasPkgJson) {
+      const pkgRel = pkgJsonPaths[0];
+      const pkgManifest = manifests.find((m) => m.path === pkgRel)?.snippet || "";
+      let parsedPkg: any = {};
+      try {
+        parsedPkg = JSON.parse(pkgManifest);
+      } catch {
+        // ignore partial snippet parse errors
+      }
+      const allDeps = { ...(parsedPkg.dependencies || {}), ...(parsedPkg.devDependencies || {}) };
+      const scripts = parsedPkg.scripts || {};
+      const isNext = Boolean(allDeps.next) || pkgManifest.includes(`"next"`);
+      const isVite = Boolean(allDeps.vite) || pkgManifest.includes(`"vite"`);
+      const isCra = Boolean(allDeps["react-scripts"]) || pkgManifest.includes(`"react-scripts"`);
+      const isNodeWeb =
+        isNext ||
+        isVite ||
+        isCra ||
+        Boolean(allDeps.react || allDeps.express || allDeps.fastify || allDeps.koa || allDeps.hono || scripts.dev || scripts.start);
+
+      const pkgDir = path.posix.dirname(pkgRel);
+      const port = isVite ? 5173 : 3000;
+      const reason = isNext
+        ? "Detected Next.js web application in package.json."
+        : isVite
+        ? "Detected React/Vite web application in package.json."
+        : isCra
+        ? "Detected Create React App web application in package.json."
+        : "Detected Node.js project in package.json.";
+
+      return {
+        language: isNext || isVite || isCra ? "web" : "node",
+        runtimeMode: isNodeWeb ? "web" : "cli",
+        sourceRoot: pkgDir,
+        entrypoint: pkgRel,
+        entryFilePath: pkgRel,
+        needsDatabase: sqlFiles.length > 0,
+        sqlFiles,
+        jarFiles,
+        exposedPort: port,
+        reason,
+      };
+    }
+
     if (hasPy) {
       const pyGui = candidateEntries.some((c) => c.snippet.includes("tkinter"));
       const entry =
@@ -168,18 +218,19 @@ export async function detectProjectRunPlan(
       };
     }
 
-    if (hasPkgJson) {
+    if (htmlPaths.length > 0) {
+      const indexHtml = htmlPaths[0];
       return {
-        language: "node",
+        language: "web",
         runtimeMode: "web",
-        sourceRoot: ".",
-        entrypoint: "package.json",
-        entryFilePath: "package.json",
-        needsDatabase: sqlFiles.length > 0,
+        sourceRoot: path.posix.dirname(indexHtml),
+        entrypoint: indexHtml,
+        entryFilePath: indexHtml,
+        needsDatabase: false,
         sqlFiles,
         jarFiles,
-        exposedPort: 3000,
-        reason: "Detected Node/Web package.json.",
+        exposedPort: 8080,
+        reason: "Detected static HTML web application.",
       };
     }
 

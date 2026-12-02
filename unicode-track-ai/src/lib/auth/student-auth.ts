@@ -147,7 +147,7 @@ export async function authenticateStudent(
   }
 
   // Password verification
-  const expectedPassword = matchedStudent.defaultPassword || "Student@2026";
+  const expectedPassword = matchedStudent.defaultPassword || "12345678";
   const isMatch = password === expectedPassword;
 
   if (!isMatch) {

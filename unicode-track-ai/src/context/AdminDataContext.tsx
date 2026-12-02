@@ -49,7 +49,7 @@ interface AdminDataContextType {
     departmentId: string;
     academicYear: 1 | 2 | 3 | 4;
     semester: 1 | 2;
-    defaultPassword: string;
+    defaultPassword?: string;
   }) => { success: boolean; student?: Student; error?: string };
   editStudent: (
     id: string,
@@ -1463,7 +1463,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     departmentId: string;
     academicYear: 1 | 2 | 3 | 4;
     semester: 1 | 2;
-    defaultPassword: string;
+    defaultPassword?: string;
   }) => {
     if (activeRole !== "admin") {
       return { success: false, error: "Access denied. Only university administrators can create student accounts." };
@@ -1512,9 +1512,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: "Semester (Semester 1 - Semester 2) is required" };
     }
 
-    if (!data.defaultPassword || data.defaultPassword.length < 8) {
-      return { success: false, error: "Default password must be at least 8 characters long" };
-    }
+    const assignedDefaultPassword = "12345678";
 
     const newStudent: Student = {
       id: `std-${Date.now().toString(36)}`,
@@ -1524,7 +1522,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       departmentId: data.departmentId,
       academicYear: data.academicYear,
       semester: data.semester,
-      defaultPassword: data.defaultPassword,
+      defaultPassword: assignedDefaultPassword,
       profilePhotoUrl: null,
       accountStatus: "active",
       mustChangePassword: true,
@@ -1549,7 +1547,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       success: true,
       student: {
         ...newStudent,
-        defaultPassword: data.defaultPassword,
+        defaultPassword: assignedDefaultPassword,
       },
     };
   };

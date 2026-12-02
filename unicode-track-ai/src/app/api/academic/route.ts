@@ -243,7 +243,7 @@ export async function POST(req: NextRequest) {
       const email = normalizeEmail(data?.email);
       const name = (data?.name || "").trim();
       const departmentId = data?.departmentId;
-      const defaultPassword = data?.defaultPassword || "12345678";
+      const defaultPassword = "12345678";
 
       if (!name || !email) {
         return NextResponse.json({ success: false, error: "Lecturer name and email are required." }, { status: 400 });
@@ -311,7 +311,7 @@ export async function POST(req: NextRequest) {
       const fullName = (data?.fullName || "").trim();
       const studentId = (data?.studentId || "").trim();
       const departmentId = data?.departmentId;
-      const defaultPassword = data?.defaultPassword || "12345678";
+      const defaultPassword = "12345678";
 
       if (!studentId || !fullName || !email) {
         return NextResponse.json(

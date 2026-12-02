@@ -27,16 +27,16 @@ function shellQuote(val: string): string {
   return `'${val.replace(/'/g, `'\\''`)}'`;
 }
 
-async function waitForHttpReady(url: string, timeoutMs = 15_000): Promise<boolean> {
+async function waitForHttpReady(url: string, timeoutMs = 15_000, probeTimeoutMs = 2500): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(probeTimeoutMs) });
       if (res.ok || res.status < 500) return true;
     } catch {
       // retry
     }
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 500));
   }
   return false;
 }
@@ -218,13 +218,88 @@ function buildCompileAndRunCommands(plan: DetectedRunPlan, workDir: string, file
   }
 
   if (plan.language === "node" || plan.language === "web") {
-    const pkgDir = path.posix.dirname(
-      filePaths.find((p) => path.posix.basename(p).toLowerCase() === "package.json") || "package.json"
-    );
-    const appDir = pkgDir && pkgDir !== "." ? `/workspace/${pkgDir}` : "/workspace";
-    const compileCmd = `cd ${shellQuote(appDir)} && npm install --no-audit --no-fund`;
-    const runCmd = `cd ${shellQuote(appDir)} && PORT=${plan.exposedPort || 3000} HOST=0.0.0.0 npm start`;
-    return { compileCmd, runCmd, displayCmd: `npm install && npm start` };
+    const pkgFiles = filePaths
+      .filter((p) => !p.includes("node_modules/") && path.posix.basename(p).toLowerCase() === "package.json")
+      .sort((a, b) => a.split("/").length - b.split("/").length);
+    const pkgPath = pkgFiles[0];
+
+    if (pkgPath) {
+      const pkgDir = path.posix.dirname(pkgPath);
+      const appDir = pkgDir && pkgDir !== "." ? `/workspace/${pkgDir}` : "/workspace";
+      let pkgJson: any = {};
+      try {
+        const raw = fs.readFileSync(path.join(/* turbopackIgnore: true */ workDir, pkgPath), "utf8");
+        pkgJson = JSON.parse(raw);
+      } catch {
+        // ignore invalid package.json and fall back to npm start
+      }
+
+      const allDeps = { ...(pkgJson.dependencies || {}), ...(pkgJson.devDependencies || {}) };
+      const scripts = pkgJson.scripts || {};
+      const hasNext = Boolean(allDeps.next);
+      const hasVite = Boolean(allDeps.vite);
+      const hasCra = Boolean(allDeps["react-scripts"]);
+      const port = hasVite ? 5173 : hasNext || hasCra ? 3000 : plan.exposedPort || 3000;
+
+      const compileCmd = `cd ${shellQuote(appDir)} && npm install --no-audit --no-fund --prefer-offline`;
+      let runCmd = `cd ${shellQuote(appDir)} && PORT=${port} HOST=0.0.0.0 npm start`;
+      let displayRun = "npm start";
+
+      if (plan.runtimeMode === "cli") {
+        const entryPath = plan.entryFilePath && !plan.entryFilePath.endsWith("package.json") ? plan.entryFilePath : "index.js";
+        runCmd = `cd ${shellQuote(appDir)} && node ${shellQuote(`/workspace/${entryPath}`)}`;
+        displayRun = `node ${entryPath}`;
+      } else if (hasNext) {
+        if (scripts.dev || !scripts.start) {
+          runCmd = `cd ${shellQuote(appDir)} && NEXT_TELEMETRY_DISABLED=1 PORT=${port} HOSTNAME=0.0.0.0 npx --no-install next dev -H 0.0.0.0 -p ${port}`;
+          displayRun = `npx next dev -H 0.0.0.0 -p ${port}`;
+        } else {
+          runCmd = `cd ${shellQuote(appDir)} && NEXT_TELEMETRY_DISABLED=1 npm run build && PORT=${port} HOSTNAME=0.0.0.0 npx --no-install next start -H 0.0.0.0 -p ${port}`;
+          displayRun = `npm run build && npx next start -H 0.0.0.0 -p ${port}`;
+        }
+      } else if (hasVite) {
+        runCmd = `cd ${shellQuote(appDir)} && HOST=0.0.0.0 npx --no-install vite --host 0.0.0.0 --port ${port} --strictPort`;
+        displayRun = `npx vite --host 0.0.0.0 --port ${port}`;
+      } else if (hasCra) {
+        runCmd = `cd ${shellQuote(appDir)} && BROWSER=none CI=true HOST=0.0.0.0 PORT=${port} npm start`;
+        displayRun = `BROWSER=none HOST=0.0.0.0 PORT=${port} npm start`;
+      } else if (scripts.start) {
+        runCmd = `cd ${shellQuote(appDir)} && BROWSER=none HOST=0.0.0.0 HOSTNAME=0.0.0.0 PORT=${port} npm start`;
+        displayRun = "npm start";
+      } else if (scripts.dev) {
+        runCmd = `cd ${shellQuote(appDir)} && BROWSER=none HOST=0.0.0.0 HOSTNAME=0.0.0.0 PORT=${port} npm run dev`;
+        displayRun = "npm run dev";
+      } else {
+        const fallbackEntry = filePaths.find((p) => /^(server|app|index)\.(js|mjs|cjs)$/i.test(path.posix.basename(p))) || "index.js";
+        runCmd = `cd ${shellQuote(appDir)} && PORT=${port} HOST=0.0.0.0 node ${shellQuote(`/workspace/${fallbackEntry}`)}`;
+        displayRun = `node ${fallbackEntry}`;
+      }
+
+      return {
+        compileCmd,
+        runCmd,
+        displayCmd: `npm install && ${displayRun}`,
+        isMaven: false,
+        isNodeOrWeb: true,
+        effectivePort: port,
+      };
+    }
+
+    const htmlFiles = filePaths
+      .filter((p) => !p.includes("node_modules/") && path.posix.basename(p).toLowerCase() === "index.html")
+      .sort((a, b) => a.split("/").length - b.split("/").length);
+    const htmlDir = htmlFiles[0] ? path.posix.dirname(htmlFiles[0]) : ".";
+    const webDir = htmlDir && htmlDir !== "." ? `/workspace/${htmlDir}` : "/workspace";
+    const port = 8080;
+    const runCmd = `cd ${shellQuote(webDir)} && python3 -m http.server ${port} --bind 0.0.0.0`;
+    return {
+      compileCmd: "true",
+      runCmd,
+      displayCmd: runCmd,
+      isMaven: false,
+      isNodeOrWeb: true,
+      effectivePort: port,
+    };
   }
 
   return { compileCmd: "true", runCmd: "echo 'Unsupported project type for execution'", displayCmd: "unsupported" };
@@ -296,7 +371,14 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const { compileCmd, runCmd, displayCmd, isMaven = false } = buildCompileAndRunCommands(plan, workDir, filePaths);
+    const {
+      compileCmd,
+      runCmd,
+      displayCmd,
+      isMaven = false,
+      isNodeOrWeb = false,
+      effectivePort,
+    } = buildCompileAndRunCommands(plan, workDir, filePaths);
     const dbInfo = plan.needsDatabase
       ? await findReferencedDbInfo(workDir, filePaths)
       : { dbNames: [], users: [] };
@@ -307,17 +389,18 @@ export async function POST(req: NextRequest) {
         ? buildMariaDbStartupSnippet(plan.sqlFiles, dbInfo.dbNames, dbInfo.users)
         : "";
       const fullCmd = [dbInit, compileCmd, runCmd].filter(Boolean).join(" && ");
-      const needsNetForBuild = isMaven || plan.language === "node" || (plan.language === "python" && compileCmd !== "true");
+      const needsNetForBuild = isMaven || isNodeOrWeb || (plan.language === "python" && compileCmd !== "true");
 
       const execRes = await runDockerCliContainer({
         workDir,
         shellCommand: fullCmd,
         stdin,
-        timeoutMs: isMaven ? 300_000 : needsNetForBuild ? 60_000 : 25_000,
+        timeoutMs: isMaven || isNodeOrWeb ? 300_000 : needsNetForBuild ? 60_000 : 25_000,
         allowNetwork: needsNetForBuild,
         mountMavenCache: isMaven,
-        cpus: isMaven ? 2 : 1,
-        memory: isMaven ? "2048m" : "768m",
+        mountNpmCache: isNodeOrWeb,
+        cpus: isMaven || isNodeOrWeb ? 2 : 1,
+        memory: isMaven || isNodeOrWeb ? "2048m" : "768m",
       });
 
       return NextResponse.json({
@@ -333,16 +416,18 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Phase A for GUI / Web: Verify compilation cleanly BEFORE launching detached GUI/Web container
-    if (plan.language === "java" || plan.language === "c" || plan.language === "cpp") {
+    // Phase A for GUI / Web: Verify compilation / dependency install cleanly BEFORE launching detached GUI/Web container
+    if (compileCmd && compileCmd !== "true") {
+      const isHeavyBuild = isMaven || isNodeOrWeb;
       const compileRes = await runDockerCliContainer({
         workDir,
         shellCommand: compileCmd,
-        timeoutMs: isMaven ? 300_000 : 35_000,
-        allowNetwork: isMaven,
+        timeoutMs: isHeavyBuild ? 300_000 : 45_000,
+        allowNetwork: isHeavyBuild || plan.language === "python",
         mountMavenCache: isMaven,
-        cpus: isMaven ? 2 : 1,
-        memory: isMaven ? "2048m" : "768m",
+        mountNpmCache: isNodeOrWeb,
+        cpus: isHeavyBuild ? 2 : 1,
+        memory: isHeavyBuild ? "2048m" : "768m",
       });
       if (compileRes.exitCode !== 0) {
         return NextResponse.json({
@@ -353,7 +438,7 @@ export async function POST(req: NextRequest) {
           command: displayCmd,
           stdout: compileRes.stdout,
           stderr: compileRes.stderr,
-          error: compileRes.stderr || compileRes.stdout || "Compilation failed.",
+          error: compileRes.stderr || compileRes.stdout || "Build or dependency install failed.",
           exitCode: compileRes.exitCode,
         });
       }
@@ -435,12 +520,10 @@ tail -f /tmp/app.log
     }
 
     // Web server mode
-    const port = plan.exposedPort || 3000;
-    const alreadyCompiled = plan.language === "java" || plan.language === "c" || plan.language === "cpp";
+    const port = effectivePort || plan.exposedPort || 3000;
     const webScript = `
 set -e
 ${dbInit}
-${alreadyCompiled ? "" : compileCmd}
 ${runCmd}
 `;
     const { hostPort } = await startDetachedDockerContainer({
@@ -449,13 +532,42 @@ ${runCmd}
       containerPort: port,
       shellCommand: webScript,
       mountMavenCache: isMaven,
+      mountNpmCache: isNodeOrWeb,
+      cpus: isNodeOrWeb ? 2 : 1.5,
+      memory: isNodeOrWeb ? "2048m" : "1024m",
     });
 
-    await waitForHttpReady(`http://127.0.0.1:${hostPort}`, 20_000);
+    const webReady = await waitForHttpReady(`http://127.0.0.1:${hostPort}`, 90_000, 15_000);
+    if (!webReady) {
+      const logs = await execFileAsync("docker", ["logs", "--tail", "60", containerName]).catch(() => ({
+        stdout: "",
+        stderr: "",
+      }));
+      await stopSandboxContainer(containerName);
+      return NextResponse.json(
+        {
+          success: false,
+          mode: "web",
+          status: "runtime_error",
+          plan,
+          command: displayCmd,
+          error: `Web server did not respond on port ${port} inside container.`,
+          stdout: logs.stdout,
+          stderr: logs.stderr || logs.stdout,
+        },
+        { status: 500 }
+      );
+    }
+
     keepWorkspace = true;
     if (workspaceCleanup) {
       globalCleanupMap.set(containerName, workspaceCleanup);
     }
+
+    const webLogs = await execFileAsync("docker", ["logs", "--tail", "25", containerName]).catch(() => ({
+      stdout: "",
+      stderr: "",
+    }));
 
     return NextResponse.json({
       success: true,
@@ -465,8 +577,8 @@ ${runCmd}
       previewUrl: `http://localhost:${hostPort}`,
       plan,
       command: displayCmd,
-      stdout: `Web server listening inside Docker on http://localhost:${hostPort}`,
-      stderr: "",
+      stdout: webLogs.stdout || `Web server listening inside Docker on http://localhost:${hostPort}`,
+      stderr: webLogs.stderr || "",
     });
   } catch (err: any) {
     console.error("Docker run API error:", err);
