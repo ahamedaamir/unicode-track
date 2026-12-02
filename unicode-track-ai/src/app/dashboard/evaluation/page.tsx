@@ -6,12 +6,18 @@ import { jsPDF } from "jspdf";
 import {
   CheckSquare,
   ChevronRight,
+  ChevronDown,
   Download,
   AlertCircle,
   CheckCircle2,
   Sparkles,
   Layers,
   FileText,
+  FileCode2,
+  Folder,
+  FolderOpen,
+  Search,
+  X,
   Clock,
   RotateCcw,
   Plus,
@@ -181,6 +187,72 @@ function flattenRepoFiles(nodes: any[]): ProjectFile[] {
   return result;
 }
 
+interface IdeTreeNode {
+  type: "dir" | "file";
+  name: string;
+  path: string;
+  fileIndex?: number;
+  children?: IdeTreeNode[];
+}
+
+function buildIdeFileTree(files: ProjectFile[], filterQuery: string): IdeTreeNode[] {
+  const q = filterQuery.trim().toLowerCase();
+  const root: Record<string, any> = { childrenMap: new Map<string, any>(), files: [] as IdeTreeNode[] };
+
+  files.forEach((file, idx) => {
+    const fullPath = (file.path || file.name || "").replace(/^\/+/, "");
+    if (!fullPath) return;
+    if (q && !fullPath.toLowerCase().includes(q)) return;
+
+    const parts = fullPath.split("/").filter(Boolean);
+    let cursor = root;
+    let accumPath = "";
+
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      accumPath = accumPath ? `${accumPath}/${part}` : part;
+      const isLast = i === parts.length - 1;
+
+      if (isLast) {
+        cursor.files.push({
+          type: "file",
+          name: part,
+          path: fullPath,
+          fileIndex: idx,
+        });
+      } else {
+        if (!cursor.childrenMap.has(part)) {
+          cursor.childrenMap.set(part, {
+            name: part,
+            path: accumPath,
+            childrenMap: new Map<string, any>(),
+            files: [] as IdeTreeNode[],
+          });
+        }
+        cursor = cursor.childrenMap.get(part);
+      }
+    }
+  });
+
+  const convert = (node: any): IdeTreeNode[] => {
+    const dirs: IdeTreeNode[] = Array.from(node.childrenMap.values())
+      .sort((a: any, b: any) => a.name.localeCompare(b.name))
+      .map((d: any) => ({
+        type: "dir" as const,
+        name: d.name,
+        path: d.path,
+        children: convert(d),
+      }));
+
+    const sortedFiles: IdeTreeNode[] = [...node.files].sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
+    return [...dirs, ...sortedFiles];
+  };
+
+  return convert(root);
+}
+
 const CODE_FILE_PRIORITY = /\.(c|h|cpp|py|java|ts|tsx|js|jsx|sql|md)$/i;
 
 export default function EvaluationsAndMarksPage() {
@@ -214,6 +286,8 @@ export default function EvaluationsAndMarksPage() {
   const [loadingFilePath, setLoadingFilePath] = useState<string | null>(null);
   const [liveRepoCache, setLiveRepoCache] = useState<Record<string, LiveRepoCacheEntry>>({});
   const [fileTreeWidth, setFileTreeWidth] = useState<number>(300);
+  const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
+  const [fileFilterQuery, setFileFilterQuery] = useState<string>("");
   const isResizingTreeRef = React.useRef<boolean>(false);
   const workspaceContainerRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -627,9 +701,28 @@ export default function EvaluationsAndMarksPage() {
     setAiEvalError(null);
   }, [currentTargetData?.groupId, currentTargetData?.repoUrl]);
 
-  // Auto-load selected file code when lecturer clicks a file in the file tree
+  // Auto-load selected file code & auto-expand parent folders when lecturer selects a file
   useEffect(() => {
     const selectedFile = displayedFiles[activeFileIndex];
+    if (selectedFile) {
+      const parts = (selectedFile.path || selectedFile.name || "").split("/").filter(Boolean);
+      if (parts.length > 1) {
+        setExpandedFolders((prev) => {
+          const next = { ...prev };
+          let changed = false;
+          let acc = "";
+          for (let i = 0; i < parts.length - 1; i++) {
+            acc = acc ? `${acc}/${parts[i]}` : parts[i];
+            if (next[acc] === undefined) {
+              next[acc] = true;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      }
+    }
+
     if (
       selectedFile &&
       !selectedFile.code &&
@@ -645,6 +738,108 @@ export default function EvaluationsAndMarksPage() {
       );
     }
   }, [activeFileIndex, displayedFiles, activeRepoCacheKey]);
+
+  const ideTreeNodes = useMemo(
+    () => buildIdeFileTree(displayedFiles, fileFilterQuery),
+    [displayedFiles, fileFilterQuery]
+  );
+
+  // Auto-expand top-level folders when a repository's file list first loads
+  useEffect(() => {
+    if (displayedFiles.length === 0) return;
+    setExpandedFolders((prev) => {
+      if (Object.keys(prev).length > 0) return prev;
+      const initial: Record<string, boolean> = {};
+      displayedFiles.forEach((f) => {
+        const firstSlash = (f.path || f.name).indexOf("/");
+        if (firstSlash > 0) {
+          initial[(f.path || f.name).slice(0, firstSlash)] = true;
+        }
+      });
+      return initial;
+    });
+  }, [displayedFiles]);
+
+  const toggleFolderNode = (dirPath: string) => {
+    setExpandedFolders((prev) => ({ ...prev, [dirPath]: !prev[dirPath] }));
+  };
+
+  const setAllFoldersExpanded = (expand: boolean) => {
+    if (!expand) {
+      setExpandedFolders({});
+      return;
+    }
+    const allDirs: Record<string, boolean> = {};
+    displayedFiles.forEach((f) => {
+      const parts = (f.path || f.name).split("/").filter(Boolean);
+      let acc = "";
+      for (let i = 0; i < parts.length - 1; i++) {
+        acc = acc ? `${acc}/${parts[i]}` : parts[i];
+        allDirs[acc] = true;
+      }
+    });
+    setExpandedFolders(allDirs);
+  };
+
+  const renderIdeTreeNodes = (nodes: IdeTreeNode[], depth = 0): React.ReactNode => {
+    return nodes.map((node) => {
+      if (node.type === "dir") {
+        const isExpanded = Boolean(fileFilterQuery.trim()) || Boolean(expandedFolders[node.path]);
+        return (
+          <div key={`dir-${node.path}`}>
+            <div
+              title={node.path}
+              onClick={() => toggleFolderNode(node.path)}
+              style={{ paddingLeft: `${8 + depth * 14}px` }}
+              className="flex items-center gap-1.5 py-1 pr-2 rounded-md cursor-pointer whitespace-nowrap w-max min-w-full text-slate-300 hover:bg-muted/60 hover:text-foreground transition-colors select-none"
+            >
+              {isExpanded ? (
+                <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+              )}
+              {isExpanded ? (
+                <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              ) : (
+                <Folder className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
+              )}
+              <span className="font-medium">{node.name}</span>
+            </div>
+            {isExpanded && node.children && node.children.length > 0 && (
+              <div>{renderIdeTreeNodes(node.children, depth + 1)}</div>
+            )}
+          </div>
+        );
+      }
+
+      const isActive = activeFileIndex === node.fileIndex;
+      const isCodeFile = CODE_FILE_PRIORITY.test(node.name);
+      return (
+        <div
+          key={`file-${node.path}`}
+          title={node.path}
+          onClick={() => node.fileIndex !== undefined && setActiveFileIndex(node.fileIndex)}
+          style={{ paddingLeft: `${22 + depth * 14}px` }}
+          className={`flex items-center gap-1.5 py-1 pr-2 rounded-md cursor-pointer whitespace-nowrap w-max min-w-full transition-colors ${
+            isActive
+              ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
+              : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          }`}
+        >
+          {isCodeFile ? (
+            <FileCode2
+              className={`w-3.5 h-3.5 shrink-0 ${
+                isActive ? "text-[var(--accent)]" : "text-teal-400/80"
+              }`}
+            />
+          ) : (
+            <FileText className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+          )}
+          <span>{node.name}</span>
+        </div>
+      );
+    });
+  };
 
   // Projects filtered by current tab (new = unfinished, fin = finalized)
   const activeTabProjects = useMemo(() => {
@@ -669,6 +864,8 @@ export default function EvaluationsAndMarksPage() {
     if (params.fin !== undefined) setIsFinalizeView(params.fin);
     if (params.toast !== undefined) setToastMessage(params.toast);
     setActiveFileIndex(0);
+    setExpandedFolders({});
+    setFileFilterQuery("");
     setIsRunnerActive(false);
     setDetectedLanguage(null);
     setAiEvalError(null);
@@ -1874,16 +2071,59 @@ export default function EvaluationsAndMarksPage() {
           ref={workspaceContainerRef}
           className="mb-6 border border-border rounded-[var(--radius-card)] overflow-hidden bg-card flex flex-col md:flex-row h-[540px] md:h-[480px]"
         >
-          {/* Adjustable File & Folder Tree */}
+          {/* Adjustable IDE Folder & File Hierarchy Explorer */}
           <div
-            className="shrink-0 border-b md:border-b-0 md:border-r border-border bg-card flex flex-col h-[190px] md:h-full w-full md:w-[var(--tree-w)]"
+            className="shrink-0 border-b md:border-b-0 md:border-r border-border bg-card flex flex-col h-[210px] md:h-full w-full md:w-[var(--tree-w)]"
             style={{ "--tree-w": `${fileTreeWidth}px` } as React.CSSProperties}
           >
-            <div className="px-3 py-2 border-b border-border/70 text-[11px] font-semibold text-muted-foreground flex items-center justify-between shrink-0">
-              <span>Files ({displayedFiles.length})</span>
-              <span className="font-mono text-[10px] opacity-75 hidden md:inline">{fileTreeWidth}px</span>
+            <div className="px-3 py-2 border-b border-border/70 text-[11px] font-semibold text-muted-foreground flex items-center justify-between gap-2 shrink-0">
+              <span className="uppercase tracking-wider">Explorer ({displayedFiles.length})</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setAllFoldersExpanded(true)}
+                  className="px-1.5 py-0.5 rounded text-[10px] hover:bg-muted hover:text-foreground transition-colors"
+                  title="Expand all folders"
+                >
+                  Expand
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAllFoldersExpanded(false)}
+                  className="px-1.5 py-0.5 rounded text-[10px] hover:bg-muted hover:text-foreground transition-colors"
+                  title="Collapse all folders"
+                >
+                  Collapse
+                </button>
+              </div>
             </div>
-            <div className="flex-1 overflow-y-auto overflow-x-auto p-2 space-y-0.5 font-mono text-xs">
+
+            {displayedFiles.length > 0 && (
+              <div className="px-2 py-1.5 border-b border-border/50 shrink-0">
+                <div className="relative flex items-center">
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={fileFilterQuery}
+                    onChange={(e) => setFileFilterQuery(e.target.value)}
+                    placeholder="Find file or folder..."
+                    className="w-full pl-7 pr-6 py-1 text-[11px] font-mono bg-muted/60 border border-border rounded-md text-foreground focus:outline-none focus:border-accent"
+                  />
+                  {fileFilterQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setFileFilterQuery("")}
+                      className="absolute right-1.5 text-muted-foreground hover:text-foreground"
+                      title="Clear search"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto overflow-x-auto p-1.5 font-mono text-xs">
               {displayedFiles.length === 0 ? (
                 <div className="text-xs text-muted-foreground p-2">
                   {activeLiveRepo?.loading
@@ -1892,21 +2132,12 @@ export default function EvaluationsAndMarksPage() {
                     ? "No files found in repository."
                     : "Waiting for student GitHub URL."}
                 </div>
+              ) : ideTreeNodes.length === 0 ? (
+                <div className="text-xs text-muted-foreground p-2">
+                  No files match &quot;{fileFilterQuery}&quot;.
+                </div>
               ) : (
-                displayedFiles.map((file, idx) => (
-                  <div
-                    key={file.path || file.name}
-                    title={file.name}
-                    className={`px-2.5 py-1.5 rounded-lg cursor-pointer whitespace-nowrap w-max min-w-full transition-colors ${
-                      activeFileIndex === idx
-                        ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
-                        : "text-muted-foreground hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
-                    }`}
-                    onClick={() => setActiveFileIndex(idx)}
-                  >
-                    {file.name}
-                  </div>
-                ))
+                renderIdeTreeNodes(ideTreeNodes)
               )}
             </div>
           </div>
@@ -1916,7 +2147,7 @@ export default function EvaluationsAndMarksPage() {
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize file explorer panel"
-            title="Drag to resize file list width"
+            title="Drag to resize file explorer width"
             onPointerDown={(e) => {
               e.preventDefault();
               isResizingTreeRef.current = true;
@@ -1928,17 +2159,24 @@ export default function EvaluationsAndMarksPage() {
             <span className="w-0.5 h-8 rounded-full bg-muted-foreground/50" />
           </div>
 
-          {/* Fixed-Height Scrollable Code Viewer */}
-          <div className="flex-1 min-w-0 min-h-0 flex flex-col h-[350px] md:h-full">
+          {/* Fixed-Height Read-Only Scrollable Code Viewer */}
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col h-[330px] md:h-full">
             <div className="px-3.5 py-2 border-b border-border/70 bg-card/80 text-[11px] font-mono text-muted-foreground flex items-center justify-between gap-2 shrink-0">
               <span className="truncate" title={displayedFiles[activeFileIndex]?.path || ""}>
-                {displayedFiles[activeFileIndex]?.path || "No file selected"}
+                {displayedFiles[activeFileIndex]?.path
+                  ? displayedFiles[activeFileIndex].path.split("/").join(" › ")
+                  : "No file selected"}
               </span>
-              {loadingFilePath && displayedFiles[activeFileIndex]?.path === loadingFilePath && (
-                <span className="text-accent shrink-0">Loading...</span>
-              )}
+              <div className="flex items-center gap-2 shrink-0">
+                {loadingFilePath && displayedFiles[activeFileIndex]?.path === loadingFilePath && (
+                  <span className="text-accent">Loading...</span>
+                )}
+                <span className="px-1.5 py-0.5 rounded bg-muted border border-border text-[10px] uppercase tracking-wider">
+                  Read-only
+                </span>
+              </div>
             </div>
-            <pre className="proj-pre flex-1 min-h-0 h-full overflow-auto !rounded-none !border-0 m-0">
+            <pre className="proj-pre flex-1 min-h-0 h-full overflow-auto !rounded-none !border-0 m-0 select-text">
               {loadingFilePath && displayedFiles[activeFileIndex]?.path === loadingFilePath
                 ? `// Loading ${loadingFilePath} from GitHub...`
                 : displayedFiles[activeFileIndex]?.code ||
