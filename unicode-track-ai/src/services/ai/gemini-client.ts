@@ -42,12 +42,33 @@ const ACTIVE_MODELS = [
 export interface GenerateGeminiOptions {
   contents: any;
   config?: any;
+  timeoutMs?: number;
+  models?: string[];
 }
 
 export interface GenerateGeminiResult {
   text: string;
   model: string;
   response: any;
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return promise;
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+  });
+
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  });
 }
 
 /**
@@ -61,15 +82,21 @@ export async function callLiveGemini(
     throw new Error("AI API key is not configured in environment variables.");
   }
 
+  const candidateModels = options.models?.length ? options.models : ACTIVE_MODELS;
+  const timeoutMs = options.timeoutMs ?? 20_000;
   let lastError: any = null;
 
-  for (const model of ACTIVE_MODELS) {
+  for (const model of candidateModels) {
     try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: options.contents,
-        config: options.config,
-      });
+      const response = await withTimeout(
+        ai.models.generateContent({
+          model,
+          contents: options.contents,
+          config: options.config,
+        }),
+        timeoutMs,
+        `Gemini model ${model}`
+      );
 
       if (response && response.text) {
         return {

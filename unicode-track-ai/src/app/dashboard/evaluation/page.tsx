@@ -314,15 +314,86 @@ export default function EvaluationsAndMarksPage() {
     };
   }, []);
 
-  // AI Auto-Detect Runner State
+  // AI Auto-Detect & Local Docker Runner State
   const [isRunnerActive, setIsRunnerActive] = useState<boolean>(false);
   const [detectedLanguage, setDetectedLanguage] = useState<string | null>(null);
   const [terminalOutput, setTerminalOutput] = useState<string>("$ \n");
+  const [dockerStatus, setDockerStatus] = useState<{
+    online: boolean;
+    serverVersion?: string;
+    imageReady?: boolean;
+    message: string;
+  } | null>(null);
+  const [activeContainerId, setActiveContainerId] = useState<string | null>(null);
+  const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(null);
+  const [livePreviewMode, setLivePreviewMode] = useState<"gui" | "web" | "cli" | null>(null);
+
+  const checkDockerOnline = async () => {
+    try {
+      const res = await fetch("/api/docker/status", { cache: "no-store" });
+      const data = await res.json();
+      setDockerStatus(data);
+      return data;
+    } catch {
+      const offline = {
+        online: false,
+        imageReady: false,
+        message: "Local Docker is currently offline. Please open Docker Desktop to run projects.",
+      };
+      setDockerStatus(offline);
+      return offline;
+    }
+  };
+
+  const stopActiveDockerContainer = async (targetContainerId?: string | null) => {
+    const cid = targetContainerId ?? activeContainerId;
+    if (!cid) return;
+    setActiveContainerId(null);
+    setLivePreviewUrl(null);
+    setLivePreviewMode(null);
+    try {
+      await fetch("/api/docker/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ containerId: cid }),
+      });
+    } catch {
+      // ignore stop failure
+    }
+  };
+
+  useEffect(() => {
+    if (selectedTarget) {
+      checkDockerOnline();
+    }
+  }, [selectedTarget]);
+
+  useEffect(() => {
+    return () => {
+      if (activeContainerId) {
+        fetch("/api/docker/stop", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ containerId: activeContainerId }),
+          keepalive: true,
+        }).catch(() => {});
+      }
+    };
+  }, [activeContainerId]);
 
   // AI Evaluation Loading & Error State
   const [isLoadingAi, setIsLoadingAi] = useState<boolean>(false);
   const [evalLoadingStep, setEvalLoadingStep] = useState<string>("");
   const [aiEvalError, setAiEvalError] = useState<string | null>(null);
+  const [isBatchEvaluating, setIsBatchEvaluating] = useState<boolean>(false);
+  const [batchProgress, setBatchProgress] = useState<{
+    currentTarget: string;
+    completed: number;
+    total: number;
+    succeeded: number;
+    failed: number;
+  } | null>(null);
+  const batchCancelRef = React.useRef<boolean>(false);
 
   // Projects State
   const [projectsList, setProjectsList] = useState<EvaluationProject[]>([]);
@@ -590,12 +661,12 @@ export default function EvaluationsAndMarksPage() {
     repoUrl: string,
     branchOverride?: string,
     forceRefresh = false
-  ) => {
-    if (!repoUrl) return;
+  ): Promise<LiveRepoCacheEntry | null> => {
+    if (!repoUrl) return null;
     const cacheKey = `${groupId}::${repoUrl}`;
     const existing = liveRepoCache[cacheKey];
     if (!forceRefresh && !branchOverride && existing && (existing.loading || existing.files.length > 0)) {
-      return;
+      return existing;
     }
 
     setLiveRepoCache((prev) => ({
@@ -650,20 +721,22 @@ export default function EvaluationsAndMarksPage() {
           ? data.contributors.map((c: any) => [c.name || c.login, c.contributions || 0])
           : [];
 
+      const nextEntry: LiveRepoCacheEntry = {
+        loading: false,
+        repoUrl,
+        defaultBranch,
+        activeBranch,
+        branches,
+        commits,
+        members: liveContributors,
+        files: flatFiles,
+        totalCommits: data.totalCommits || commits.length || 0,
+        lastSyncAt: new Date().toISOString(),
+      };
+
       setLiveRepoCache((prev) => ({
         ...prev,
-        [cacheKey]: {
-          loading: false,
-          repoUrl,
-          defaultBranch,
-          activeBranch,
-          branches,
-          commits,
-          members: liveContributors,
-          files: flatFiles,
-          totalCommits: data.totalCommits || commits.length || 0,
-          lastSyncAt: new Date().toISOString(),
-        },
+        [cacheKey]: nextEntry,
       }));
 
       // Automatically prefetch the primary source file so code viewer & Run button are ready
@@ -674,6 +747,7 @@ export default function EvaluationsAndMarksPage() {
           fetchFileCodeForTarget(cacheKey, repoUrl, firstCodeFile.path, activeBranch);
         }
       }
+      return nextEntry;
     } catch (err: any) {
       setLiveRepoCache((prev) => ({
         ...prev,
@@ -690,6 +764,7 @@ export default function EvaluationsAndMarksPage() {
           totalCommits: existing?.totalCommits || 0,
         },
       }));
+      return null;
     }
   };
 
@@ -866,6 +941,7 @@ export default function EvaluationsAndMarksPage() {
     setActiveFileIndex(0);
     setExpandedFolders({});
     setFileFilterQuery("");
+    stopActiveDockerContainer();
     setIsRunnerActive(false);
     setDetectedLanguage(null);
     setAiEvalError(null);
@@ -884,144 +960,94 @@ export default function EvaluationsAndMarksPage() {
   };
 
   // --------------------------------------------------------------------------
-  // AI AUTO-DETECT LANGUAGE & RUN IN SANDBOX (USING REAL GITHUB SOURCE FILES)
+  // GEMINI AI AUTO-DETECT + LOCAL DOCKER SANDBOX RUNNER (CLI / GUI / WEB)
   // --------------------------------------------------------------------------
   const runProjectWithAiAutoDetect = async () => {
     if (!currentProject || !currentTargetData) return;
 
-    const files = displayedFiles;
-    if (!files.length) {
-      setTerminalOutput(
-        currentTargetData.repoUrl
-          ? "$ No runnable source files found in this GitHub repository.\n"
-          : "$ No GitHub repository has been submitted by this student/group yet.\n"
-      );
+    if (!currentTargetData.repoUrl && displayedFiles.length === 0) {
+      setTerminalOutput("$ No GitHub repository has been submitted by this student/group yet.\n");
       return;
     }
 
     setIsRunnerActive(true);
-    setTerminalOutput(
-      `$ [UniCodeTrack AI Detective]: Inspecting repository files (${files
-        .slice(0, 12)
-        .map((f) => f.name)
-        .join(", ")})...\n`
-    );
+    setLivePreviewUrl(null);
+    setLivePreviewMode(null);
+    setTerminalOutput("$ Checking local Docker Desktop status...\n");
 
-    const hasC = files.some((f) => /\.(c|h)$/i.test(f.name));
-    const hasPy = files.some((f) => /\.py$/i.test(f.name));
-    const hasJava = files.some((f) => /\.java$/i.test(f.name));
-
-    let langName = "";
-    let endpoint = "";
-    let commandStr = "";
-    let primaryFile: ProjectFile | undefined;
-    let languageFilter: RegExp;
-
-    if (hasC) {
-      langName = "C";
-      endpoint = "/api/code/run-c";
-      languageFilter = /\.(c|h)$/i;
-      primaryFile =
-        files.find((f) => /(^|\/)main\.c$/i.test(f.name)) ||
-        files.find((f) => /\.c$/i.test(f.name)) ||
-        files[0];
-    } else if (hasPy) {
-      langName = "Python 3";
-      endpoint = "/api/code/run-python";
-      languageFilter = /\.py$/i;
-      primaryFile =
-        files.find((f) => /(^|\/)(main|app)\.py$/i.test(f.name)) ||
-        files.find((f) => /\.py$/i.test(f.name)) ||
-        files[0];
-    } else if (hasJava) {
-      langName = "Java (OpenJDK 25)";
-      endpoint = "/api/code/run-java";
-      languageFilter = /\.java$/i;
-      primaryFile =
-        files.find((f) => /(^|\/)Main\.java$/i.test(f.name)) ||
-        files.find((f) => /\.java$/i.test(f.name)) ||
-        files[0];
-    } else {
-      const detectedExts = Array.from(
-        new Set(files.map((f) => f.name.split(".").pop()?.toLowerCase()).filter(Boolean))
-      ).slice(0, 6);
-      setDetectedLanguage(detectedExts.join(", ").toUpperCase() || "Web / Other");
-      setTerminalOutput(
-        `$ Inspected ${files.length} repository files (${detectedExts.join(", ")}).\n` +
-          `$ Sandbox execution currently supports C (.c), Python (.py), and Java (.java) entrypoints.\n` +
-          `$ You can inspect all files above and click "Evaluate with AI" to grade the full repository with Gemini AI.\n`
-      );
+    const statusCheck = await checkDockerOnline();
+    if (!statusCheck?.online) {
+      const offlineMsg =
+        "Local Docker is currently offline. Please open Docker Desktop on your PC and try again.";
+      setTerminalOutput(`$ [DOCKER OFFLINE]\n${offlineMsg}\n`);
+      showToast("Local Docker is currently offline", "error");
       setIsRunnerActive(false);
       return;
     }
 
-    setDetectedLanguage(langName);
-
-    // Collect all source/header files for multi-file compilation & execution
-    const targetFiles = files.filter((f) => languageFilter.test(f.name)).slice(0, 30);
     setTerminalOutput(
-      `$ [UniCodeTrack AI Detective]: Fetching ${targetFiles.length} ${langName} file(s) for multi-file execution...\n`
+      `$ [Docker Desktop v${statusCheck.serverVersion || "local"}] Online.\n` +
+        `$ Downloading full repository & inspecting entrypoint with Gemini AI...\n` +
+        (statusCheck.imageReady ? "" : `$ Building local runner image (first-time setup)...\n`)
     );
-
-    const fetchedEntries = await Promise.all(
-      targetFiles.map(async (f) => {
-        let code = f.code;
-        if (!code && activeRepoCacheKey && currentTargetData.repoUrl) {
-          code = await fetchFileCodeForTarget(
-            activeRepoCacheKey,
-            currentTargetData.repoUrl,
-            f.path,
-            activeLiveRepo?.activeBranch
-          );
-        }
-        return { name: f.path || f.name, content: code || "" };
-      })
-    );
-
-    const runnableFiles = fetchedEntries.filter((f) => f.content.length > 0);
-    const primaryEntry =
-      runnableFiles.find((f) => f.name === (primaryFile?.path || primaryFile?.name)) ||
-      runnableFiles[0];
-
-    if (hasC) {
-      const cFilesList = runnableFiles.filter((f) => /\.c$/i.test(f.name)).map((f) => f.name);
-      commandStr = `gcc -O2 -std=c11 -Wall ${cFilesList.join(" ") || primaryFile.name} -o program.exe && ./program.exe`;
-    } else if (hasPy) {
-      commandStr = `py -u ${primaryEntry?.name || primaryFile.name}`;
-    } else {
-      commandStr = `javac *.java && java ${
-        primaryFile.name.split("/").pop()?.replace(/\.java$/i, "") || "Main"
-      }`;
-    }
-
-    const initialLog =
-      `$ [UniCodeTrack AI Detective]: Loaded ${runnableFiles.length} file(s): ${runnableFiles
-        .map((f) => f.name)
-        .join(", ")}\n` +
-      `$ Runtime: ${langName}\n` +
-      `$ ${commandStr}\n` +
-      `Compiling and executing in sandbox...\n\n`;
-
-    setTerminalOutput(initialLog);
 
     try {
-      const res = await fetch(endpoint, {
+      const res = await fetch("/api/docker/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          files: runnableFiles,
-          sourceCode: primaryEntry?.content || "",
-          filename: primaryFile.name.split("/").pop() || primaryFile.name,
+          repoUrl: currentTargetData.repoUrl || undefined,
+          branch: activeLiveRepo?.activeBranch || activeLiveRepo?.defaultBranch,
+          previousContainerId: activeContainerId,
+          files: !currentTargetData.repoUrl ? displayedFiles.map((f) => ({ name: f.path || f.name, content: f.code })) : undefined,
         }),
       });
 
       const data = await res.json();
-      let output = initialLog;
 
-      if (data.status === "compilation_error") {
-        output += `[COMPILATION ERROR]\n${data.stderr || data.error || "Compilation failed."}\n`;
-      } else if (data.status === "security_violation") {
-        output += `[SECURITY POLICY BLOCKED]\n${data.error}\n`;
+      if (data.dockerOffline || res.status === 503) {
+        setDockerStatus({
+          online: false,
+          imageReady: false,
+          message: "Local Docker is currently offline. Please open Docker Desktop to run projects.",
+        });
+        setTerminalOutput("$ [DOCKER OFFLINE]\nLocal Docker is currently offline. Please open Docker Desktop on your PC.\n");
+        showToast("Local Docker is currently offline", "error");
+        return;
+      }
+
+      const plan = data.plan;
+      if (plan) {
+        const modeBadge = plan.runtimeMode ? ` (${String(plan.runtimeMode).toUpperCase()})` : "";
+        setDetectedLanguage(`${String(plan.language || "Detected").toUpperCase()}${modeBadge}`);
+      }
+
+      let output =
+        `$ [Docker Sandbox]: v${statusCheck.serverVersion || "local"}\n` +
+        (plan
+          ? `$ [Gemini AI Entrypoint]: ${plan.entrypoint} (root: ${plan.sourceRoot}, mode: ${plan.runtimeMode}${
+              plan.needsDatabase ? ", DB: MariaDB" : ""
+            })\n` + `$ [Reason]: ${plan.reason}\n`
+          : "") +
+        (data.command ? `$ ${data.command}\n\n` : "\n");
+
+      if (data.status === "build_timeout") {
+        output += `[BUILD TIMEOUT]\n${[data.stdout, data.stderr || data.error].filter(Boolean).join("\n") || "Build exceeded time limit inside container."}\n`;
+      } else if (data.status === "compilation_error") {
+        output += `[COMPILATION ERROR]\n${[data.stdout, data.stderr || data.error].filter(Boolean).join("\n") || "Compilation failed."}\n`;
+      } else if (!res.ok || !data.success) {
+        output += `[EXECUTION ERROR]\n${data.error || data.stderr || "Execution failed inside Docker."}\n`;
+        if (data.stdout) output += `\n[STDOUT]\n${data.stdout}\n`;
+      } else if (data.mode === "gui" || data.mode === "web") {
+        setActiveContainerId(data.containerId || null);
+        setLivePreviewUrl(data.previewUrl || null);
+        setLivePreviewMode(data.mode);
+        output +=
+          data.mode === "gui"
+            ? `[GUI LIVE IN CHROME] Rendering interactive desktop window via noVNC (${data.previewUrl}).\n`
+            : `[WEB APP LIVE] Running server inside Docker (${data.previewUrl}).\n`;
+        if (data.stdout) output += `\n${data.stdout}\n`;
+        if (data.stderr) output += `\n[STDERR]\n${data.stderr}\n`;
       } else {
         if (data.stdout) {
           output += data.stdout;
@@ -1030,15 +1056,15 @@ export default function EvaluationsAndMarksPage() {
         if (data.stderr) {
           output += `[STDERR]\n${data.stderr}\n`;
         }
-        output += `\n[Process exited with status ${data.exitCode ?? 0} in ${
+        output += `\n[Container exited with status ${data.exitCode ?? 0} in ${
           data.executionTimeSeconds || "0.00"
         }s]`;
       }
 
       setTerminalOutput(output);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Execution failure occurred.";
-      setTerminalOutput(initialLog + `[FATAL RUNTIME ERROR]: ${msg}\n`);
+      const msg = err instanceof Error ? err.message : "Docker execution failure occurred.";
+      setTerminalOutput(`$ [DOCKER RUN ERROR]\n${msg}\n`);
     } finally {
       setIsRunnerActive(false);
     }
@@ -1047,6 +1073,186 @@ export default function EvaluationsAndMarksPage() {
   // --------------------------------------------------------------------------
   // LIVE GEMINI AI EVALUATION AGAINST LECTURER REQUIREMENTS & STUDENT SUBMISSION
   // --------------------------------------------------------------------------
+  const evaluateTargetWithAi = async (
+    project: EvaluationProject,
+    targetName: string,
+    options?: {
+      onStep?: (step: string) => void;
+      prefetched?: {
+        files: ProjectFile[];
+        branches: [string, number][];
+        commits: TargetRepoCommit[];
+        members: [string, number][];
+        activeBranch?: string;
+        executionOutput?: string;
+      };
+    }
+  ) => {
+    const targetData = project.targetsData[targetName];
+    if (!targetData) {
+      throw new Error(`Target data missing for ${targetName}.`);
+    }
+
+    options?.onStep?.(`Gathering ${targetName} repository code, commits & deliverables…`);
+
+    let repoEntry: LiveRepoCacheEntry | null = null;
+    if (!options?.prefetched && targetData.repoUrl) {
+      repoEntry = await loadTargetRepository(targetData.groupId, targetData.repoUrl);
+    }
+
+    const targetFiles = options?.prefetched?.files ?? repoEntry?.files ?? targetData.files;
+    const targetBranches = options?.prefetched?.branches ?? repoEntry?.branches ?? targetData.branches;
+    const targetCommits = options?.prefetched?.commits ?? repoEntry?.commits ?? targetData.commits;
+    const targetMembers = options?.prefetched?.members ?? repoEntry?.members ?? targetData.members;
+    const activeBranch = options?.prefetched?.activeBranch ?? repoEntry?.activeBranch;
+    const cacheKey = targetData.repoUrl ? `${targetData.groupId}::${targetData.repoUrl}` : "";
+
+    const candidateFiles = targetFiles
+      .filter((f) => CODE_FILE_PRIORITY.test(f.name))
+      .slice(0, 6);
+    const sourceFilesPayload: Array<{ name: string; content: string }> = [];
+
+    for (const file of candidateFiles) {
+      let code = file.code;
+      if (!code && cacheKey && targetData.repoUrl) {
+        code = await fetchFileCodeForTarget(
+          cacheKey,
+          targetData.repoUrl,
+          file.path,
+          activeBranch
+        );
+      }
+      if (code) {
+        sourceFilesPayload.push({ name: file.name, content: code });
+      }
+    }
+
+    options?.onStep?.(`Evaluating ${targetName} requirements against submitted code & deliverables with Gemini AI…`);
+
+    const res = await fetch("/api/ai/evaluate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectId: project.sourceProjectId,
+        groupId: targetData.groupId,
+        projectTitle: project.t,
+        courseCode: project.c,
+        projectType: project.g ? "group" : "individual",
+        requirements: project.reqs.map((r) => ({ title: r.t, maxMarks: r.m })),
+        repoUrl: targetData.repoUrl,
+        branches: targetBranches.map(([name, commitsCount]) => ({ name, commitsCount })),
+        commits: targetCommits.slice(0, 15).map((c) => ({
+          sha: c.shortHash || c.hash,
+          message: c.message,
+          author: c.author,
+          date: c.date,
+        })),
+        memberContributions: targetMembers.map(([name, commitsCount]) => ({
+          name,
+          commitsCount,
+        })),
+        deliverablesSummary: targetData.docs.map(([title, , uploaded]) => ({
+          title,
+          uploaded,
+        })),
+        sourceFiles: sourceFilesPayload,
+        filesSummary: targetFiles.map((f) => f.name),
+        executionOutput: options?.prefetched?.executionOutput,
+        proposalText: project.description,
+      }),
+    });
+
+    const json = await res.json();
+    if (!res.ok || !json?.success || !json?.evaluation) {
+      throw new Error(json?.error || `Gemini AI evaluation failed for ${targetName}.`);
+    }
+
+    const evalData = json.evaluation;
+    const aiMarks: number[] = project.reqs.map((reqItem, idx) => {
+      const crit =
+        evalData.criteriaScores?.find(
+          (c: any) => String(c.criterion || "").toLowerCase() === reqItem.t.toLowerCase()
+        ) || evalData.criteriaScores?.[idx];
+      return Math.max(0, Math.min(reqItem.m, Math.round(Number(crit?.awardedMarks ?? 0))));
+    });
+    const aiEvidence: string[] = project.reqs.map((reqItem, idx) => {
+      const crit =
+        evalData.criteriaScores?.find(
+          (c: any) => String(c.criterion || "").toLowerCase() === reqItem.t.toLowerCase()
+        ) || evalData.criteriaScores?.[idx];
+      return String(crit?.feedback || "").trim() || "Checked against submitted project artifacts.";
+    });
+    const aiSummary = String(evalData.summary || "").trim() || "Evaluated by Gemini AI.";
+    const totalScore = aiMarks.reduce((a, b) => a + b, 0);
+    const totalMax = project.reqs.reduce((a, r) => a + (Number(r.m) || 0), 0) || 100;
+
+    setProjectsList((prevList) =>
+      prevList.map((p) => {
+        if (p.id === project.id) {
+          return {
+            ...p,
+            res: {
+              ...p.res,
+              [targetName]: {
+                m: aiMarks,
+                ev: aiEvidence,
+                sum: aiSummary,
+                modelUsed: evalData.modelUsed,
+              },
+            },
+          };
+        }
+        return p;
+      })
+    );
+
+    const nowIso = new Date().toISOString();
+    saveEvaluation({
+      id: `eval-${project.sourceProjectId}-${targetData.groupId}`,
+      projectId: project.sourceProjectId,
+      groupId: targetData.groupId,
+      groupName: targetName,
+      rubricId: `rubric-${project.sourceProjectId}`,
+      version: 1,
+      commitSha: targetCommits[0]?.shortHash || targetCommits[0]?.hash || "HEAD",
+      repoUrl: targetData.repoUrl || "",
+      status: "ai_completed",
+      totalScore,
+      maxScore: totalMax,
+      percentage: Math.round((totalScore / totalMax) * 100),
+      aiModel: evalData.modelUsed || "gemini-3.5-flash",
+      summary: aiSummary,
+      lecturerComments: aiSummary,
+      criterionScores: project.reqs.map((r, i) => ({
+        id: `cs-${targetData.groupId}-${i}`,
+        criterionId: `req-${i}`,
+        criterionName: r.t,
+        maxMarks: r.m,
+        aiScore: aiMarks[i] ?? 0,
+        lecturerScore: aiMarks[i] ?? 0,
+        finalScore: aiMarks[i] ?? 0,
+        percentage: r.m > 0 ? Math.round(((aiMarks[i] ?? 0) / r.m) * 100) : 0,
+        explanation: aiEvidence[i] || "",
+        evidence: [],
+        suggestions: [],
+      })),
+      requirementsCoverage: project.reqs.map((r, i) => ({
+        requirement: r.t,
+        status:
+          (aiMarks[i] ?? 0) >= r.m * 0.75
+            ? "Implemented"
+            : (aiMarks[i] ?? 0) > 0
+            ? "Partial"
+            : "Missing",
+        explanation: aiEvidence[i] || "",
+      })),
+      generalSuggestions: Array.isArray(evalData.discrepancies) ? evalData.discrepancies : [],
+      evaluatedAt: nowIso,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+  };
+
   const runAiEvaluation = async () => {
     if (!currentProject || !selectedTarget || !currentTargetData) return;
 
@@ -1055,152 +1261,17 @@ export default function EvaluationsAndMarksPage() {
     setEvalLoadingStep("Gathering student repository code, branches, commits & deliverables…");
 
     try {
-      // Prefetch up to 6 key source files so Gemini evaluates actual code
-      const candidateFiles = displayedFiles
-        .filter((f) => CODE_FILE_PRIORITY.test(f.name))
-        .slice(0, 6);
-      const sourceFilesPayload: Array<{ name: string; content: string }> = [];
-
-      for (const file of candidateFiles) {
-        let code = file.code;
-        if (!code && activeRepoCacheKey && currentTargetData.repoUrl) {
-          code = await fetchFileCodeForTarget(
-            activeRepoCacheKey,
-            currentTargetData.repoUrl,
-            file.path,
-            activeLiveRepo?.activeBranch
-          );
-        }
-        if (code) {
-          sourceFilesPayload.push({ name: file.name, content: code });
-        }
-      }
-
-      setEvalLoadingStep("Evaluating requirements against submitted code & deliverables with Gemini AI…");
-
-      const res = await fetch("/api/ai/evaluate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectId: currentProject.sourceProjectId,
-          groupId: currentTargetData.groupId,
-          projectTitle: currentProject.t,
-          courseCode: currentProject.c,
-          projectType: currentProject.g ? "group" : "individual",
-          requirements: currentProject.reqs.map((r) => ({ title: r.t, maxMarks: r.m })),
-          repoUrl: currentTargetData.repoUrl,
-          branches: displayedBranches.map(([name, commitsCount]) => ({ name, commitsCount })),
-          commits: displayedCommits.slice(0, 15).map((c) => ({
-            sha: c.shortHash || c.hash,
-            message: c.message,
-            author: c.author,
-            date: c.date,
-          })),
-          memberContributions: displayedMembers.map(([name, commitsCount]) => ({
-            name,
-            commitsCount,
-          })),
-          deliverablesSummary: currentTargetData.docs.map(([title, , uploaded]) => ({
-            title,
-            uploaded,
-          })),
-          sourceFiles: sourceFilesPayload,
-          filesSummary: displayedFiles.map((f) => f.name),
+      await evaluateTargetWithAi(currentProject, selectedTarget, {
+        onStep: setEvalLoadingStep,
+        prefetched: {
+          files: displayedFiles,
+          branches: displayedBranches,
+          commits: displayedCommits,
+          members: displayedMembers,
+          activeBranch: activeLiveRepo?.activeBranch,
           executionOutput: terminalOutput !== "$ \n" ? terminalOutput : undefined,
-          proposalText: currentProject.description,
-        }),
+        },
       });
-
-      const json = await res.json();
-      if (!res.ok || !json?.success || !json?.evaluation) {
-        throw new Error(json?.error || "Gemini AI evaluation failed.");
-      }
-
-      const evalData = json.evaluation;
-      const aiMarks: number[] = currentProject.reqs.map((reqItem, idx) => {
-        const crit =
-          evalData.criteriaScores?.find(
-            (c: any) => String(c.criterion || "").toLowerCase() === reqItem.t.toLowerCase()
-          ) || evalData.criteriaScores?.[idx];
-        return Math.max(0, Math.min(reqItem.m, Math.round(Number(crit?.awardedMarks ?? 0))));
-      });
-      const aiEvidence: string[] = currentProject.reqs.map((reqItem, idx) => {
-        const crit =
-          evalData.criteriaScores?.find(
-            (c: any) => String(c.criterion || "").toLowerCase() === reqItem.t.toLowerCase()
-          ) || evalData.criteriaScores?.[idx];
-        return String(crit?.feedback || "").trim() || "Checked against submitted project artifacts.";
-      });
-      const aiSummary = String(evalData.summary || "").trim() || "Evaluated by Gemini AI.";
-      const totalScore = aiMarks.reduce((a, b) => a + b, 0);
-      const totalMax = currentProject.reqs.reduce((a, r) => a + (Number(r.m) || 0), 0) || 100;
-
-      setProjectsList((prevList) =>
-        prevList.map((p) => {
-          if (p.id === currentProject.id) {
-            return {
-              ...p,
-              res: {
-                ...p.res,
-                [selectedTarget]: {
-                  m: aiMarks,
-                  ev: aiEvidence,
-                  sum: aiSummary,
-                  modelUsed: evalData.modelUsed,
-                },
-              },
-            };
-          }
-          return p;
-        })
-      );
-
-      const nowIso = new Date().toISOString();
-      saveEvaluation({
-        id: `eval-${currentProject.sourceProjectId}-${currentTargetData.groupId}`,
-        projectId: currentProject.sourceProjectId,
-        groupId: currentTargetData.groupId,
-        groupName: selectedTarget,
-        rubricId: `rubric-${currentProject.sourceProjectId}`,
-        version: 1,
-        commitSha: displayedCommits[0]?.shortHash || displayedCommits[0]?.hash || "HEAD",
-        repoUrl: currentTargetData.repoUrl || "",
-        status: "ai_completed",
-        totalScore,
-        maxScore: totalMax,
-        percentage: Math.round((totalScore / totalMax) * 100),
-        aiModel: evalData.modelUsed || "gemini-3.5-flash",
-        summary: aiSummary,
-        lecturerComments: aiSummary,
-        criterionScores: currentProject.reqs.map((r, i) => ({
-          id: `cs-${currentTargetData.groupId}-${i}`,
-          criterionId: `req-${i}`,
-          criterionName: r.t,
-          maxMarks: r.m,
-          aiScore: aiMarks[i] ?? 0,
-          lecturerScore: aiMarks[i] ?? 0,
-          finalScore: aiMarks[i] ?? 0,
-          percentage: r.m > 0 ? Math.round(((aiMarks[i] ?? 0) / r.m) * 100) : 0,
-          explanation: aiEvidence[i] || "",
-          evidence: [],
-          suggestions: [],
-        })),
-        requirementsCoverage: currentProject.reqs.map((r, i) => ({
-          requirement: r.t,
-          status:
-            (aiMarks[i] ?? 0) >= r.m * 0.75
-              ? "Implemented"
-              : (aiMarks[i] ?? 0) > 0
-              ? "Partial"
-              : "Missing",
-          explanation: aiEvidence[i] || "",
-        })),
-        generalSuggestions: Array.isArray(evalData.discrepancies) ? evalData.discrepancies : [],
-        evaluatedAt: nowIso,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      });
-
       showToast("Gemini AI evaluation completed and marks populated!", "success");
     } catch (err: any) {
       const msg = err?.message || "Failed to evaluate with Gemini AI.";
@@ -1209,6 +1280,80 @@ export default function EvaluationsAndMarksPage() {
     } finally {
       setIsLoadingAi(false);
       setEvalLoadingStep("");
+    }
+  };
+
+  const runBatchAiEvaluation = async (project: EvaluationProject) => {
+    if (isBatchEvaluating || project.fin || project.tg.length === 0) return;
+
+    const pendingTargets = project.tg.filter((t) => !project.res[t]);
+    const targetsToRun = pendingTargets.length > 0 ? pendingTargets : project.tg;
+    const targetNoun = project.g ? "groups" : "students";
+
+    batchCancelRef.current = false;
+    setIsBatchEvaluating(true);
+    let completed = 0;
+    let succeeded = 0;
+    let failed = 0;
+
+    setBatchProgress({
+      currentTarget: targetsToRun[0],
+      completed: 0,
+      total: targetsToRun.length,
+      succeeded: 0,
+      failed: 0,
+    });
+
+    for (const targetName of targetsToRun) {
+      if (batchCancelRef.current) break;
+
+      setBatchProgress({
+        currentTarget: targetName,
+        completed,
+        total: targetsToRun.length,
+        succeeded,
+        failed,
+      });
+
+      try {
+        await evaluateTargetWithAi(project, targetName);
+        succeeded += 1;
+      } catch (err) {
+        console.warn(`[Batch AI Evaluation] Failed for ${targetName}:`, err);
+        failed += 1;
+      }
+
+      completed += 1;
+      setBatchProgress({
+        currentTarget: targetName,
+        completed,
+        total: targetsToRun.length,
+        succeeded,
+        failed,
+      });
+
+      if (!batchCancelRef.current && completed < targetsToRun.length) {
+        await new Promise((r) => setTimeout(r, 350));
+      }
+    }
+
+    const wasCancelled = batchCancelRef.current;
+    batchCancelRef.current = false;
+    setIsBatchEvaluating(false);
+    setBatchProgress(null);
+
+    if (wasCancelled) {
+      showToast(
+        `Stopped batch evaluation after ${succeeded} of ${targetsToRun.length} ${targetNoun}.`,
+        "success"
+      );
+    } else if (failed === 0) {
+      showToast(`Evaluated all ${succeeded} ${targetNoun} with Gemini AI!`, "success");
+    } else {
+      showToast(
+        `Evaluated ${succeeded} ${targetNoun} (${failed} failed — check individual items to retry).`,
+        succeeded > 0 ? "success" : "error"
+      );
     }
   };
 
@@ -1634,8 +1779,8 @@ export default function EvaluationsAndMarksPage() {
           {targetLabel} · {currentProject.c} · Batch {currentProject.b}
         </p>
 
-        {/* Progress & Finalize Card */}
-        <div className="proj-card proj-row mb-4">
+        {/* Progress, Batch Evaluate & Finalize Card */}
+        <div className="proj-card proj-row mb-4 flex-wrap gap-3">
           <div className="flex-1 min-w-[200px]">
             <div className="proj-row mb-1">
               <b className="text-sm text-white">
@@ -1645,7 +1790,7 @@ export default function EvaluationsAndMarksPage() {
               <span className="text-xs text-muted-foreground">{totalCount} total</span>
             </div>
             <div className="proj-bar">
-              <i style={{ width: `${(evaluatedCount / totalCount) * 100}%` }}></i>
+              <i style={{ width: `${totalCount > 0 ? (evaluatedCount / totalCount) * 100 : 0}%` }}></i>
             </div>
           </div>
 
@@ -1658,13 +1803,42 @@ export default function EvaluationsAndMarksPage() {
               Download PDF
             </button>
           ) : (
-            <button
-              className="proj-btn p flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
-              disabled={!isAllEvaluated}
-              onClick={() => navigateTo({ fin: true })}
-            >
-              Finalize
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {isBatchEvaluating && batchProgress ? (
+                <>
+                  <span className="text-xs font-mono text-teal-400 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-teal-500/10 border border-teal-500/20">
+                    <span className="sp2"></span>
+                    Evaluating {batchProgress.currentTarget} ({batchProgress.completed}/{batchProgress.total})…
+                  </span>
+                  <button
+                    className="proj-btn text-xs text-red-300 border-red-500/30"
+                    onClick={() => {
+                      batchCancelRef.current = true;
+                    }}
+                  >
+                    Stop
+                  </button>
+                </>
+              ) : (
+                <button
+                  className="proj-btn p flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={totalCount === 0 || isLoadingAi}
+                  onClick={() => runBatchAiEvaluation(currentProject)}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {isAllEvaluated
+                    ? `Re-evaluate All ${targetLabel}`
+                    : `Evaluate All ${targetLabel} (${totalCount - evaluatedCount})`}
+                </button>
+              )}
+              <button
+                className="proj-btn flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={!isAllEvaluated || isBatchEvaluating}
+                onClick={() => navigateTo({ fin: true })}
+              >
+                Finalize
+              </button>
+            </div>
           )}
         </div>
 
@@ -1674,20 +1848,37 @@ export default function EvaluationsAndMarksPage() {
             const targetResult = currentProject.res[targetName];
             const targetInfo = currentProject.targetsData[targetName];
             const isEvaluated = Boolean(targetResult);
+            const isCurrentlyEvaluating =
+              isBatchEvaluating && batchProgress?.currentTarget === targetName;
             const totalScore = calculateTotalMarks(targetResult);
 
             return (
               <div
                 key={targetName}
-                className="proj-card proj-tile"
+                className={`proj-card proj-tile ${
+                  isCurrentlyEvaluating ? "border-teal-400/50 bg-teal-500/5" : ""
+                }`}
                 onClick={() => navigateTo({ tgt: targetName })}
               >
                 <b className={isGroup ? "" : "font-mono"}>{targetName}</b>
-                <span>{isEvaluated ? `${totalScore} / 100` : "Not evaluated"}</span>
-                <br />
-                <span className={`proj-tag ${isEvaluated ? "ok" : "no"}`}>
-                  {isEvaluated ? "Evaluated" : "Pending"}
+                <span>
+                  {isCurrentlyEvaluating
+                    ? "Evaluating with AI…"
+                    : isEvaluated
+                    ? `${totalScore} / 100`
+                    : "Not evaluated"}
                 </span>
+                <br />
+                {isCurrentlyEvaluating ? (
+                  <span className="proj-tag ok inline-flex items-center gap-1">
+                    <span className="sp2"></span>
+                    Evaluating
+                  </span>
+                ) : (
+                  <span className={`proj-tag ${isEvaluated ? "ok" : "no"}`}>
+                    {isEvaluated ? "Evaluated" : "Pending"}
+                  </span>
+                )}
                 {targetInfo?.repoUrl && (
                   <span className="text-[11px] font-mono text-teal-400 block mt-1.5 truncate">
                     {formatRepoDisplay(targetInfo.repoUrl)}
@@ -2218,15 +2409,25 @@ export default function EvaluationsAndMarksPage() {
           </div>
         </div>
 
-        {/* 5. AI Auto-Detect Runtime Runner & Terminal Console */}
-        <div className="proj-sec">Run Project (AI Auto-Detect)</div>
-        <div className="proj-card mb-6">
-          <div className="proj-row mb-3">
+        {/* 5. Local Docker & Gemini AI Runtime Runner */}
+        <div className="proj-sec">Run Project (Local Docker + Gemini AI)</div>
+        <div className="proj-card mb-6 space-y-3">
+          <div className="proj-row flex-wrap gap-2">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-teal-400" />
               <b className="text-base text-white">Execution Console & Sandbox</b>
             </div>
             <span className="proj-sp"></span>
+            {dockerStatus && (
+              <span
+                className={`proj-tag ${dockerStatus.online ? "ok" : "no"}`}
+                style={{ margin: 0 }}
+              >
+                {dockerStatus.online
+                  ? `Local Docker Online${dockerStatus.serverVersion ? ` (v${dockerStatus.serverVersion})` : ""}`
+                  : "Local Docker is currently offline"}
+              </span>
+            )}
             {detectedLanguage ? (
               <span className="proj-tag ok" style={{ margin: 0 }}>
                 Detected: {detectedLanguage}
@@ -2238,14 +2439,69 @@ export default function EvaluationsAndMarksPage() {
             )}
           </div>
 
+          {dockerStatus && !dockerStatus.online && (
+            <div className="p-3 rounded-lg bg-red-950/40 border border-red-500/30 text-red-300 text-xs flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                <span>
+                  <b>Local Docker is currently offline.</b> Open Docker Desktop on your PC to compile &amp; run student projects.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={checkDockerOnline}
+                className="px-2.5 py-1 rounded-md bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 text-red-200 font-semibold transition-colors"
+              >
+                Check Again
+              </button>
+            </div>
+          )}
+
+          {livePreviewUrl && (
+            <div className="border border-accent/40 rounded-xl overflow-hidden bg-background">
+              <div className="px-3.5 py-2 bg-card border-b border-border flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-accent flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  {livePreviewMode === "gui"
+                    ? "Live Interactive Desktop GUI (noVNC in Chrome)"
+                    : "Live Web App Preview"}
+                </span>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={livePreviewUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-2.5 py-1 rounded-md border border-border bg-muted hover:bg-muted/80 text-foreground flex items-center gap-1"
+                  >
+                    <span>Open in Tab</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => stopActiveDockerContainer()}
+                    className="px-2.5 py-1 rounded-md bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 text-red-300 font-medium"
+                  >
+                    Stop Container
+                  </button>
+                </div>
+              </div>
+              <iframe
+                src={livePreviewUrl}
+                title="Live Docker Sandbox Preview"
+                className="w-full h-[540px] border-0 bg-black"
+                allow="clipboard-read; clipboard-write"
+              />
+            </div>
+          )}
+
           <pre
             className="proj-pre rounded-lg overflow-auto"
-            style={{ minHeight: 180 }}
+            style={{ minHeight: 180, maxHeight: 320 }}
           >
             {terminalOutput}
           </pre>
 
-          <div className="proj-row mt-3">
+          <div className="proj-row">
             <button
               className="proj-btn p flex items-center gap-1.5"
               disabled={isRunnerActive}
@@ -2253,8 +2509,8 @@ export default function EvaluationsAndMarksPage() {
             >
               <Play className={`w-3.5 h-3.5 fill-current ${isRunnerActive ? "animate-spin" : ""}`} />
               {isRunnerActive
-                ? "AI Analyzing & Executing..."
-                : "▶ Run Project (AI Auto-Detect)"}
+                ? "AI Analyzing & Running in Docker..."
+                : "▶ Run Project (Local Docker)"}
             </button>
             <button
               className="proj-btn"
@@ -2262,6 +2518,15 @@ export default function EvaluationsAndMarksPage() {
             >
               Clear Console
             </button>
+            {activeContainerId && (
+              <button
+                type="button"
+                className="proj-btn text-red-300 border-red-500/30"
+                onClick={() => stopActiveDockerContainer()}
+              >
+                Stop Running App
+              </button>
+            )}
           </div>
         </div>
 

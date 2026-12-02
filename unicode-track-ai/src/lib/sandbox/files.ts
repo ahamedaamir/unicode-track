@@ -2,7 +2,8 @@ import fs from "fs";
 import path from "path";
 
 export interface SandboxInputFile {
-  name: string;
+  name?: string;
+  path?: string;
   content: string;
 }
 
@@ -40,7 +41,7 @@ export async function writeSandboxFiles(
   const dirSet = new Set<string>([sandboxDir]);
 
   for (const file of fileList) {
-    const safeRel = sanitizeRelativeSandboxPath(file.name, fallbackName);
+    const safeRel = sanitizeRelativeSandboxPath(file.name || file.path || "", fallbackName);
     const fullPath = path.resolve(sandboxDir, safeRel);
     const resolvedRoot = path.resolve(sandboxDir);
 

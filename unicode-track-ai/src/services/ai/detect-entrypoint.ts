@@ -1,0 +1,273 @@
+import fs from "fs";
+import path from "path";
+import { callLiveGemini, getGeminiApiKey } from "@/services/ai/gemini-client";
+
+export interface DetectedRunPlan {
+  language: "java" | "c" | "cpp" | "python" | "node" | "web" | "unknown";
+  runtimeMode: "cli" | "web" | "gui";
+  sourceRoot: string;
+  entrypoint: string;
+  entryFilePath: string;
+  needsDatabase: boolean;
+  sqlFiles: string[];
+  jarFiles: string[];
+  exposedPort: number;
+  reason: string;
+}
+
+const MANIFEST_NAMES = new Set([
+  "pom.xml",
+  "build.gradle",
+  "build.gradle.kts",
+  "package.json",
+  "requirements.txt",
+  "pyproject.toml",
+  "makefile",
+  "cmakelists.txt",
+  "readme.md",
+]);
+
+async function safeReadHead(fullPath: string, maxBytes = 4000): Promise<string> {
+  try {
+    const content = await fs.promises.readFile(fullPath, "utf8");
+    return content.slice(0, maxBytes);
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Inspects the full repository structure and uses Gemini AI to detect the exact runnable entrypoint,
+ * source root, runtime mode (CLI / Web / Desktop GUI), and database requirements without hardcoded names.
+ */
+export async function detectProjectRunPlan(
+  workDir: string,
+  filePaths: string[]
+): Promise<DetectedRunPlan> {
+  const sqlFiles = filePaths.filter((p) => p.toLowerCase().endsWith(".sql"));
+  const jarFiles = filePaths.filter((p) => p.toLowerCase().endsWith(".jar"));
+
+  const manifests: Array<{ path: string; snippet: string }> = [];
+  const candidateEntries: Array<{ path: string; snippet: string }> = [];
+
+  for (const rel of filePaths) {
+    const lower = rel.toLowerCase();
+    const base = path.posix.basename(lower);
+    const full = path.join(/* turbopackIgnore: true */ workDir, rel);
+
+    if (MANIFEST_NAMES.has(base) && manifests.length < 8) {
+      manifests.push({ path: rel, snippet: await safeReadHead(full, 2500) });
+      continue;
+    }
+
+    if (
+      /\.(java|c|cpp|cc|py|js|ts|mjs)$/i.test(lower) &&
+      !lower.includes("scratch/") &&
+      candidateEntries.length < 25
+    ) {
+      const head = await safeReadHead(full, 3500);
+      if (
+        head.includes("static void main") ||
+        /\bint\s+main\s*\(/.test(head) ||
+        head.includes("__main__") ||
+        head.includes("JFrame") ||
+        head.includes("javax.swing") ||
+        head.includes("javafx") ||
+        head.includes("tkinter") ||
+        head.includes("app.listen") ||
+        head.includes("Flask(") ||
+        head.includes("FastAPI(") ||
+        base.startsWith("main.") ||
+        base.startsWith("app.") ||
+        base.startsWith("index.") ||
+        base.includes("databaseconnection")
+      ) {
+        candidateEntries.push({ path: rel, snippet: head.slice(0, 1800) });
+      }
+    }
+  }
+
+  // Fallback heuristic in case Gemini API is temporarily unavailable
+  const fallbackDetect = (): DetectedRunPlan => {
+    const hasJava = filePaths.some((p) => p.toLowerCase().endsWith(".java"));
+    const hasC = filePaths.some((p) => /\.(c|h)$/i.test(p));
+    const hasCpp = filePaths.some((p) => /\.(cpp|cc|hpp)$/i.test(p));
+    const hasPy = filePaths.some((p) => p.toLowerCase().endsWith(".py"));
+    const hasPkgJson = filePaths.some((p) => path.posix.basename(p).toLowerCase() === "package.json");
+
+    if (hasJava) {
+      const javaMain =
+        candidateEntries.find((c) => c.path.endsWith(".java") && c.snippet.includes("static void main")) ||
+        candidateEntries.find((c) => c.path.endsWith(".java"));
+      const entryFilePath =
+        javaMain?.path || filePaths.find((p) => p.toLowerCase().endsWith(".java")) || "Main.java";
+      const snippet = javaMain?.snippet || "";
+      const isGui =
+        candidateEntries.some((c) => c.snippet.includes("JFrame") || c.snippet.includes("javax.swing") || c.snippet.includes("javafx")) ||
+        filePaths.some((p) => p.toLowerCase().includes("/gui/"));
+      const srcIdx = entryFilePath.indexOf("/src/");
+      const sourceRoot = entryFilePath.startsWith("src/")
+        ? "src"
+        : srcIdx !== -1
+        ? entryFilePath.slice(0, srcIdx + 4)
+        : ".";
+      const pkgMatch = snippet.match(/^\s*package\s+([A-Za-z0-9_.]+)\s*;/m);
+      const cls = path.posix.basename(entryFilePath, ".java");
+      const entrypoint = pkgMatch?.[1] ? `${pkgMatch[1]}.${cls}` : cls;
+      return {
+        language: "java",
+        runtimeMode: isGui ? "gui" : "cli",
+        sourceRoot,
+        entrypoint,
+        entryFilePath,
+        needsDatabase: sqlFiles.length > 0 || filePaths.some((p) => p.toLowerCase().includes("database")),
+        sqlFiles,
+        jarFiles,
+        exposedPort: 8080,
+        reason: "Heuristic detection of Java main entrypoint and source root.",
+      };
+    }
+
+    if (hasC || hasCpp) {
+      const entry =
+        candidateEntries.find((c) => /\.(c|cpp|cc)$/i.test(c.path) && /\bint\s+main\s*\(/.test(c.snippet))?.path ||
+        filePaths.find((p) => /\.(c|cpp|cc)$/i.test(p)) ||
+        "main.c";
+      const sourceRoot = entry.includes("/") ? entry.split("/")[0] : ".";
+      return {
+        language: hasCpp ? "cpp" : "c",
+        runtimeMode: "cli",
+        sourceRoot: sourceRoot === "include" ? "." : sourceRoot,
+        entrypoint: entry,
+        entryFilePath: entry,
+        needsDatabase: false,
+        sqlFiles,
+        jarFiles,
+        exposedPort: 8080,
+        reason: "Heuristic detection of C/C++ main entrypoint.",
+      };
+    }
+
+    if (hasPy) {
+      const pyGui = candidateEntries.some((c) => c.snippet.includes("tkinter"));
+      const entry =
+        candidateEntries.find((c) => c.path.endsWith(".py") && c.snippet.includes("__main__"))?.path ||
+        filePaths.find((p) => p.toLowerCase().endsWith(".py")) ||
+        "main.py";
+      return {
+        language: "python",
+        runtimeMode: pyGui ? "gui" : "cli",
+        sourceRoot: ".",
+        entrypoint: entry,
+        entryFilePath: entry,
+        needsDatabase: sqlFiles.length > 0,
+        sqlFiles,
+        jarFiles,
+        exposedPort: 5000,
+        reason: "Heuristic detection of Python entrypoint.",
+      };
+    }
+
+    if (hasPkgJson) {
+      return {
+        language: "node",
+        runtimeMode: "web",
+        sourceRoot: ".",
+        entrypoint: "package.json",
+        entryFilePath: "package.json",
+        needsDatabase: sqlFiles.length > 0,
+        sqlFiles,
+        jarFiles,
+        exposedPort: 3000,
+        reason: "Detected Node/Web package.json.",
+      };
+    }
+
+    return {
+      language: "unknown",
+      runtimeMode: "cli",
+      sourceRoot: ".",
+      entrypoint: filePaths[0] || "",
+      entryFilePath: filePaths[0] || "",
+      needsDatabase: false,
+      sqlFiles,
+      jarFiles,
+      exposedPort: 3000,
+      reason: "Could not determine language.",
+    };
+  };
+
+  if (!getGeminiApiKey()) {
+    return fallbackDetect();
+  }
+
+  try {
+    const prompt = `You are an expert build & runtime analyzer for a university coding evaluation Docker sandbox.
+Analyze the student repository file list, manifests, and entrypoint candidate snippets below, and determine EXACTLY how to compile and execute the primary application inside a Linux Ubuntu container.
+
+RULES:
+1. Ignore scratch/test/duplicate backup folders (e.g. "scratch/", stray duplicate folders) when a proper main source tree exists (e.g. "src/").
+2. Choose "sourceRoot" as the root directory containing the main program's packages (e.g. "src", "OOPproject/src", or ".").
+3. Choose "entryFilePath" as the exact relative path to the true runnable entrypoint file, and "entrypoint" as:
+   - For Java: the fully-qualified class name including package (e.g. "com.faculty.management.Main" or "com.faculty.management.gui.common.LoginFrame").
+   - For C/C++/Python/Node: the relative file path (e.g. "src/main.c" or "app.py").
+4. Set "runtimeMode":
+   - "gui" if the app launches a desktop UI (Java Swing/AWT JFrame, JavaFX, Python Tkinter, etc.).
+   - "web" if the app starts an HTTP web server (Node/Express/React/Next.js/Flask/FastAPI/Spring Boot).
+   - "cli" if it runs cleanly in a terminal console.
+5. Set "needsDatabase" to true if the project connects to MySQL/MariaDB/SQL database or ships .sql schema files.
+
+REPOSITORY FILE PATHS (${filePaths.length} total, showing up to 220):
+${filePaths.slice(0, 220).join("\n")}
+
+MANIFESTS:
+${manifests.map((m) => `--- ${m.path} ---\n${m.snippet}`).join("\n\n")}
+
+CANDIDATE ENTRY FILES:
+${candidateEntries.map((c) => `--- ${c.path} ---\n${c.snippet}`).join("\n\n")}
+
+Return STRICTLY valid JSON:
+{
+  "language": "java" | "c" | "cpp" | "python" | "node" | "web" | "unknown",
+  "runtimeMode": "cli" | "web" | "gui",
+  "sourceRoot": "src",
+  "entrypoint": "com.example.Main",
+  "entryFilePath": "src/com/example/Main.java",
+  "needsDatabase": false,
+  "exposedPort": 8080,
+  "reason": "One concise sentence explaining why this entrypoint and mode were chosen."
+}`;
+
+    const res = await callLiveGemini({
+      contents: prompt,
+      config: { responseMimeType: "application/json" },
+      timeoutMs: 9000,
+      models: ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+    });
+
+    const clean = (res.text || "")
+      .trim()
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/```\s*$/i, "")
+      .trim();
+
+    const parsed = JSON.parse(clean);
+    const fallback = fallbackDetect();
+    return {
+      language: parsed.language || fallback.language,
+      runtimeMode: parsed.runtimeMode || fallback.runtimeMode,
+      sourceRoot: String(parsed.sourceRoot || fallback.sourceRoot).replace(/^\/+|\/+$/g, "") || ".",
+      entrypoint: String(parsed.entrypoint || fallback.entrypoint).trim(),
+      entryFilePath: String(parsed.entryFilePath || fallback.entryFilePath).replace(/^\/+/, ""),
+      needsDatabase: Boolean(parsed.needsDatabase ?? fallback.needsDatabase),
+      sqlFiles,
+      jarFiles,
+      exposedPort: Number(parsed.exposedPort) || fallback.exposedPort,
+      reason: String(parsed.reason || fallback.reason),
+    };
+  } catch (err) {
+    console.warn("[Gemini Entrypoint Detector] Falling back to heuristic detection:", err);
+    return fallbackDetect();
+  }
+}
