@@ -4,6 +4,7 @@ import { promisify } from "util";
 import fs from "fs";
 import path from "path";
 import os from "os";
+import { writeSandboxFiles } from "@/lib/sandbox/files";
 
 const execFileAsync = promisify(execFile);
 
@@ -124,25 +125,20 @@ export async function POST(req: NextRequest) {
     // 3. Create isolated random sandbox directory in os.tmpdir()
     sandboxDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "unicodetrack-java-sandbox-"));
 
-    // Find main class (file with 'public static void main' or 'Main')
+    // Find main class (file with 'static void main', respecting optional package declaration)
     let mainClassName = "Main";
     for (const file of fileList) {
-      if (file.content.includes("static void main") || file.content.includes("public static void main")) {
-        mainClassName = extractClassName(file.content);
+      if (file.content.includes("static void main")) {
+        const cls = extractClassName(file.content);
+        const pkgMatch = file.content.match(/^\s*package\s+([A-Za-z0-9_.]+)\s*;/m);
+        mainClassName = pkgMatch && pkgMatch[1] ? `${pkgMatch[1]}.${cls}` : cls;
         break;
       }
     }
 
-    // Write all .java files into sandbox directory
-    const javaSourceFiles: string[] = [];
-    for (const file of fileList) {
-      const safeName = path.basename(file.name.trim()) || "Main.java";
-      const filePath = path.join(/* turbopackIgnore: true */ sandboxDir, safeName);
-      await fs.promises.writeFile(filePath, file.content, "utf8");
-      if (safeName.toLowerCase().endsWith(".java")) {
-        javaSourceFiles.push(safeName);
-      }
-    }
+    // Write all .java files into sandbox directory (preserving subdirectories)
+    const { absolutePaths } = await writeSandboxFiles(sandboxDir, fileList, "Main.java");
+    const javaSourceFiles = absolutePaths.filter((p) => p.toLowerCase().endsWith(".java"));
 
     if (javaSourceFiles.length === 0) {
       return NextResponse.json({

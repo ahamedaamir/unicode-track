@@ -4,6 +4,7 @@ import { promisify } from "util";
 import fs from "fs";
 import path from "path";
 import os from "os";
+import { writeSandboxFiles } from "@/lib/sandbox/files";
 
 const execFileAsync = promisify(execFile);
 
@@ -121,18 +122,16 @@ export async function POST(req: NextRequest) {
     const binaryName = process.platform === "win32" ? "program.exe" : "program.out";
     const binaryPath = path.join(/* turbopackIgnore: true */ activeSandboxDir, binaryName);
 
-    // Write all source and header files into sandbox directory
-    for (const file of fileList) {
-      const safeName = path.basename(file.name.trim()) || "main.c";
-      const filePath = path.join(/* turbopackIgnore: true */ activeSandboxDir, safeName);
-      await fs.promises.writeFile(filePath, file.content, "utf8");
-    }
+    // Write all source and header files into sandbox directory (preserving subdirectories)
+    const { absolutePaths, includeDirs } = await writeSandboxFiles(
+      activeSandboxDir,
+      fileList,
+      "main.c"
+    );
 
-    // Collect all .c source files for compilation
-    const dirEntries = await fs.promises.readdir(activeSandboxDir);
-    const cSourceFiles = dirEntries
-      .filter((name) => name.toLowerCase().endsWith(".c"))
-      .map((name) => path.join(/* turbopackIgnore: true */ activeSandboxDir, name));
+    // Collect all .c source files for compilation across subdirectories
+    const cSourceFiles = absolutePaths.filter((p) => p.toLowerCase().endsWith(".c"));
+    const includeFlags = includeDirs.map((dir) => `-I${dir}`);
 
     if (cSourceFiles.length === 0) {
       return NextResponse.json({
@@ -147,7 +146,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 4. Compilation with GCC under isolated timeout (compiles all .c files together with -I.)
+    // 4. Compilation with GCC under isolated timeout (compiles all .c files together with include dirs)
     let compilationError = "";
     try {
       await execFileAsync(
@@ -158,7 +157,7 @@ export async function POST(req: NextRequest) {
           "-Wall",
           "-Wextra",
           "-Wno-unused-parameter",
-          "-I.",
+          ...includeFlags,
           "-o",
           binaryPath,
           ...cSourceFiles,

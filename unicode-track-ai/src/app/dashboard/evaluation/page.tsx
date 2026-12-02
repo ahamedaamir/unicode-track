@@ -915,31 +915,32 @@ export default function EvaluationsAndMarksPage() {
     let endpoint = "";
     let commandStr = "";
     let primaryFile: ProjectFile | undefined;
+    let languageFilter: RegExp;
 
     if (hasC) {
       langName = "C";
       endpoint = "/api/code/run-c";
+      languageFilter = /\.(c|h)$/i;
       primaryFile =
         files.find((f) => /(^|\/)main\.c$/i.test(f.name)) ||
         files.find((f) => /\.c$/i.test(f.name)) ||
         files[0];
-      commandStr = `gcc -O2 -std=c11 -Wall ${primaryFile.name} -o program.exe && ./program.exe`;
     } else if (hasPy) {
       langName = "Python 3";
       endpoint = "/api/code/run-python";
+      languageFilter = /\.py$/i;
       primaryFile =
         files.find((f) => /(^|\/)(main|app)\.py$/i.test(f.name)) ||
         files.find((f) => /\.py$/i.test(f.name)) ||
         files[0];
-      commandStr = `py -u ${primaryFile.name}`;
     } else if (hasJava) {
       langName = "Java (OpenJDK 25)";
       endpoint = "/api/code/run-java";
+      languageFilter = /\.java$/i;
       primaryFile =
         files.find((f) => /(^|\/)Main\.java$/i.test(f.name)) ||
         files.find((f) => /\.java$/i.test(f.name)) ||
         files[0];
-      commandStr = `javac ${primaryFile.name} && java ${primaryFile.name.split("/").pop()?.replace(/\.java$/i, "") || "Main"}`;
     } else {
       const detectedExts = Array.from(
         new Set(files.map((f) => f.name.split(".").pop()?.toLowerCase()).filter(Boolean))
@@ -956,18 +957,47 @@ export default function EvaluationsAndMarksPage() {
 
     setDetectedLanguage(langName);
 
-    let sourceCode = primaryFile.code;
-    if (!sourceCode && activeRepoCacheKey && currentTargetData.repoUrl) {
-      sourceCode = await fetchFileCodeForTarget(
-        activeRepoCacheKey,
-        currentTargetData.repoUrl,
-        primaryFile.path,
-        activeLiveRepo?.activeBranch
-      );
+    // Collect all source/header files for multi-file compilation & execution
+    const targetFiles = files.filter((f) => languageFilter.test(f.name)).slice(0, 30);
+    setTerminalOutput(
+      `$ [UniCodeTrack AI Detective]: Fetching ${targetFiles.length} ${langName} file(s) for multi-file execution...\n`
+    );
+
+    const fetchedEntries = await Promise.all(
+      targetFiles.map(async (f) => {
+        let code = f.code;
+        if (!code && activeRepoCacheKey && currentTargetData.repoUrl) {
+          code = await fetchFileCodeForTarget(
+            activeRepoCacheKey,
+            currentTargetData.repoUrl,
+            f.path,
+            activeLiveRepo?.activeBranch
+          );
+        }
+        return { name: f.path || f.name, content: code || "" };
+      })
+    );
+
+    const runnableFiles = fetchedEntries.filter((f) => f.content.length > 0);
+    const primaryEntry =
+      runnableFiles.find((f) => f.name === (primaryFile?.path || primaryFile?.name)) ||
+      runnableFiles[0];
+
+    if (hasC) {
+      const cFilesList = runnableFiles.filter((f) => /\.c$/i.test(f.name)).map((f) => f.name);
+      commandStr = `gcc -O2 -std=c11 -Wall ${cFilesList.join(" ") || primaryFile.name} -o program.exe && ./program.exe`;
+    } else if (hasPy) {
+      commandStr = `py -u ${primaryEntry?.name || primaryFile.name}`;
+    } else {
+      commandStr = `javac *.java && java ${
+        primaryFile.name.split("/").pop()?.replace(/\.java$/i, "") || "Main"
+      }`;
     }
 
     const initialLog =
-      `$ [UniCodeTrack AI Detective]: Selected entry file ${primaryFile.name}\n` +
+      `$ [UniCodeTrack AI Detective]: Loaded ${runnableFiles.length} file(s): ${runnableFiles
+        .map((f) => f.name)
+        .join(", ")}\n` +
       `$ Runtime: ${langName}\n` +
       `$ ${commandStr}\n` +
       `Compiling and executing in sandbox...\n\n`;
@@ -979,7 +1009,8 @@ export default function EvaluationsAndMarksPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          sourceCode: sourceCode || "",
+          files: runnableFiles,
+          sourceCode: primaryEntry?.content || "",
           filename: primaryFile.name.split("/").pop() || primaryFile.name,
         }),
       });

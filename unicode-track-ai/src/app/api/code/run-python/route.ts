@@ -4,6 +4,7 @@ import { promisify } from "util";
 import fs from "fs";
 import path from "path";
 import os from "os";
+import { writeSandboxFiles } from "@/lib/sandbox/files";
 
 const execFileAsync = promisify(execFile);
 
@@ -117,20 +118,18 @@ export async function POST(req: NextRequest) {
     // 3. Create isolated random sandbox directory in os.tmpdir()
     sandboxDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "unicodetrack-python-sandbox-"));
 
-    // Write all files into sandbox directory
-    let entryFilename = "main.py";
-    const pyFiles: string[] = [];
+    // Write all files into sandbox directory (preserving package subdirectories)
+    const { relativePaths, absolutePaths, includeDirs } = await writeSandboxFiles(
+      sandboxDir,
+      fileList,
+      "main.py"
+    );
 
-    for (const file of fileList) {
-      const safeName = path.basename(file.name.trim()) || "main.py";
-      const filePath = path.join(/* turbopackIgnore: true */ sandboxDir, safeName);
-      await fs.promises.writeFile(filePath, file.content, "utf8");
-      if (safeName.toLowerCase().endsWith(".py")) {
-        pyFiles.push(safeName);
-      }
-    }
+    const pyEntries = relativePaths
+      .map((rel, idx) => ({ rel, abs: absolutePaths[idx] }))
+      .filter((p) => p.rel.toLowerCase().endsWith(".py"));
 
-    if (pyFiles.length === 0) {
+    if (pyEntries.length === 0) {
       return NextResponse.json({
         success: false,
         status: "compilation_error",
@@ -143,15 +142,22 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Determine entry file: prefer main.py, or file with __name__ == "__main__", or first .py
-    if (pyFiles.includes("main.py")) {
-      entryFilename = "main.py";
-    } else {
-      const mainCandidate = fileList.find((f) => f.content.includes("__main__") && f.name.endsWith(".py"));
-      entryFilename = mainCandidate ? path.basename(mainCandidate.name) : pyFiles[0];
-    }
+    // Determine entry file: prefer root main.py, then any */main.py, then __main__ block, then first .py
+    const exactMain = pyEntries.find((p) => p.rel.toLowerCase() === "main.py");
+    const nestedMain = pyEntries.find((p) => p.rel.toLowerCase().endsWith("/main.py"));
+    const mainBlockCandidate = fileList.find(
+      (f) => f.content.includes("__main__") && f.name.toLowerCase().endsWith(".py")
+    );
+    const matchedMainBlock = mainBlockCandidate
+      ? pyEntries.find((p) => p.rel.toLowerCase().endsWith(mainBlockCandidate.name.toLowerCase().replace(/\\/g, "/")))
+      : undefined;
 
-    const sourcePath = path.join(/* turbopackIgnore: true */ sandboxDir, entryFilename);
+    const entry = exactMain || nestedMain || matchedMainBlock || pyEntries[0];
+    const sourcePath = entry.abs;
+    const entryDir = path.dirname(sourcePath);
+    const pythonPathEnv = [sandboxDir, entryDir, ...includeDirs]
+      .filter((v, i, a) => a.indexOf(v) === i)
+      .join(path.delimiter);
 
     // 4. Execution in Restricted Environment
     const startHr = process.hrtime.bigint();
@@ -171,6 +177,7 @@ export async function POST(req: NextRequest) {
           windowsHide: true,
           env: {
             ...process.env,
+            PYTHONPATH: pythonPathEnv,
             PYTHONDONTWRITEBYTECODE: "1",
             PYTHONUNBUFFERED: "1",
             TEMP: sandboxDir,
