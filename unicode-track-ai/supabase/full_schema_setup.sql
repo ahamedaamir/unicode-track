@@ -191,6 +191,7 @@ CREATE TABLE IF NOT EXISTS public.projects (
     lecturer_id VARCHAR(100),
     lecturer_name VARCHAR(255),
     database_design_config JSONB,
+    deliverable_schedules JSONB,
     admin_email VARCHAR(255),
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL

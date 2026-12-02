@@ -228,6 +228,8 @@ export function CreateProjectPrototypeForm({
         const item = d[k as keyof typeof d];
         if (item.on && (!item.f || !item.t)) {
           e.push(`dates for ${nm.toLowerCase()}`);
+        } else if (item.on && item.f && item.t && new Date(item.t).getTime() <= new Date(item.f).getTime()) {
+          e.push(`a due date/time after the opening time for ${nm.toLowerCase()}`);
         }
       });
     }
@@ -288,6 +290,8 @@ export function CreateProjectPrototypeForm({
         semester,
         departmentId: matchingDept?.id || "dept-1",
         courseCode: course,
+        startAt: from ? new Date(from).toISOString() : undefined,
+        finishAt: to ? new Date(to).toISOString() : undefined,
         deadline: to ? new Date(to).toISOString() : new Date(Date.now() + 14 * 86400000).toISOString(),
         type: type === "group" ? "Group Project" : "Individual Project",
         projectType: type === "group" ? "group" : "individual",
@@ -310,6 +314,28 @@ export function CreateProjectPrototypeForm({
           : undefined,
         githubRequired: Boolean(d.repo.on),
         finalReportRequired: Boolean(d.report.on),
+        deliverableSchedules: {
+          proposal: {
+            required: Boolean(d.proposal.on),
+            startAt: d.proposal.f ? new Date(d.proposal.f).toISOString() : undefined,
+            endAt: d.proposal.t ? new Date(d.proposal.t).toISOString() : undefined,
+          },
+          repo: {
+            required: Boolean(d.repo.on),
+            startAt: d.repo.f ? new Date(d.repo.f).toISOString() : undefined,
+            endAt: d.repo.t ? new Date(d.repo.t).toISOString() : undefined,
+          },
+          er: {
+            required: Boolean(d.er.on),
+            startAt: d.er.f ? new Date(d.er.f).toISOString() : undefined,
+            endAt: d.er.t ? new Date(d.er.t).toISOString() : undefined,
+          },
+          report: {
+            required: Boolean(d.report.on),
+            startAt: d.report.f ? new Date(d.report.f).toISOString() : undefined,
+            endAt: d.report.t ? new Date(d.report.t).toISOString() : undefined,
+          },
+        },
         assignmentFileName: descPdfName || pdfName || undefined,
         assignmentSourceType: descPdfName ? "pdf" : (pdfName ? (/\.(png|jpe?g|webp|bmp)$/i.test(pdfName) ? "image" : "pdf") : "text"),
         databaseDesignConfig: d.er.on

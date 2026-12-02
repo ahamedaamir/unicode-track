@@ -49,6 +49,19 @@ export interface Student {
   adminEmail?: string;
 }
 
+export interface DeliverableScheduleWindow {
+  required: boolean;
+  startAt?: string;
+  endAt?: string;
+}
+
+export interface ProjectDeliverableSchedules {
+  proposal?: DeliverableScheduleWindow;
+  repo?: DeliverableScheduleWindow;
+  er?: DeliverableScheduleWindow;
+  report?: DeliverableScheduleWindow;
+}
+
 export interface Project {
   id: string;
   title: string;
@@ -98,6 +111,7 @@ export interface Project {
   groupCount?: number;
   assignedStudentCount?: number;
   databaseDesignConfig?: ProjectDatabaseDesignConfig;
+  deliverableSchedules?: ProjectDeliverableSchedules;
   createdAt: string;
   adminEmail?: string;
 }

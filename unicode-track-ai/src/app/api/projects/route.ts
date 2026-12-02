@@ -179,6 +179,7 @@ export async function POST(req: NextRequest) {
           lecturer_id: projectWithId.lecturerId || null,
           lecturer_name: projectWithId.lecturerName || null,
           database_design_config: projectWithId.databaseDesignConfig || null,
+          deliverable_schedules: projectWithId.deliverableSchedules || null,
           admin_email: projectWithId.adminEmail || null,
           updated_at: new Date().toISOString(),
         };
@@ -464,6 +465,7 @@ export async function GET(req: NextRequest) {
           lecturerName: p.lecturer_name,
           adminEmail: p.admin_email || undefined,
           databaseDesignConfig: p.database_design_config,
+          deliverableSchedules: p.deliverable_schedules || undefined,
           groupCount: groupCountsMap[p.id] || 0,
           assignedStudentCount: assignmentCountsMap[p.id] || 0,
           createdAt: p.created_at?.split("T")[0] || new Date().toISOString().split("T")[0],
@@ -609,6 +611,7 @@ export async function PUT(req: NextRequest) {
         if (project.githubRequired !== undefined) updatePayload.github_required = project.githubRequired;
         if (project.finalReportRequired !== undefined) updatePayload.final_report_required = project.finalReportRequired;
         if (project.additionalRequirements !== undefined) updatePayload.additional_requirements = project.additionalRequirements;
+        if (project.deliverableSchedules !== undefined) updatePayload.deliverable_schedules = project.deliverableSchedules;
 
         const { error } = await supabase.from("projects").update(updatePayload).eq("id", projectId);
 

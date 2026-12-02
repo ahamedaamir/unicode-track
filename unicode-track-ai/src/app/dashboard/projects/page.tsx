@@ -45,6 +45,156 @@ function toDateTimeInput(value?: string) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
+type DeliverableWindowKey = "repo" | "proposal" | "er" | "report";
+
+interface DeliverableWindowState {
+  required: boolean;
+  status: "not_required" | "upcoming" | "open" | "closed";
+  canUpload: boolean;
+  countdown: string | null;
+  startAt?: string;
+  endAt?: string;
+}
+
+function formatCountdown(diffMs: number): string {
+  const totalSec = Math.max(0, Math.floor(diffMs / 1000));
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return days > 0
+    ? `${days}d ${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`
+    : `${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`;
+}
+
+function getDeliverableWindowState(
+  project: Project,
+  key: DeliverableWindowKey,
+  nowMs: number
+): DeliverableWindowState {
+  const sched = project.deliverableSchedules?.[key];
+  const fallbackRequired =
+    key === "repo"
+      ? project.githubRequired !== false
+      : key === "proposal"
+      ? Boolean(project.proposalRequired)
+      : key === "er"
+      ? Boolean(project.erDiagramRequired || project.databaseRequired)
+      : Boolean(project.finalReportRequired);
+
+  const required = sched?.required !== undefined ? Boolean(sched.required) : fallbackRequired;
+  if (!required) {
+    return { required: false, status: "not_required", canUpload: false, countdown: null };
+  }
+
+  const startAt = sched?.startAt || project.startAt;
+  const endAt =
+    sched?.endAt ||
+    (key === "er" ? project.erDiagramDeadline : undefined) ||
+    project.finishAt ||
+    project.deadline;
+
+  const startMs = startAt ? new Date(startAt).getTime() : NaN;
+  const endMs = endAt ? new Date(endAt).getTime() : NaN;
+
+  if (!Number.isNaN(startMs) && nowMs < startMs) {
+    return {
+      required: true,
+      status: "upcoming",
+      canUpload: false,
+      countdown: formatCountdown(startMs - nowMs),
+      startAt,
+      endAt,
+    };
+  }
+
+  if (!Number.isNaN(endMs) && nowMs > endMs) {
+    return {
+      required: true,
+      status: "closed",
+      canUpload: false,
+      countdown: null,
+      startAt,
+      endAt,
+    };
+  }
+
+  return {
+    required: true,
+    status: "open",
+    canUpload: true,
+    countdown: !Number.isNaN(endMs) ? formatCountdown(endMs - nowMs) : null,
+    startAt,
+    endAt,
+  };
+}
+
+function DeliverableWindowNotice({ state }: { state: DeliverableWindowState }) {
+  if (!state.required) return null;
+
+  const windowLabel = [
+    state.startAt ? `Opens: ${new Date(state.startAt).toLocaleString()}` : null,
+    state.endAt ? `Due: ${new Date(state.endAt).toLocaleString()}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  if (state.status === "upcoming") {
+    return (
+      <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div className="flex items-center gap-2 text-amber-300">
+          <Clock className="w-4 h-4 text-amber-400 shrink-0 animate-pulse" />
+          <div>
+            <p className="font-semibold">
+              Submission locked until start time
+            </p>
+            {windowLabel && (
+              <p className="text-[11px] text-amber-300/80 mt-0.5">{windowLabel}</p>
+            )}
+          </div>
+        </div>
+        {state.countdown && (
+          <div className="px-3 py-1.5 rounded-lg bg-background/80 border border-amber-500/30 font-mono text-xs font-bold text-amber-300 tabular-nums shrink-0 self-start sm:self-auto">
+            Opens in {state.countdown}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (state.status === "closed") {
+    return (
+      <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2">
+          <Clock className="w-4 h-4 text-red-400 shrink-0" />
+          <span>
+            Submission window closed
+            {state.endAt ? ` on ${new Date(state.endAt).toLocaleString()}` : ""}.
+          </span>
+        </div>
+        <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-red-500/20 border border-red-500/30">
+          Closed
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="px-3 py-2 rounded-lg bg-muted/40 border border-border/70 text-[11px] text-muted-foreground flex items-center justify-between gap-2 flex-wrap">
+      <span className="flex items-center gap-1.5">
+        <Clock className="w-3.5 h-3.5 text-accent shrink-0" />
+        <span>{windowLabel || "Submission window is currently open"}</span>
+      </span>
+      {state.countdown && (
+        <span className="font-mono font-semibold text-accent tabular-nums">
+          Time left: {state.countdown}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function LecturerProjectsContent() {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
@@ -186,12 +336,20 @@ function LecturerProjectsContent() {
   };
 
   // Student Upload & Submission States
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [repoInputUrl, setRepoInputUrl] = useState("");
   const [isEditingRepo, setIsEditingRepo] = useState(false);
   const [isConnectingRepo, setIsConnectingRepo] = useState(false);
   const [uploadField, setUploadField] = useState<string | null>(null);
   const [uploadFileName, setUploadFileName] = useState("");
   const [isSubmittingFile, setIsSubmittingFile] = useState(false);
+
+  useEffect(() => {
+    if (activeRole !== "student") return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [activeRole]);
 
   // Live GitHub Data for Lecturer Workspace View
   const [workspaceRepoData, setWorkspaceRepoData] = useState<any>(null);
@@ -516,7 +674,20 @@ Generated by UniCodeTrack Academic Engine`;
     return undefined;
   };
 
-  const handleLinkRepo = async (groupId: string) => {
+  const handleLinkRepo = async (groupId: string, targetProject?: Project) => {
+    if (activeRole === "student" && targetProject) {
+      const win = getDeliverableWindowState(targetProject, "repo", Date.now());
+      if (!win.canUpload) {
+        showToast(
+          win.status === "upcoming" && win.startAt
+            ? `GitHub repository submission opens on ${new Date(win.startAt).toLocaleString()}.`
+            : "GitHub repository submission window has closed.",
+          "error"
+        );
+        return;
+      }
+    }
+
     if (!repoInputUrl.trim()) {
       showToast("Please enter a valid GitHub repository URL", "error");
       return;
@@ -558,8 +729,24 @@ Generated by UniCodeTrack Academic Engine`;
     groupId: string,
     type: "proposal" | "er_diagram" | "final_report",
     title: string,
-    fileName: string
+    fileName: string,
+    targetProject?: Project
   ) => {
+    if (activeRole === "student" && targetProject) {
+      const winKey: DeliverableWindowKey =
+        type === "proposal" ? "proposal" : type === "er_diagram" ? "er" : "report";
+      const win = getDeliverableWindowState(targetProject, winKey, Date.now());
+      if (!win.canUpload) {
+        showToast(
+          win.status === "upcoming" && win.startAt
+            ? `${title} submission opens on ${new Date(win.startAt).toLocaleString()}.`
+            : `${title} submission window has closed.`,
+          "error"
+        );
+        return;
+      }
+    }
+
     if (!fileName.trim()) {
       showToast("Please specify or upload a document file", "error");
       return;
@@ -2249,6 +2436,18 @@ Generated by UniCodeTrack Academic Engine`;
     const erDeliv = groupDeliverables.find((d) => d.type === "er_diagram");
     const reportDeliv = groupDeliverables.find((d) => d.type === "final_report");
 
+    const repoWindow = getDeliverableWindowState(project, "repo", nowMs);
+    const proposalWindow = getDeliverableWindowState(project, "proposal", nowMs);
+    const erWindow = getDeliverableWindowState(project, "er", nowMs);
+    const reportWindow = getDeliverableWindowState(project, "report", nowMs);
+
+    const checklistItems = [
+      { key: "repo", label: "GitHub Repository", win: repoWindow },
+      { key: "proposal", label: "Project Proposal", win: proposalWindow },
+      { key: "er", label: "Database / ER Diagram", win: erWindow },
+      { key: "report", label: "Final Report", win: reportWindow },
+    ];
+
     // Filter out internal marks criteria, percentages, and rubric weights so students never see grading marks
     const rawReqText =
       project.requirements ||
@@ -2417,37 +2616,48 @@ Generated by UniCodeTrack Academic Engine`;
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 pt-1">
-            <div className={`p-3 rounded-xl bg-background border flex items-start gap-2.5 ${project.githubRequired !== false ? "border-emerald-500/30" : "border-border opacity-60"}`}>
-              <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${project.githubRequired !== false ? "text-emerald-400" : "text-muted-foreground"}`} />
-              <div className="text-xs">
-                <p className="font-semibold text-foreground">GitHub Repository</p>
-                <p className="text-[11px] text-muted-foreground">{project.githubRequired !== false ? "Required by lecturer" : "Optional / Not requested"}</p>
-              </div>
-            </div>
+            {checklistItems.map((item) => {
+              const statusText = !item.win.required
+                ? "Optional / Not requested"
+                : item.win.status === "upcoming"
+                ? `Opens in ${item.win.countdown}`
+                : item.win.status === "closed"
+                ? "Window closed"
+                : item.win.countdown
+                ? `Open · ${item.win.countdown} left`
+                : "Open for submission";
 
-            <div className={`p-3 rounded-xl bg-background border flex items-start gap-2.5 ${project.proposalRequired ? "border-accent/40" : "border-border opacity-60"}`}>
-              <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${project.proposalRequired ? "text-accent" : "text-muted-foreground"}`} />
-              <div className="text-xs">
-                <p className="font-semibold text-foreground">Project Proposal</p>
-                <p className="text-[11px] text-muted-foreground">{project.proposalRequired ? "Required by lecturer" : "Optional / Not requested"}</p>
-              </div>
-            </div>
-
-            <div className={`p-3 rounded-xl bg-background border flex items-start gap-2.5 ${project.erDiagramRequired || project.databaseRequired ? "border-accent/40" : "border-border opacity-60"}`}>
-              <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${project.erDiagramRequired || project.databaseRequired ? "text-accent" : "text-muted-foreground"}`} />
-              <div className="text-xs">
-                <p className="font-semibold text-foreground">Database / ER Diagram</p>
-                <p className="text-[11px] text-muted-foreground">{project.erDiagramRequired || project.databaseRequired ? "Required by lecturer" : "Optional / Not requested"}</p>
-              </div>
-            </div>
-
-            <div className={`p-3 rounded-xl bg-background border flex items-start gap-2.5 ${project.finalReportRequired ? "border-accent/40" : "border-border opacity-60"}`}>
-              <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${project.finalReportRequired ? "text-accent" : "text-muted-foreground"}`} />
-              <div className="text-xs">
-                <p className="font-semibold text-foreground">Final Report</p>
-                <p className="text-[11px] text-muted-foreground">{project.finalReportRequired ? "Required by lecturer" : "Optional / Not requested"}</p>
-              </div>
-            </div>
+              return (
+                <div
+                  key={item.key}
+                  className={`p-3 rounded-xl bg-background border flex items-start gap-2.5 ${
+                    !item.win.required
+                      ? "border-border opacity-60"
+                      : item.win.status === "upcoming"
+                      ? "border-amber-500/40"
+                      : item.win.status === "closed"
+                      ? "border-red-500/30"
+                      : "border-emerald-500/30"
+                  }`}
+                >
+                  <CheckCircle2
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      !item.win.required
+                        ? "text-muted-foreground"
+                        : item.win.status === "upcoming"
+                        ? "text-amber-400"
+                        : item.win.status === "closed"
+                        ? "text-red-400"
+                        : "text-emerald-400"
+                    }`}
+                  />
+                  <div className="text-xs">
+                    <p className="font-semibold text-foreground">{item.label}</p>
+                    <p className="text-[11px] font-mono text-muted-foreground mt-0.5">{statusText}</p>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -2555,103 +2765,119 @@ Generated by UniCodeTrack Academic Engine`;
 
           <div className="space-y-4">
             {/* DELIVERABLE 1: GITHUB REPOSITORY */}
-            <div className="p-4 rounded-xl bg-background border border-border space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-lg bg-muted border border-border text-foreground">
-                    <FolderGit2 className="w-4 h-4 text-accent" />
+            {repoWindow.required && (
+              <div className="p-4 rounded-xl bg-background border border-border space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 rounded-lg bg-muted border border-border text-foreground">
+                      <FolderGit2 className="w-4 h-4 text-accent" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold text-foreground">GitHub Source Repository</h4>
+                      <p className="text-xs text-muted-foreground">Main branch code, commit telemetry, and repository link.</p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-foreground">GitHub Source Repository</h4>
-                    <p className="text-xs text-muted-foreground">Main branch code, commit telemetry, and repository link.</p>
-                  </div>
+
+                  <span
+                    className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border self-start sm:self-auto ${
+                      repoUrl
+                        ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                        : repoWindow.status === "upcoming"
+                        ? "bg-amber-500/10 text-amber-400 border-amber-500/20"
+                        : repoWindow.status === "closed"
+                        ? "bg-red-500/10 text-red-400 border-red-500/20"
+                        : "bg-amber-500/10 text-amber-400 border-amber-500/20"
+                    }`}
+                  >
+                    {repoUrl
+                      ? "✓ Connected"
+                      : repoWindow.status === "upcoming"
+                      ? `Opens in ${repoWindow.countdown}`
+                      : repoWindow.status === "closed"
+                      ? "Closed"
+                      : "Pending Link"}
+                  </span>
                 </div>
 
-                <span
-                  className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border self-start sm:self-auto ${
-                    repoUrl
-                      ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                      : "bg-amber-500/10 text-amber-400 border-amber-500/20"
-                  }`}
-                >
-                  {repoUrl ? "✓ Connected" : "Pending Link"}
-                </span>
-              </div>
+                <DeliverableWindowNotice state={repoWindow} />
 
-              {repoUrl ? (
-                <div className="space-y-2">
-                  <div className="p-3 rounded-lg bg-muted/40 border border-border flex items-center justify-between gap-3 flex-wrap">
-                    <a
-                      href={repoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-mono text-xs text-accent hover:underline flex items-center gap-1.5 break-all"
-                    >
-                      <span>{repoUrl}</span>
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                    </a>
+                {repoUrl ? (
+                  <div className="space-y-2">
+                    <div className="p-3 rounded-lg bg-muted/40 border border-border flex items-center justify-between gap-3 flex-wrap">
+                      <a
+                        href={repoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-mono text-xs text-accent hover:underline flex items-center gap-1.5 break-all"
+                      >
+                        <span>{repoUrl}</span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      </a>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsEditingRepo(!isEditingRepo);
-                        setRepoInputUrl(repoUrl);
-                      }}
-                      className="px-2.5 py-1 text-xs rounded-lg border border-border bg-muted hover:bg-muted/80 text-foreground transition-colors shrink-0"
-                    >
-                      {isEditingRepo ? "Cancel" : "Change Link"}
-                    </button>
-                  </div>
-
-                  {/* SUBMISSION ATTRIBUTION: Display who uploaded the repo */}
-                  <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300 flex items-center gap-2 flex-wrap">
-                    <UserCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>
-                      Uploaded by: <strong>{repoUploaderName || myGroup?.members[0]?.fullName || "Team Member"}</strong>
-                      {repoUploaderStudentId ? (
-                        <span className="font-mono text-[11px] bg-background/60 px-1.5 py-0.5 rounded ml-1.5 border border-emerald-500/30 text-emerald-200">
-                          ID: {repoUploaderStudentId}
-                        </span>
-                      ) : null}
-                      {repoUploadedAt && (
-                        <span className="text-emerald-400/80 ml-2">
-                          on {new Date(repoUploadedAt).toLocaleString()}
-                        </span>
+                      {repoWindow.canUpload && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsEditingRepo(!isEditingRepo);
+                            setRepoInputUrl(repoUrl);
+                          }}
+                          className="px-2.5 py-1 text-xs rounded-lg border border-border bg-muted hover:bg-muted/80 text-foreground transition-colors shrink-0"
+                        >
+                          {isEditingRepo ? "Cancel" : "Change Link"}
+                        </button>
                       )}
-                    </span>
-                  </div>
-                </div>
-              ) : null}
+                    </div>
 
-              {/* Input for connecting or editing repository link */}
-              {(!repoUrl || isEditingRepo) && (
-                <div className="pt-2 border-t border-border/60 space-y-2">
-                  <div className="flex gap-2">
-                    <input
-                      type="url"
-                      placeholder="https://github.com/organization/repository"
-                      value={repoInputUrl}
-                      onChange={(e) => setRepoInputUrl(e.target.value)}
-                      className="flex-1 px-3 py-2 rounded-lg bg-muted/60 border border-border text-foreground text-xs focus:outline-none focus:border-accent font-mono"
-                    />
-                    <button
-                      type="button"
-                      disabled={isConnectingRepo || !repoInputUrl.trim() || !activeTargetId}
-                      onClick={() => activeTargetId && handleLinkRepo(activeTargetId)}
-                      className="px-4 py-2 rounded-lg bg-foreground hover:bg-neutral-200 text-background text-xs font-semibold disabled:opacity-50 transition-colors shrink-0"
-                    >
-                      {isConnectingRepo ? "Linking..." : "Link Repository"}
-                    </button>
+                    {/* SUBMISSION ATTRIBUTION: Display who uploaded the repo */}
+                    <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300 flex items-center gap-2 flex-wrap">
+                      <UserCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span>
+                        Uploaded by: <strong>{repoUploaderName || myGroup?.members[0]?.fullName || "Team Member"}</strong>
+                        {repoUploaderStudentId ? (
+                          <span className="font-mono text-[11px] bg-background/60 px-1.5 py-0.5 rounded ml-1.5 border border-emerald-500/30 text-emerald-200">
+                            ID: {repoUploaderStudentId}
+                          </span>
+                        ) : null}
+                        {repoUploadedAt && (
+                          <span className="text-emerald-400/80 ml-2">
+                            on {new Date(repoUploadedAt).toLocaleString()}
+                          </span>
+                        )}
+                      </span>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Provide the public or team repository URL. Your name ({currentStudent?.fullName || "You"}) will be recorded as the member who linked this repository.
-                  </p>
-                </div>
-              )}
-            </div>
+                ) : null}
+
+                {/* Input for connecting or editing repository link (only when window is open) */}
+                {repoWindow.canUpload && (!repoUrl || isEditingRepo) && (
+                  <div className="pt-2 border-t border-border/60 space-y-2">
+                    <div className="flex gap-2">
+                      <input
+                        type="url"
+                        placeholder="https://github.com/organization/repository"
+                        value={repoInputUrl}
+                        onChange={(e) => setRepoInputUrl(e.target.value)}
+                        className="flex-1 px-3 py-2 rounded-lg bg-muted/60 border border-border text-foreground text-xs focus:outline-none focus:border-accent font-mono"
+                      />
+                      <button
+                        type="button"
+                        disabled={isConnectingRepo || !repoInputUrl.trim() || !activeTargetId}
+                        onClick={() => activeTargetId && handleLinkRepo(activeTargetId, project)}
+                        className="px-4 py-2 rounded-lg bg-foreground hover:bg-neutral-200 text-background text-xs font-semibold disabled:opacity-50 transition-colors shrink-0"
+                      >
+                        {isConnectingRepo ? "Linking..." : "Link Repository"}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      Provide the public or team repository URL. Your name ({currentStudent?.fullName || "You"}) will be recorded as the member who linked this repository.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* DELIVERABLE 2: PROJECT PROPOSAL */}
-            {project.proposalRequired && (
+            {proposalWindow.required && (
               <div className="p-4 rounded-xl bg-background border border-border space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <div className="flex items-center gap-2.5">
@@ -2668,12 +2894,22 @@ Generated by UniCodeTrack Academic Engine`;
                     className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border self-start sm:self-auto ${
                       proposalDeliv
                         ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                        : proposalWindow.status === "closed"
+                        ? "bg-red-500/10 text-red-400 border-red-500/20"
                         : "bg-amber-500/10 text-amber-400 border-amber-500/20"
                     }`}
                   >
-                    {proposalDeliv ? "✓ Submitted" : "Pending Submission"}
+                    {proposalDeliv
+                      ? "✓ Submitted"
+                      : proposalWindow.status === "upcoming"
+                      ? `Opens in ${proposalWindow.countdown}`
+                      : proposalWindow.status === "closed"
+                      ? "Closed"
+                      : "Pending Submission"}
                   </span>
                 </div>
+
+                <DeliverableWindowNotice state={proposalWindow} />
 
                 {proposalDeliv ? (
                   <div className="space-y-2">
@@ -2682,16 +2918,18 @@ Generated by UniCodeTrack Academic Engine`;
                         <FileText className="w-4 h-4 text-muted-foreground" />
                         <span className="font-semibold text-xs text-foreground">{proposalDeliv.fileName || "Proposal.pdf"}</span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUploadField(uploadField === "proposal" ? null : "proposal");
-                          setUploadFileName("");
-                        }}
-                        className="px-2.5 py-1 text-xs rounded-lg border border-border bg-muted hover:bg-muted/80 text-foreground transition-colors shrink-0"
-                      >
-                        {uploadField === "proposal" ? "Cancel" : "Replace Proposal"}
-                      </button>
+                      {proposalWindow.canUpload && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUploadField(uploadField === "proposal" ? null : "proposal");
+                            setUploadFileName("");
+                          }}
+                          className="px-2.5 py-1 text-xs rounded-lg border border-border bg-muted hover:bg-muted/80 text-foreground transition-colors shrink-0"
+                        >
+                          {uploadField === "proposal" ? "Cancel" : "Replace Proposal"}
+                        </button>
+                      )}
                     </div>
 
                     {/* SUBMISSION ATTRIBUTION: Display who uploaded the proposal */}
@@ -2714,8 +2952,8 @@ Generated by UniCodeTrack Academic Engine`;
                   </div>
                 ) : null}
 
-                {/* File Upload for Proposal */}
-                {(!proposalDeliv || uploadField === "proposal") && (
+                {/* File Upload for Proposal (only when window is open) */}
+                {proposalWindow.canUpload && (!proposalDeliv || uploadField === "proposal") && (
                   <div className="pt-2 border-t border-border/60 space-y-2">
                     <div className="flex gap-2">
                       <input
@@ -2731,7 +2969,7 @@ Generated by UniCodeTrack Academic Engine`;
                       <button
                         type="button"
                         disabled={isSubmittingFile || !uploadFileName.trim() || !activeTargetId}
-                        onClick={() => activeTargetId && handleSubmitDeliverable(activeTargetId, "proposal", "Project Proposal", uploadFileName)}
+                        onClick={() => activeTargetId && handleSubmitDeliverable(activeTargetId, "proposal", "Project Proposal", uploadFileName, project)}
                         className="px-4 py-2 rounded-lg bg-foreground hover:bg-neutral-200 text-background text-xs font-semibold disabled:opacity-50 transition-colors shrink-0"
                       >
                         {isSubmittingFile ? "Submitting..." : "Upload Proposal"}
@@ -2743,7 +2981,7 @@ Generated by UniCodeTrack Academic Engine`;
             )}
 
             {/* DELIVERABLE 3: RELATIONAL DATABASE & ER DIAGRAM */}
-            {(project.erDiagramRequired || project.databaseRequired) && (
+            {erWindow.required && (
               <div className="p-4 rounded-xl bg-background border border-border space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <div className="flex items-center gap-2.5">
@@ -2760,12 +2998,22 @@ Generated by UniCodeTrack Academic Engine`;
                     className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border self-start sm:self-auto ${
                       erDeliv
                         ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                        : erWindow.status === "closed"
+                        ? "bg-red-500/10 text-red-400 border-red-500/20"
                         : "bg-amber-500/10 text-amber-400 border-amber-500/20"
                     }`}
                   >
-                    {erDeliv ? "✓ Submitted" : "Pending Submission"}
+                    {erDeliv
+                      ? "✓ Submitted"
+                      : erWindow.status === "upcoming"
+                      ? `Opens in ${erWindow.countdown}`
+                      : erWindow.status === "closed"
+                      ? "Closed"
+                      : "Pending Submission"}
                   </span>
                 </div>
+
+                <DeliverableWindowNotice state={erWindow} />
 
                 {erDeliv ? (
                   <div className="space-y-2">
@@ -2774,16 +3022,18 @@ Generated by UniCodeTrack Academic Engine`;
                         <Database className="w-4 h-4 text-muted-foreground" />
                         <span className="font-semibold text-xs text-foreground">{erDeliv.fileName || "ER_Diagram.png"}</span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUploadField(uploadField === "er_diagram" ? null : "er_diagram");
-                          setUploadFileName("");
-                        }}
-                        className="px-2.5 py-1 text-xs rounded-lg border border-border bg-muted hover:bg-muted/80 text-foreground transition-colors shrink-0"
-                      >
-                        {uploadField === "er_diagram" ? "Cancel" : "Replace Diagram"}
-                      </button>
+                      {erWindow.canUpload && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUploadField(uploadField === "er_diagram" ? null : "er_diagram");
+                            setUploadFileName("");
+                          }}
+                          className="px-2.5 py-1 text-xs rounded-lg border border-border bg-muted hover:bg-muted/80 text-foreground transition-colors shrink-0"
+                        >
+                          {uploadField === "er_diagram" ? "Cancel" : "Replace Diagram"}
+                        </button>
+                      )}
                     </div>
 
                     {/* SUBMISSION ATTRIBUTION: Display who uploaded the ER diagram */}
@@ -2806,8 +3056,8 @@ Generated by UniCodeTrack Academic Engine`;
                   </div>
                 ) : null}
 
-                {/* File Upload for ER Diagram */}
-                {(!erDeliv || uploadField === "er_diagram") && (
+                {/* File Upload for ER Diagram (only when window is open) */}
+                {erWindow.canUpload && (!erDeliv || uploadField === "er_diagram") && (
                   <div className="pt-2 border-t border-border/60 space-y-2">
                     <div className="flex gap-2">
                       <input
@@ -2823,7 +3073,7 @@ Generated by UniCodeTrack Academic Engine`;
                       <button
                         type="button"
                         disabled={isSubmittingFile || !uploadFileName.trim() || !activeTargetId}
-                        onClick={() => activeTargetId && handleSubmitDeliverable(activeTargetId, "er_diagram", "Relational ER Diagram", uploadFileName)}
+                        onClick={() => activeTargetId && handleSubmitDeliverable(activeTargetId, "er_diagram", "Relational ER Diagram", uploadFileName, project)}
                         className="px-4 py-2 rounded-lg bg-foreground hover:bg-neutral-200 text-background text-xs font-semibold disabled:opacity-50 transition-colors shrink-0"
                       >
                         {isSubmittingFile ? "Submitting..." : "Upload ER Diagram"}
@@ -2835,7 +3085,7 @@ Generated by UniCodeTrack Academic Engine`;
             )}
 
             {/* DELIVERABLE 4: FINAL PROJECT REPORT */}
-            {project.finalReportRequired && (
+            {reportWindow.required && (
               <div className="p-4 rounded-xl bg-background border border-border space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <div className="flex items-center gap-2.5">
@@ -2852,12 +3102,22 @@ Generated by UniCodeTrack Academic Engine`;
                     className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border self-start sm:self-auto ${
                       reportDeliv
                         ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                        : reportWindow.status === "closed"
+                        ? "bg-red-500/10 text-red-400 border-red-500/20"
                         : "bg-amber-500/10 text-amber-400 border-amber-500/20"
                     }`}
                   >
-                    {reportDeliv ? "✓ Submitted" : "Pending Submission"}
+                    {reportDeliv
+                      ? "✓ Submitted"
+                      : reportWindow.status === "upcoming"
+                      ? `Opens in ${reportWindow.countdown}`
+                      : reportWindow.status === "closed"
+                      ? "Closed"
+                      : "Pending Submission"}
                   </span>
                 </div>
+
+                <DeliverableWindowNotice state={reportWindow} />
 
                 {reportDeliv ? (
                   <div className="space-y-2">
@@ -2866,16 +3126,18 @@ Generated by UniCodeTrack Academic Engine`;
                         <FileText className="w-4 h-4 text-muted-foreground" />
                         <span className="font-semibold text-xs text-foreground">{reportDeliv.fileName || "Final_Report.pdf"}</span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUploadField(uploadField === "final_report" ? null : "final_report");
-                          setUploadFileName("");
-                        }}
-                        className="px-2.5 py-1 text-xs rounded-lg border border-border bg-muted hover:bg-muted/80 text-foreground transition-colors shrink-0"
-                      >
-                        {uploadField === "final_report" ? "Cancel" : "Replace Report"}
-                      </button>
+                      {reportWindow.canUpload && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUploadField(uploadField === "final_report" ? null : "final_report");
+                            setUploadFileName("");
+                          }}
+                          className="px-2.5 py-1 text-xs rounded-lg border border-border bg-muted hover:bg-muted/80 text-foreground transition-colors shrink-0"
+                        >
+                          {uploadField === "final_report" ? "Cancel" : "Replace Report"}
+                        </button>
+                      )}
                     </div>
 
                     {/* SUBMISSION ATTRIBUTION: Display who uploaded the final report */}
@@ -2898,8 +3160,8 @@ Generated by UniCodeTrack Academic Engine`;
                   </div>
                 ) : null}
 
-                {/* File Upload for Final Report */}
-                {(!reportDeliv || uploadField === "final_report") && (
+                {/* File Upload for Final Report (only when window is open) */}
+                {reportWindow.canUpload && (!reportDeliv || uploadField === "final_report") && (
                   <div className="pt-2 border-t border-border/60 space-y-2">
                     <div className="flex gap-2">
                       <input
@@ -2915,7 +3177,7 @@ Generated by UniCodeTrack Academic Engine`;
                       <button
                         type="button"
                         disabled={isSubmittingFile || !uploadFileName.trim() || !activeTargetId}
-                        onClick={() => activeTargetId && handleSubmitDeliverable(activeTargetId, "final_report", "Final Project Report", uploadFileName)}
+                        onClick={() => activeTargetId && handleSubmitDeliverable(activeTargetId, "final_report", "Final Project Report", uploadFileName, project)}
                         className="px-4 py-2 rounded-lg bg-foreground hover:bg-neutral-200 text-background text-xs font-semibold disabled:opacity-50 transition-colors shrink-0"
                       >
                         {isSubmittingFile ? "Submitting..." : "Upload Final Report"}

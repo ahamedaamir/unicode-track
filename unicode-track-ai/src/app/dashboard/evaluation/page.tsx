@@ -213,6 +213,32 @@ export default function EvaluationsAndMarksPage() {
   const [activeFileIndex, setActiveFileIndex] = useState<number>(0);
   const [loadingFilePath, setLoadingFilePath] = useState<string | null>(null);
   const [liveRepoCache, setLiveRepoCache] = useState<Record<string, LiveRepoCacheEntry>>({});
+  const [fileTreeWidth, setFileTreeWidth] = useState<number>(300);
+  const isResizingTreeRef = React.useRef<boolean>(false);
+  const workspaceContainerRef = React.useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      if (!isResizingTreeRef.current || !workspaceContainerRef.current) return;
+      const rect = workspaceContainerRef.current.getBoundingClientRect();
+      const maxWidth = Math.max(240, Math.min(620, rect.width - 240));
+      const nextWidth = Math.max(180, Math.min(maxWidth, e.clientX - rect.left));
+      setFileTreeWidth(Math.round(nextWidth));
+    };
+    const handlePointerUp = () => {
+      if (isResizingTreeRef.current) {
+        isResizingTreeRef.current = false;
+        document.body.style.userSelect = "";
+        document.body.style.cursor = "";
+      }
+    };
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+    };
+  }, []);
 
   // AI Auto-Detect Runner State
   const [isRunnerActive, setIsRunnerActive] = useState<boolean>(false);
@@ -1835,40 +1861,92 @@ export default function EvaluationsAndMarksPage() {
         </div>
 
         {/* 4. Code & Files Inspection on the Same Platform */}
-        <div className="proj-sec">
-          Project Source Files (Read-only)
-          {activeLiveRepo?.activeBranch ? ` · ${activeLiveRepo.activeBranch}` : ""}
+        <div className="proj-sec flex items-center justify-between gap-2">
+          <span>
+            Project Source Files (Read-only)
+            {activeLiveRepo?.activeBranch ? ` · ${activeLiveRepo.activeBranch}` : ""}
+          </span>
+          <span className="text-[11px] font-normal text-muted-foreground hidden md:inline">
+            Drag divider to adjust file list width
+          </span>
         </div>
-        <div className="proj-ws mb-6">
-          <div className="proj-tree">
-            {displayedFiles.length === 0 ? (
-              <div className="text-xs text-muted-foreground p-2">
-                {activeLiveRepo?.loading
-                  ? "Fetching files from GitHub..."
-                  : targetRepoUrl
-                  ? "No files found in repository."
-                  : "Waiting for student GitHub URL."}
-              </div>
-            ) : (
-              displayedFiles.map((file, idx) => (
-                <div
-                  key={file.path || file.name}
-                  className={activeFileIndex === idx ? "on" : ""}
-                  onClick={() => setActiveFileIndex(idx)}
-                >
-                  {file.name}
+        <div
+          ref={workspaceContainerRef}
+          className="mb-6 border border-border rounded-[var(--radius-card)] overflow-hidden bg-card flex flex-col md:flex-row h-[540px] md:h-[480px]"
+        >
+          {/* Adjustable File & Folder Tree */}
+          <div
+            className="shrink-0 border-b md:border-b-0 md:border-r border-border bg-card flex flex-col h-[190px] md:h-full w-full md:w-[var(--tree-w)]"
+            style={{ "--tree-w": `${fileTreeWidth}px` } as React.CSSProperties}
+          >
+            <div className="px-3 py-2 border-b border-border/70 text-[11px] font-semibold text-muted-foreground flex items-center justify-between shrink-0">
+              <span>Files ({displayedFiles.length})</span>
+              <span className="font-mono text-[10px] opacity-75 hidden md:inline">{fileTreeWidth}px</span>
+            </div>
+            <div className="flex-1 overflow-y-auto overflow-x-auto p-2 space-y-0.5 font-mono text-xs">
+              {displayedFiles.length === 0 ? (
+                <div className="text-xs text-muted-foreground p-2">
+                  {activeLiveRepo?.loading
+                    ? "Fetching files from GitHub..."
+                    : targetRepoUrl
+                    ? "No files found in repository."
+                    : "Waiting for student GitHub URL."}
                 </div>
-              ))
-            )}
+              ) : (
+                displayedFiles.map((file, idx) => (
+                  <div
+                    key={file.path || file.name}
+                    title={file.name}
+                    className={`px-2.5 py-1.5 rounded-lg cursor-pointer whitespace-nowrap w-max min-w-full transition-colors ${
+                      activeFileIndex === idx
+                        ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
+                        : "text-muted-foreground hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                    }`}
+                    onClick={() => setActiveFileIndex(idx)}
+                  >
+                    {file.name}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
-          <pre className="proj-pre">
-            {loadingFilePath && displayedFiles[activeFileIndex]?.path === loadingFilePath
-              ? `// Loading ${loadingFilePath} from GitHub...`
-              : displayedFiles[activeFileIndex]?.code ||
-                (displayedFiles[activeFileIndex]
-                  ? "// Click file or wait for content fetch..."
-                  : "// No repository file selected")}
-          </pre>
+
+          {/* Draggable Width Divider */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize file explorer panel"
+            title="Drag to resize file list width"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              isResizingTreeRef.current = true;
+              document.body.style.userSelect = "none";
+              document.body.style.cursor = "col-resize";
+            }}
+            className="hidden md:flex w-1.5 cursor-col-resize bg-border/50 hover:bg-accent/70 active:bg-accent transition-colors items-center justify-center shrink-0 select-none"
+          >
+            <span className="w-0.5 h-8 rounded-full bg-muted-foreground/50" />
+          </div>
+
+          {/* Fixed-Height Scrollable Code Viewer */}
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col h-[350px] md:h-full">
+            <div className="px-3.5 py-2 border-b border-border/70 bg-card/80 text-[11px] font-mono text-muted-foreground flex items-center justify-between gap-2 shrink-0">
+              <span className="truncate" title={displayedFiles[activeFileIndex]?.path || ""}>
+                {displayedFiles[activeFileIndex]?.path || "No file selected"}
+              </span>
+              {loadingFilePath && displayedFiles[activeFileIndex]?.path === loadingFilePath && (
+                <span className="text-accent shrink-0">Loading...</span>
+              )}
+            </div>
+            <pre className="proj-pre flex-1 min-h-0 h-full overflow-auto !rounded-none !border-0 m-0">
+              {loadingFilePath && displayedFiles[activeFileIndex]?.path === loadingFilePath
+                ? `// Loading ${loadingFilePath} from GitHub...`
+                : displayedFiles[activeFileIndex]?.code ||
+                  (displayedFiles[activeFileIndex]
+                    ? "// Click file or wait for content fetch..."
+                    : "// No repository file selected")}
+            </pre>
+          </div>
         </div>
 
         {/* 5. AI Auto-Detect Runtime Runner & Terminal Console */}
