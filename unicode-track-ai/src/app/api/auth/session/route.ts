@@ -22,6 +22,7 @@ export async function POST(req: NextRequest) {
       facultyId,
       faculty,
       departmentId,
+      mustChangePassword,
     } = body;
 
     const trimmedEmail = email?.trim().toLowerCase();
@@ -70,6 +71,7 @@ export async function POST(req: NextRequest) {
       facultyId: resolvedFacultyId,
       faculty: resolvedFacultyName,
       departmentId: resolvedDeptId,
+      mustChangePassword: Boolean(mustChangePassword),
     });
 
     const response = NextResponse.json({
@@ -85,6 +87,7 @@ export async function POST(req: NextRequest) {
         facultyId: resolvedFacultyId,
         faculty: resolvedFacultyName,
         departmentId: resolvedDeptId,
+        mustChangePassword: Boolean(mustChangePassword),
       },
     });
 
@@ -112,6 +115,34 @@ export async function GET(req: NextRequest) {
       return response;
     }
 
+    let resolvedMustChange = Boolean(session.mustChangePassword);
+    const adminClient = createAdminClient();
+    if (adminClient && (session.role === "student" || session.role === "lecturer")) {
+      try {
+        if (session.role === "student") {
+          const { data: std } = await adminClient
+            .from("students")
+            .select("must_change_password")
+            .ilike("email", session.email)
+            .maybeSingle();
+          if (std && typeof std.must_change_password === "boolean") {
+            resolvedMustChange = std.must_change_password;
+          }
+        } else if (session.role === "lecturer") {
+          const { data: lec } = await adminClient
+            .from("lecturers")
+            .select("has_changed_default_password")
+            .ilike("email", session.email)
+            .maybeSingle();
+          if (lec && typeof lec.has_changed_default_password === "boolean") {
+            resolvedMustChange = !lec.has_changed_default_password;
+          }
+        }
+      } catch {
+        // Keep token fallback if DB lookup fails
+      }
+    }
+
     return NextResponse.json({
       authenticated: true,
       user: {
@@ -125,6 +156,7 @@ export async function GET(req: NextRequest) {
         facultyId: session.facultyId,
         faculty: session.faculty,
         departmentId: session.departmentId,
+        mustChangePassword: resolvedMustChange,
       },
     });
   } catch {

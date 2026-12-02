@@ -1054,9 +1054,6 @@ function EvaluationReviewContent() {
                   <Terminal className="w-4 h-4 text-teal-600" />
                   Real C Code Execution & GCC Sandbox
                 </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Compile and execute real C source files fetched directly from this group&apos;s connected GitHub repository in an isolated sandbox.
-                </p>
               </div>
 
               {effectiveRepoUrl && (
@@ -1170,9 +1167,6 @@ function EvaluationReviewContent() {
               <CheckCircle2 className="w-5 h-5 text-teal-600" />
               Requirements Specification Coverage
             </h2>
-            <p className="text-xs text-muted-foreground mt-1">
-              Automated AI comparison between declared academic project requirements and actual implemented C codebase routines.
-            </p>
           </div>
 
           <div className="overflow-x-auto">
@@ -1442,9 +1436,6 @@ function EvaluationReviewContent() {
                     <span className="text-sm font-bold text-purple-400">/ 100</span>
                   </div>
                 </div>
-                <p className="text-[11px] text-purple-600 mt-2">
-                  Strict application sum of 7 rubric criteria marks.
-                </p>
               </div>
 
               {/* Approved Marks */}
@@ -1460,9 +1451,6 @@ function EvaluationReviewContent() {
                     <span className="text-sm font-bold text-teal-400">/ {maxERTotalMarks}</span>
                   </div>
                 </div>
-                <p className="text-[11px] text-teal-600 mt-2">
-                  Dynamic lecturer score across customized criteria.
-                </p>
               </div>
 
               {/* Normalization & Key Metrics */}
@@ -1618,9 +1606,6 @@ function EvaluationReviewContent() {
                   <AlertCircle className="w-4 h-4 text-teal-600" />
                   Identified ER Issues & Architectural Deficiencies
                 </h4>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Categorized by severity and verified against the GitHub DDL implementation.
-                </p>
               </div>
               <span className="text-xs font-bold text-muted-foreground">
                 {currentERSubmission?.aiAnalysis?.issues?.length ?? 0} Issues Reported
@@ -1692,9 +1677,6 @@ function EvaluationReviewContent() {
                   <Sliders className="w-4 h-4 text-teal-600" />
                   ER Diagram & Database Rubric Evaluation
                 </h4>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Lecturer approved marks are bounded 0 to maxMarks. Total score dynamically recalculates.
-                </p>
               </div>
               <div className="text-right">
                 <span className="text-xs text-muted-foreground block">Total Approved Score</span>
@@ -1783,9 +1765,6 @@ function EvaluationReviewContent() {
                 <Send className="w-4 h-4 text-teal-600" />
                 Lecturer Official Evaluation Comments & Decision
               </h4>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                These comments and final approved marks will be delivered to the student group workspace upon publication.
-              </p>
             </div>
 
             <textarea
@@ -1841,9 +1820,6 @@ function EvaluationReviewContent() {
               <Send className="w-5 h-5 text-teal-600" />
               Lecturer Official Feedback & Publishing
             </h2>
-            <p className="text-xs text-muted-foreground mt-1">
-              Add qualitative feedback comments and finalize approval before publishing marks to the group workspace.
-            </p>
           </div>
 
           <div>
@@ -1862,9 +1838,6 @@ function EvaluationReviewContent() {
           <div className="p-4 bg-muted rounded-[16px] border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <span className="text-xs font-bold text-foreground block">Publication Security Control</span>
-              <p className="text-xs text-muted-foreground">
-                Students will only see final approved marks after you click &ldquo;Publish to Students&rdquo;.
-              </p>
             </div>
 
             <div className="flex items-center gap-2">

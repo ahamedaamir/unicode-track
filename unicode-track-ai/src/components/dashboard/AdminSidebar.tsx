@@ -97,12 +97,6 @@ export function AdminSidebar({
       count: studentProjects.length > 0 ? studentProjects.length : undefined,
     },
     {
-      name: "My Courses",
-      href: "/dashboard/courses",
-      icon: BookOpen,
-      count: undefined,
-    },
-    {
       name: "Run",
       href: "/dashboard/test",
       icon: Terminal,

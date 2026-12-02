@@ -1922,11 +1922,7 @@ export default function EvaluationsAndMarksPage() {
     // Left Column: Requirements List
     const leftColumn = (
       <div className="proj-card">
-        <b className="text-base text-foreground block">Requirements</b>
-        <p className="text-xs text-muted-foreground my-1 mb-3">
-          Set when the project was created. Edits apply to every{" "}
-          {isGroup ? "group" : "student"} in this project and save automatically.
-        </p>
+        <b className="text-base text-foreground block mb-3">Requirements</b>
 
         <div className="space-y-2">
           {currentProject.reqs.map((req, i) => (
@@ -2014,10 +2010,6 @@ export default function EvaluationsAndMarksPage() {
           </div>
         ) : !targetResult ? (
           <div className="py-6 space-y-3">
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Gemini AI inspects each lecturer requirement against this{" "}
-              {isGroup ? "group" : "student"}&apos;s uploaded GitHub code, commits, deliverables, and execution output, then assigns marks.
-            </p>
             <button className="proj-btn p text-xs font-semibold flex items-center gap-1.5" onClick={runAiEvaluation}>
               <Sparkles className="w-3.5 h-3.5" />
               Evaluate with AI
@@ -2616,11 +2608,6 @@ export default function EvaluationsAndMarksPage() {
               })}
             </tbody>
           </table>
-
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            One PDF with the separate marks of every {targetLabel.toLowerCase()} will be downloaded.
-            The project then moves to Finished.
-          </p>
 
           <div className="proj-row pt-2 border-t border-border">
             <span className="proj-sp"></span>

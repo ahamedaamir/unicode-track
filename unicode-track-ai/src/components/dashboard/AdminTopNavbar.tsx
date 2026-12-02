@@ -15,7 +15,8 @@ import {
   Building2,
   BookOpen,
   Users,
-  GraduationCap
+  GraduationCap,
+  Settings
 } from "lucide-react";
 
 interface AdminTopNavbarProps {
@@ -235,6 +236,13 @@ export function AdminTopNavbar({ onToggleMobileMenu }: AdminTopNavbarProps) {
                   className="flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   <GraduationCap className="w-3.5 h-3.5" /> Students
+                </Link>
+                <Link
+                  href="/dashboard/settings"
+                  onClick={() => setProfileOpen(false)}
+                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <Settings className="w-3.5 h-3.5" /> Settings & Password
                 </Link>
               </div>
 

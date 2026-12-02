@@ -159,10 +159,6 @@ function RubricBuilderContent() {
             <Sliders className="w-7 h-7 text-teal-600" />
             Project Evaluation Rubric Builder
           </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Configure weighted academic evaluation criteria and AI review instructions for{" "}
-            <span className="font-semibold text-foreground">{project.courseCode}</span>.
-          </p>
         </div>
 
         <div className="flex items-center gap-3">
@@ -257,9 +253,6 @@ function RubricBuilderContent() {
               <Sparkles className="w-5 h-5 text-teal-600" />
               Evaluation Criteria ({criteria.length})
             </h2>
-            <p className="text-xs text-muted-foreground">
-              Each criterion defines max marks and evaluation instructions that AI analyzes in repository code.
-            </p>
           </div>
           <Button
             onClick={handleAddCriterion}

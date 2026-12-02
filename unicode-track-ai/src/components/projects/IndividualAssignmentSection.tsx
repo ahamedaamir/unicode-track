@@ -126,9 +126,6 @@ export function IndividualAssignmentSection({
               Personal Workspaces
             </span>
           </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Assign students to this individual project. Each student receives an isolated personal workspace.
-          </p>
         </div>
 
         {/* Selected Count Indicator */}
@@ -304,14 +301,6 @@ export function IndividualAssignmentSection({
           })}
         </div>
       )}
-
-      {/* Security Isolation Notice */}
-      <div className="p-3.5 rounded-[16px] bg-muted border border-border text-xs text-muted-foreground flex items-start gap-2.5">
-        <ShieldCheck className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-        <p className="leading-relaxed text-[11px]">
-          <strong>Personal Workspace Isolation:</strong> Each confirmed student is granted their own private workspace (<code>ws-ind-[projectId]-[studentId]</code>). Students cannot see or access other students&apos; individual project workspaces. As the supervising lecturer, you can evaluate each student separately.
-        </p>
-      </div>
     </div>
   );
 }

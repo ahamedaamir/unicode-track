@@ -88,7 +88,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const pendingStudent = sessionStorage.getItem("unicodetrack_pending_student_email");
-      if (pendingStudent) {
+      const pendingLecturer = sessionStorage.getItem("unicodetrack_pending_lecturer_email");
+      if (pendingStudent || pendingLecturer) {
         router.replace("/change-password");
         return;
       }
@@ -136,7 +137,14 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             }
           } catch {}
 
-          if (data.user.role === "student" && data.user.mustChangePassword) {
+          if (data.user.mustChangePassword) {
+            try {
+              if (data.user.role === "student" && data.user.email) {
+                sessionStorage.setItem("unicodetrack_pending_student_email", data.user.email);
+              } else if (data.user.role === "lecturer" && data.user.email) {
+                sessionStorage.setItem("unicodetrack_pending_lecturer_email", data.user.email);
+              }
+            } catch {}
             router.replace("/change-password");
           }
         })

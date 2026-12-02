@@ -38,7 +38,7 @@ interface AdminDataContextType {
   editLecturer: (id: string, updates: Partial<Lecturer>) => { success: boolean; error?: string };
   toggleLecturerStatus: (id: string) => void;
   deleteLecturer: (id: string) => void;
-  changeLecturerPassword: (email: string, newPass: string) => boolean;
+  changeLecturerPassword: (email: string, newPass: string, skipRemoteSync?: boolean) => boolean;
   findLecturerByEmail: (email: string) => Lecturer | undefined;
 
   // Student Management
@@ -58,7 +58,7 @@ interface AdminDataContextType {
   toggleStudentStatus: (id: string) => void;
   deleteStudent: (id: string) => void;
   findStudentByEmail: (email: string) => Student | undefined;
-  changeStudentPassword: (email: string, newPass: string) => boolean;
+  changeStudentPassword: (email: string, newPass: string, skipRemoteSync?: boolean) => boolean;
   isEmailTakenGlobally: (
     email: string,
     exclude?: { type: "student" | "lecturer" | "admin"; id?: string }
@@ -545,6 +545,13 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
               lecturerId: p.lecturer_id,
               lecturerName: p.lecturer_name,
               requirements: p.requirements,
+              requirementsPdfName: p.requirements_pdf_name,
+              requirementsPdfSize: p.requirements_pdf_size,
+              projectDescriptionFileName: p.requirements_pdf_name || undefined,
+              projectDescriptionFileSize: p.requirements_pdf_size || undefined,
+              projectDescriptionPdfUrl: p.requirements_pdf_name
+                ? `/api/projects/specification-file?projectId=${encodeURIComponent(p.id)}`
+                : undefined,
               proposalRequired: proposalReq,
               githubRequired: githubReq,
               erDiagramRequired: erReq,
@@ -1418,7 +1425,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     showToast(`Lecturer ${lec?.name} removed`, "info");
   };
 
-  const changeLecturerPassword = (email: string, newPass: string) => {
+  const changeLecturerPassword = (email: string, newPass: string, skipRemoteSync = false) => {
     const trimmedEmail = email.trim().toLowerCase();
     const lec = masterLecturers.find((l) => l.email.toLowerCase() === trimmedEmail);
     if (!lec) return false;
@@ -1437,11 +1444,13 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     const updatedActs = addActivity("completed first-login password change", trimmedEmail, "system");
     persist(masterDepartments, masterCourses, updatedLecturers, masterStudents, updatedActs);
 
-    fetch("/api/auth/change-password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: trimmedEmail, newPassword: newPass, role: "lecturer" }),
-    }).catch(() => {});
+    if (!skipRemoteSync) {
+      fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: trimmedEmail, newPassword: newPass, role: "lecturer" }),
+      }).catch(() => {});
+    }
 
     showToast("Password updated successfully! Welcome to your dashboard.", "success");
     return true;
@@ -1661,7 +1670,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     return masterStudents.find((s) => s.email.toLowerCase() === email.trim().toLowerCase());
   };
 
-  const changeStudentPassword = (email: string, newPass: string) => {
+  const changeStudentPassword = (email: string, newPass: string, skipRemoteSync = false) => {
     const trimmedEmail = email.trim().toLowerCase();
     const std = masterStudents.find((s) => s.email.toLowerCase() === trimmedEmail);
     if (!std) return false;
@@ -1683,11 +1692,13 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     );
     persist(masterDepartments, masterCourses, masterLecturers, updatedStudents, updatedActs);
 
-    fetch("/api/auth/change-password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: trimmedEmail, newPassword: newPass, role: "student" }),
-    }).catch(() => {});
+    if (!skipRemoteSync) {
+      fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: trimmedEmail, newPassword: newPass, role: "student" }),
+      }).catch(() => {});
+    }
 
     showToast("Password updated successfully!", "success");
     return true;

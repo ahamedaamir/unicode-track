@@ -472,9 +472,6 @@ function ReportsAndEvaluationContent() {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Download uploaded artifacts, run the C source code, trigger AI multi-document matching, and save verified final marks.
-              </p>
             </div>
           </div>
         </div>
@@ -553,9 +550,6 @@ function ReportsAndEvaluationContent() {
               <FileText className="w-4 h-4 text-teal-600" />
               1. All Uploaded Project Reports & Deliverables
             </h3>
-            <p className="text-xs text-muted-foreground">
-              Download student documents, review schemas, or verify milestone alignment before executing grading.
-            </p>
           </div>
 
           {/* Report Tab Switcher */}
@@ -738,9 +732,6 @@ function ReportsAndEvaluationContent() {
                 2. Run Project Console (C Language Local Machine Execution)
               </h3>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Admin & Faculty console: Execute student C language project code locally, inspect stdout/stderr, and test sensor queues.
-            </p>
           </div>
 
           <div className="flex items-center gap-3">
@@ -810,9 +801,6 @@ function ReportsAndEvaluationContent() {
               <Sparkles className="w-4 h-4 text-purple-600" />
               3. AI Project Evaluation & Scoring Console
             </h3>
-            <p className="text-xs text-muted-foreground">
-              Cross-reference project proposal vs C source code vs ER diagrams vs final report to calculate final marks.
-            </p>
           </div>
 
           <div className="flex items-center gap-3">
@@ -902,9 +890,6 @@ function ReportsAndEvaluationContent() {
                 }}
                 className="w-full p-3.5 bg-muted border border-border rounded-xl text-xs text-foreground leading-relaxed focus:bg-muted focus:outline-hidden focus:ring-2 focus:ring-accent focus:border-accent"
               />
-              <p className="text-[11px] text-muted-foreground">
-                You can edit both the marks and this summary directly before committing to the database.
-              </p>
             </div>
 
             {/* SAVE BUTTON */}

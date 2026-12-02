@@ -16,6 +16,7 @@ export interface SessionPayload {
   facultyId?: string;
   faculty?: string;
   departmentId?: string;
+  mustChangePassword?: boolean;
   exp: number; // Expiration timestamp in milliseconds
 }
 

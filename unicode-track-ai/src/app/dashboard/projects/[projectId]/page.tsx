@@ -394,9 +394,6 @@ function ProjectDetailContent() {
             {permissionError ||
               `You are logged in as ${currentLecturer?.name || activeLecturerEmail}, but this project is assigned to ${project.lecturerName || "another faculty coordinator"} for course ${project.courseCode}.`}
           </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            Student deliverables and workspace evaluation are only accessible to assigned faculty members.
-          </p>
         </div>
         <div className="pt-4 flex items-center justify-center gap-3">
           <Link
@@ -714,11 +711,6 @@ function ProjectDetailContent() {
                     ? "Assigned Student Workspaces & Deliverables"
                     : "Academic Group Workspaces & Deliverables"}
                 </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {isIndividualProject
-                    ? "Inspect individual personal workspaces, ER diagrams, GitHub telemetry, and assign evaluation marks."
-                    : "Monitor student groups sequentially (Group 1, Group 2, ...), track submission progress, ER models, and AI reviews."}
-                </p>
               </div>
 
               <div className="flex items-center gap-2">
@@ -1332,9 +1324,6 @@ function ProjectDetailContent() {
                       </h4>
                       <span className="text-xs font-semibold text-teal-600">Week 4</span>
                     </div>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Entity Relationship Diagrams, API specification, and GitHub repo initialization.
-                    </p>
                   </div>
                 </div>
 
@@ -1349,9 +1338,6 @@ function ProjectDetailContent() {
                       </h4>
                       <span className="text-xs font-semibold text-teal-600">Week 8</span>
                     </div>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Working user flows, database integration, automated tests, and core features.
-                    </p>
                   </div>
                 </div>
 
@@ -1370,9 +1356,6 @@ function ProjectDetailContent() {
                           : "Final Week"}
                       </span>
                     </div>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Live deployment, defense presentation, automated Git AI contribution report.
-                    </p>
                   </div>
                 </div>
               </div>
@@ -1460,9 +1443,6 @@ function ProjectDetailContent() {
                     : "Uploaded Faculty PDF Rubric"}
                 </h3>
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Official requirements document configured for this academic course module.
-              </p>
             </div>
 
             <div className="flex items-center gap-2">
@@ -1530,9 +1510,6 @@ function ProjectDetailContent() {
                 <h3 className="text-lg font-bold text-foreground">
                   GitHub Repositories Monitoring Console
                 </h3>
-                <p className="text-xs text-muted-foreground">
-                  Track student commit velocity, inspect code contributions, and view synchronized branches.
-                </p>
               </div>
             </div>
           </div>

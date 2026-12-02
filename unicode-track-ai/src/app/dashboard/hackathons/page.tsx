@@ -302,11 +302,6 @@ function HackathonsContent() {
                 ? "Academic Hackathons & Innovation Sprints"
                 : "Turn Bold Ideas Into Real-World Code"}
             </h1>
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              {isLecturer
-                ? "Publish university hackathons, define track problem statements, supervise student teams, and grade GitHub repository submissions."
-                : "Collaborate in teams, build prototypes for cutting-edge faculty challenges, submit your GitHub repositories, and win academic honors."}
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
@@ -918,9 +913,6 @@ function CreateHackathonModal({
             </div>
             <div>
               <h2 className="text-lg font-bold text-foreground">Create New University Hackathon</h2>
-              <p className="text-xs text-muted-foreground">
-                Set problem themes, registration window, and team guidelines
-              </p>
             </div>
           </div>
           <button

@@ -156,9 +156,6 @@ export default function SubmissionsPage() {
               <span suppressHydrationWarning>{mounted ? filteredSubmissions.length : 0} Items</span>
             </Badge>
           </div>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-            Evaluate student proposals, review ER diagrams, inspect source code deliverables, and publish revision requests.
-          </p>
         </div>
 
         <div className="flex items-center gap-2">

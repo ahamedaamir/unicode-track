@@ -442,10 +442,6 @@ export function LecturerGroupReviewWorkspace({
                 Lecturer Console
               </span>
             </div>
-
-            <p className="text-xs text-muted-foreground/60 max-w-3xl leading-relaxed">
-              Review AI-extracted groups, edit group names, change team memberships, resolve unmatched or ambiguous student records against the Supabase database, and ensure no student is duplicate before confirming group workspaces.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0 self-start">
@@ -882,9 +878,6 @@ export function LecturerGroupReviewWorkspace({
             <h4 className="font-bold text-sm text-foreground">
               Institutional Confirmation Gate
             </h4>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Workspaces, repository bindings, and team members will be permanently created only upon clicking &ldquo;Confirm Group Assignments&rdquo;.
-            </p>
           </div>
         </div>
 
@@ -930,9 +923,6 @@ export function LecturerGroupReviewWorkspace({
                   <GraduationCap className="w-5 h-5 text-teal-600" />
                   Select Registered University Student
                 </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Search university student records to resolve unmatched or ambiguous assignments.
-                </p>
               </div>
               <button
                 type="button"

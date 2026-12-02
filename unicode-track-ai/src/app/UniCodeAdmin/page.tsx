@@ -493,9 +493,6 @@ export default function UniCodeAdminPage() {
                 OWNER ONLY
               </span>
             </div>
-            <p className="text-xs text-muted-foreground max-w-xs mx-auto">
-              System Owner Management & Master Infrastructure Control for UniCodeTrack.
-            </p>
           </div>
 
           {/* Error Message */}
@@ -607,9 +604,6 @@ export default function UniCodeAdminPage() {
                   System Owner
                 </span>
               </div>
-              <p className="text-[11px] text-muted-foreground">
-                Centralized Platform Operations · Multi-Tenant Universities & Admins Management
-              </p>
             </div>
           </div>
 
@@ -810,9 +804,6 @@ export default function UniCodeAdminPage() {
                   Multi-Tenant Hierarchical Architecture Model
                 </h3>
               </div>
-              <p className="text-xs text-muted-foreground max-w-3xl leading-relaxed">
-                As the <strong>Site Owner</strong>, you operate above individual universities. Each registered University Admin is scoped strictly to their <strong>University + Faculty</strong>. All subordinate lecturers, students, batches, departments, courses, and quizzes flow down from that admin.
-              </p>
 
               {/* Hierarchy Tree Visual */}
               <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs pt-2">
@@ -963,9 +954,6 @@ export default function UniCodeAdminPage() {
                   <School className="w-4 h-4 text-accent" />
                   <span>Universities & Registered Faculties Directory</span>
                 </h3>
-                <p className="text-xs text-muted-foreground">
-                  Review all onboarded educational institutions and their associated academic faculties.
-                </p>
               </div>
 
               <div className="text-xs text-muted-foreground font-mono">
@@ -1067,9 +1055,6 @@ export default function UniCodeAdminPage() {
                   <ShieldAlert className="w-4 h-4 text-accent" />
                   <span>Manage University Administrators</span>
                 </h3>
-                <p className="text-xs text-muted-foreground">
-                  Site Owner administration: Review credentials, verify tenancy bindings, and permanently delete university admin accounts.
-                </p>
               </div>
 
               <Button
@@ -1215,9 +1200,6 @@ export default function UniCodeAdminPage() {
                 <Database className="w-4 h-4 text-accent" />
                 <span>Backend Platform Multi-Tenancy Diagnostic</span>
               </h3>
-              <p className="text-muted-foreground leading-relaxed">
-                UniCodeTrack enforces multi-tenant data boundaries through the <code>admin_email</code> column across all database tables. A University Admin only accesses data belonging to their university and faculty. As the Site Owner at <code>/UniCodeAdmin</code>, you maintain sovereign control across all registered nodes.
-              </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
                 <div className="p-4 rounded-[12px] bg-muted/50 border border-border space-y-1">
@@ -1347,7 +1329,6 @@ export default function UniCodeAdminPage() {
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-foreground">Onboard University Administrator</h3>
-                  <p className="text-[11px] text-muted-foreground">Create a new institutional admin node</p>
                 </div>
               </div>
               <button

@@ -109,9 +109,6 @@ export default function DepartmentsPage() {
               <span suppressHydrationWarning>{mounted ? departments.length : 0} Total</span>
             </Badge>
           </div>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-            Create, update, and manage official university academic departments.
-          </p>
         </div>
 
         {isAdmin && (
@@ -278,9 +275,6 @@ export default function DepartmentsPage() {
                     <AlertCircle className="w-3.5 h-3.5" /> {formError}
                   </p>
                 )}
-                <p className="text-[11px] text-muted-foreground mt-1.5">
-                  Only the official department title is required.
-                </p>
               </div>
 
               <div className="pt-3 border-t border-border flex items-center justify-end gap-2.5">

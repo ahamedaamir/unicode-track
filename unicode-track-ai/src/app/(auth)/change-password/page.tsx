@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useAdminData, AdminDataProvider } from "@/context/AdminDataContext";
-import { updateStudentPassword } from "@/lib/auth/student-auth";
 
 function ChangePasswordContent() {
   const { 
@@ -25,7 +24,6 @@ function ChangePasswordContent() {
     changeStudentPassword, 
     findLecturerByEmail, 
     changeLecturerPassword, 
-    students,
     departments
   } = useAdminData();
 
@@ -37,40 +35,64 @@ function ChangePasswordContent() {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  // Target email initialized consistently across SSR and populated on mount
-  const [userEmail, setUserEmail] = useState<string>("alex.chen@university.edu");
+  const [userEmail, setUserEmail] = useState<string>("");
+  const [sessionUser, setSessionUser] = useState<{
+    role?: string;
+    name?: string;
+    fullName?: string;
+    email?: string;
+  } | null>(null);
+  const [pendingRoleHint, setPendingRoleHint] = useState<"student" | "lecturer" | null>(null);
 
   useEffect(() => {
     try {
-      const studentEmail = sessionStorage.getItem("unicodetrack_pending_student_email");
-      if (studentEmail) {
-        setUserEmail(studentEmail);
-        return;
-      }
-
       const rawUser = sessionStorage.getItem("unicodetrack_authenticated_user");
       if (rawUser) {
         const parsed = JSON.parse(rawUser);
-        if (parsed.email) {
-          setUserEmail(parsed.email);
-          return;
-        }
+        setSessionUser(parsed);
+        if (parsed.email) setUserEmail(parsed.email);
       }
 
       const lecturerEmail = sessionStorage.getItem("unicodetrack_pending_lecturer_email");
       if (lecturerEmail) {
+        setPendingRoleHint("lecturer");
         setUserEmail(lecturerEmail);
         return;
       }
-    } catch { }
+
+      const studentEmail = sessionStorage.getItem("unicodetrack_pending_student_email");
+      if (studentEmail) {
+        setPendingRoleHint("student");
+        setUserEmail(studentEmail);
+        return;
+      }
+    } catch {}
+
+    fetch("/api/auth/session")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.authenticated && data?.user) {
+          setSessionUser(data.user);
+          if (data.user.email) setUserEmail(data.user.email);
+        }
+      })
+      .catch(() => {});
   }, []);
 
-  const matchedStudent = findStudentByEmail(userEmail) || students.find((s) => s.mustChangePassword !== false);
-  const matchedLecturer = !matchedStudent ? findLecturerByEmail(userEmail) : undefined;
+  const matchedStudent = userEmail ? findStudentByEmail(userEmail) : undefined;
+  const matchedLecturer = userEmail ? findLecturerByEmail(userEmail) : undefined;
+  const resolvedRole: "student" | "lecturer" | "admin" =
+    pendingRoleHint ||
+    (matchedLecturer ? "lecturer" : matchedStudent ? "student" : (sessionUser?.role as "student" | "lecturer" | "admin") || "student");
 
-  const displayName = matchedStudent?.fullName || matchedLecturer?.name || "Student Member";
-  const displayEmail = matchedStudent?.email || matchedLecturer?.email || userEmail;
-  const isStudentRole = Boolean(matchedStudent || !matchedLecturer);
+  const isStudentRole = resolvedRole === "student";
+  const displayName =
+    matchedStudent?.fullName ||
+    matchedLecturer?.name ||
+    sessionUser?.fullName ||
+    sessionUser?.name ||
+    (resolvedRole === "lecturer" ? "Faculty Member" : resolvedRole === "admin" ? "University Administrator" : "Student Member");
+  const displayEmail = matchedStudent?.email || matchedLecturer?.email || sessionUser?.email || userEmail;
 
   const getDeptName = (deptId?: string): string => {
     if (!deptId) return "Faculty of Computing & Technology";
@@ -99,7 +121,7 @@ function ChangePasswordContent() {
     } else if (newPassword.length < 8) {
       errs.newPassword = "New Password must contain at least 8 characters.";
     } else if (currentPassword && newPassword === currentPassword) {
-      errs.newPassword = "New Password must be different from your current default password.";
+      errs.newPassword = "New Password must be different from your current password.";
     }
 
     if (!confirmPassword) {
@@ -115,34 +137,66 @@ function ChangePasswordContent() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
+    if (!displayEmail) {
+      setErrors({ general: "No active account email found. Please sign in again." });
+      return;
+    }
 
     setIsLoading(true);
+    setErrors({});
 
     try {
-      if (isStudentRole) {
-        // 1. Update Supabase Auth & DB
-        await updateStudentPassword(displayEmail, newPassword);
+      const apiRes = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: displayEmail,
+          currentPassword,
+          newPassword,
+          role: resolvedRole,
+        }),
+      });
+      const apiData = await apiRes.json().catch(() => null);
 
-        // 2. Update Context state
-        changeStudentPassword(displayEmail, newPassword);
-
-        // 3. Update session storage flags
-        try {
-          sessionStorage.removeItem("unicodetrack_pending_student_email");
-          const rawUser = sessionStorage.getItem("unicodetrack_authenticated_user");
-          if (rawUser) {
-            const parsed = JSON.parse(rawUser);
-            parsed.mustChangePassword = false;
-            sessionStorage.setItem("unicodetrack_authenticated_user", JSON.stringify(parsed));
-          }
-        } catch {}
-      } else {
-        // Lecturer password update
-        changeLecturerPassword(displayEmail, newPassword);
-        try {
-          sessionStorage.removeItem("unicodetrack_pending_lecturer_email");
-        } catch {}
+      if (!apiRes.ok) {
+        if (apiRes.status === 401) {
+          setErrors({ currentPassword: apiData?.error || "Current password is incorrect." });
+        } else {
+          setErrors({ general: apiData?.error || "Failed to update password. Please try again." });
+        }
+        setIsLoading(false);
+        return;
       }
+
+      if (apiData?.supabaseUpdated === false) {
+        const expectedLocal =
+          (isStudentRole ? matchedStudent?.defaultPassword : matchedLecturer?.defaultPassword) || "12345678";
+        if (currentPassword !== expectedLocal) {
+          setErrors({ currentPassword: "Current password is incorrect." });
+          setIsLoading(false);
+          return;
+        }
+      }
+
+      if (isStudentRole) {
+        changeStudentPassword(displayEmail, newPassword, true);
+      } else if (resolvedRole === "lecturer") {
+        changeLecturerPassword(displayEmail, newPassword, true);
+      }
+
+      try {
+        sessionStorage.removeItem("unicodetrack_pending_student_email");
+        sessionStorage.removeItem("unicodetrack_pending_lecturer_email");
+        const rawUser = sessionStorage.getItem("unicodetrack_authenticated_user");
+        if (rawUser) {
+          const parsed = JSON.parse(rawUser);
+          parsed.mustChangePassword = false;
+          if (resolvedRole === "lecturer") {
+            parsed.hasChangedDefaultPassword = true;
+          }
+          sessionStorage.setItem("unicodetrack_authenticated_user", JSON.stringify(parsed));
+        }
+      } catch {}
 
       setIsSuccess(true);
     } catch {
@@ -228,7 +282,7 @@ function ChangePasswordContent() {
                   Password Updated Successfully!
                 </h3>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Your student account is now fully secured. You can now access your university dashboard.
+                  Your account is now fully secured. You can now access your university dashboard.
                 </p>
               </div>
 

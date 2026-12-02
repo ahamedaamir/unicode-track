@@ -422,9 +422,6 @@ export function LecturerRepositoryViewer({
                 <FolderGit2 className="w-5 h-5 text-teal-600" />
                 Live GitHub Repository Inspection Overview
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Real-time academic inspection matrix for <strong className="text-foreground">{group.groupName}</strong>
-              </p>
             </div>
 
             <div className="flex items-center gap-2">
@@ -671,9 +668,6 @@ export function LecturerRepositoryViewer({
                 <GitBranch className="w-5 h-5 text-teal-600" />
                 Available Branches ({branches.length})
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Inspect available development branches, switch active code views, or open branch trees on GitHub.
-              </p>
             </div>
 
             <a
@@ -764,9 +758,6 @@ export function LecturerRepositoryViewer({
                 <GitCommit className="w-5 h-5 text-teal-600" />
                 Real Commit Stream ({commits.length})
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Commit messages, dates, authors, and cryptographic hashes live from {rawRepoUrl}.
-              </p>
             </div>
 
             <a
@@ -853,9 +844,6 @@ export function LecturerRepositoryViewer({
                 <BarChart3 className="w-5 h-5 text-teal-600" />
                 Live Contributors & Commit Breakdown ({contributors.length || group.members.length})
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Evaluation metrics on team collaboration velocity, individual participation, and GitHub commits.
-              </p>
             </div>
 
             <span className="font-mono text-xs font-bold text-teal-400 bg-teal-500/10 px-3 py-1 rounded-full border border-teal-500/20">
@@ -1028,9 +1016,6 @@ export function LecturerRepositoryViewer({
                 <FileCode2 className="w-5 h-5 text-teal-600" />
                 Live Repository Source Code
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Browse repository files, inspection of source code, headers, scripts, and schemas live from GitHub.
-              </p>
             </div>
 
             <div className="flex items-center gap-2">
@@ -1163,9 +1148,6 @@ export function LecturerRepositoryViewer({
                 <GitPullRequest className="w-5 h-5 text-teal-600" />
                 Submitted Pull Requests ({pullRequests.length})
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Review submitted code changes, pull request discussions, and branch merges live from GitHub.
-              </p>
             </div>
 
             <a
@@ -1250,9 +1232,6 @@ export function LecturerRepositoryViewer({
                 <Activity className="w-5 h-5 text-teal-600" />
                 Latest Repository Updates
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Real-time chronological timeline of commits, PR submissions, and repository updates.
-              </p>
             </div>
 
             <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-full text-xs font-semibold">

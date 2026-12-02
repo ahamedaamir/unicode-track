@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { saveStudentNotification } from "@/lib/notifications";
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/auth/session";
+import { uploadProjectSpecificationDataUrl } from "@/lib/supabase/project-specification";
 import { Project } from "@/types/admin";
 import { ProjectGroup, ProjectStudentAssignment } from "@/types/project";
 
@@ -173,8 +174,10 @@ export async function POST(req: NextRequest) {
           assignment_processing_status: projectWithId.assignmentProcessingStatus || "not_uploaded",
           requirements_source: projectWithId.requirementsSource || "manual",
           requirements_content: projectWithId.requirementsContent || projectWithId.requirements || null,
-          requirements_pdf_name: projectWithId.requirementsPdfName || null,
-          requirements_pdf_size: projectWithId.requirementsPdfSize || null,
+          requirements_pdf_name:
+            projectWithId.projectDescriptionFileName || projectWithId.requirementsPdfName || null,
+          requirements_pdf_size:
+            projectWithId.projectDescriptionFileSize || projectWithId.requirementsPdfSize || null,
           status: projectWithId.status || "Draft",
           lecturer_id: projectWithId.lecturerId || null,
           lecturer_name: projectWithId.lecturerName || null,
@@ -201,8 +204,10 @@ export async function POST(req: NextRequest) {
             deadline: projectWithId.deadline ? new Date(projectWithId.deadline).toISOString() : null,
             requirements_source: projectWithId.requirementsSource || "manual",
             requirements_content: projectWithId.requirementsContent || projectWithId.requirements || null,
-            requirements_pdf_name: projectWithId.requirementsPdfName || null,
-            requirements_pdf_size: projectWithId.requirementsPdfSize || null,
+            requirements_pdf_name:
+              projectWithId.projectDescriptionFileName || projectWithId.requirementsPdfName || null,
+            requirements_pdf_size:
+              projectWithId.projectDescriptionFileSize || projectWithId.requirementsPdfSize || null,
             status: projectWithId.status || "Draft",
             lecturer_id: projectWithId.lecturerId || null,
             lecturer_name: projectWithId.lecturerName || null,
@@ -223,6 +228,20 @@ export async function POST(req: NextRequest) {
           supabaseError = projectError.message;
         } else {
           savedToSupabase = true;
+
+          // Persist uploaded specification document bytes in private Storage bucket
+          if (projectWithId.projectDescriptionPdfUrl?.startsWith("data:")) {
+            const specName =
+              projectWithId.projectDescriptionFileName ||
+              projectWithId.requirementsPdfName ||
+              `${projectWithId.title.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
+            await uploadProjectSpecificationDataUrl(
+              supabase,
+              projectId,
+              specName,
+              projectWithId.projectDescriptionPdfUrl
+            );
+          }
 
           // 2. Upsert academic groups and student assignments in Supabase if provided
           await upsertGroupsAndAssignments(supabase, projectId, groups, assignments);
@@ -460,6 +479,11 @@ export async function GET(req: NextRequest) {
           requirementsContent: p.requirements_content || p.requirements,
           requirementsPdfName: p.requirements_pdf_name,
           requirementsPdfSize: p.requirements_pdf_size,
+          projectDescriptionFileName: p.requirements_pdf_name || undefined,
+          projectDescriptionFileSize: p.requirements_pdf_size || undefined,
+          projectDescriptionPdfUrl: p.requirements_pdf_name
+            ? `/api/projects/specification-file?projectId=${encodeURIComponent(p.id)}`
+            : undefined,
           status: p.status,
           lecturerId: p.lecturer_id,
           lecturerName: p.lecturer_name,
@@ -612,8 +636,27 @@ export async function PUT(req: NextRequest) {
         if (project.finalReportRequired !== undefined) updatePayload.final_report_required = project.finalReportRequired;
         if (project.additionalRequirements !== undefined) updatePayload.additional_requirements = project.additionalRequirements;
         if (project.deliverableSchedules !== undefined) updatePayload.deliverable_schedules = project.deliverableSchedules;
+        if (project.projectDescriptionFileName !== undefined || project.requirementsPdfName !== undefined) {
+          updatePayload.requirements_pdf_name = project.projectDescriptionFileName || project.requirementsPdfName || null;
+        }
+        if (project.projectDescriptionFileSize !== undefined || project.requirementsPdfSize !== undefined) {
+          updatePayload.requirements_pdf_size = project.projectDescriptionFileSize || project.requirementsPdfSize || null;
+        }
 
         const { error } = await supabase.from("projects").update(updatePayload).eq("id", projectId);
+
+        if (!error && project.projectDescriptionPdfUrl?.startsWith("data:")) {
+          const specName =
+            project.projectDescriptionFileName ||
+            project.requirementsPdfName ||
+            `${(project.title || "Project").replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
+          await uploadProjectSpecificationDataUrl(
+            supabase,
+            projectId,
+            specName,
+            project.projectDescriptionPdfUrl
+          );
+        }
 
         if (error) {
           // Fallback if some schema columns are pending migration

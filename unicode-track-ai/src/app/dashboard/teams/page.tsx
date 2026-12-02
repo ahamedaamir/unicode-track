@@ -135,9 +135,6 @@ export default function StudentTeamsOverviewPage() {
                 {filteredGroups.length} Teams Active
               </span>
             </div>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-              Monitor team rosters, university IDs, GitHub commit telemetry, milestone progress, and proposal submissions.
-            </p>
           </div>
         </div>
 

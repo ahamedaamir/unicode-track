@@ -303,6 +303,8 @@ export function CreateProjectPrototypeForm({
         projectDescriptionPdfUrl: descPdfDataUrl || undefined,
         projectDescriptionFileName: descPdfName || undefined,
         projectDescriptionFileSize: descPdfSize || undefined,
+        requirementsPdfName: descPdfName || undefined,
+        requirementsPdfSize: descPdfSize || undefined,
         lecturerId: currentLecturer?.id || "faculty",
         lecturerName: currentLecturer?.name || "Lecturer",
         proposalRequired: Boolean(d.proposal.on),
@@ -336,8 +338,8 @@ export function CreateProjectPrototypeForm({
             endAt: d.report.t ? new Date(d.report.t).toISOString() : undefined,
           },
         },
-        assignmentFileName: descPdfName || pdfName || undefined,
-        assignmentSourceType: descPdfName ? "pdf" : (pdfName ? (/\.(png|jpe?g|webp|bmp)$/i.test(pdfName) ? "image" : "pdf") : "text"),
+        assignmentFileName: pdfName || descPdfName || undefined,
+        assignmentSourceType: pdfName ? (/\.(png|jpe?g|webp|bmp)$/i.test(pdfName) ? "image" : "pdf") : (descPdfName ? "pdf" : "text"),
         databaseDesignConfig: d.er.on
           ? {
               enabled: true,
@@ -657,7 +659,7 @@ export function CreateProjectPrototypeForm({
           <label className="proj-card block border-dashed border-2 border-border/80 hover:border-accent text-center p-5 cursor-pointer rounded-xl transition-colors bg-muted/20">
             <input
               type="file"
-              accept=".pdf"
+              accept=".pdf,.doc,.docx,.txt,.md,.rtf"
               hidden
               onChange={(e) => {
                 if (e.target.files && e.target.files[0]) {
@@ -666,9 +668,9 @@ export function CreateProjectPrototypeForm({
               }}
             />
             <Upload className="w-5 h-5 text-muted-foreground mx-auto mb-1.5 text-accent" />
-            <b className="text-foreground text-xs block">Upload Project Specification (PDF)</b>
+            <b className="text-foreground text-xs block">Upload Project Specification Document</b>
             <span className="text-muted-foreground text-[11px] block mt-0.5">
-              Click to choose assignment brief PDF or drag and drop
+              PDF, Word (.docx/.doc), or Text file
             </span>
           </label>
         )}

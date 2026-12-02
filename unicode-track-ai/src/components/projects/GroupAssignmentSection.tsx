@@ -469,9 +469,6 @@ export function GroupAssignmentSection({
                 Group Project
               </span>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Select your preferred input method to allocate students into group workspaces.
-            </p>
           </div>
         </div>
 
@@ -511,9 +508,6 @@ export function GroupAssignmentSection({
           <label className="font-bold text-foreground uppercase tracking-wider text-[11px]">
             Input Method <span className="text-rose-500">*</span>
           </label>
-          <span className="text-[10px] text-muted-foreground font-medium">
-            Choose either PDF upload or text roster
-          </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -549,9 +543,6 @@ export function GroupAssignmentSection({
                   <span className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
                 )}
               </div>
-              <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
-                Upload official timetable, group roster, or allocation document in PDF or Image format (PNG, JPG, WEBP).
-              </p>
             </div>
           </button>
 
@@ -587,9 +578,6 @@ export function GroupAssignmentSection({
                   <span className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
                 )}
               </div>
-              <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
-                Paste student IDs, names, and team groups directly into the editor.
-              </p>
             </div>
           </button>
         </div>
@@ -654,10 +642,6 @@ export function GroupAssignmentSection({
                       {uploadedFileSize}
                     </span>
                   </div>
-                  <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
-                    <Lock className="w-3 h-3 text-muted-foreground" />
-                    <span>Stored in private bucket: <strong className="font-mono text-foreground">group-assignments</strong></span>
-                  </p>
                 </div>
               </div>
 
@@ -959,9 +943,6 @@ export function GroupAssignmentSection({
                     Zod Validated
                   </span>
                 </div>
-                <p className="text-xs text-muted-foreground/60">
-                  Students matched against database using strict priority (Exact ID &gt; Exact Email &gt; Unique Name).
-                </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1215,27 +1196,10 @@ export function GroupAssignmentSection({
                   );
                 })}
               </div>
-
-              {/* Institutional Integrity Notice */}
-              <div className="p-4 rounded-[16px] bg-muted border border-border text-xs text-muted-foreground flex items-start gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-                <p className="leading-relaxed">
-                  <strong>Architectural Notice:</strong> AI operates strictly in read-only analysis mode and has not created database groups.
-                  Click <strong>&quot;Open Lecturer Review Screen&quot;</strong> to reconcile unmatched students, resolve conflicts, and explicitly click <strong>&quot;Confirm Group Assignments&quot;</strong>.
-                </p>
-              </div>
             </div>
           )}
         </div>
       )}
-
-      {/* Security & Access Policy Footer */}
-      <div className="p-3.5 bg-muted border border-border rounded-[16px] flex items-start gap-2.5 text-xs text-muted-foreground">
-        <Lock className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-        <p>
-          <strong>Security Policy:</strong> Uploaded assignment files are stored in a private Supabase Storage bucket with strict Row Level Security. Only course lecturers can access student allocations.
-        </p>
-      </div>
     </div>
   );
 }

@@ -591,23 +591,6 @@ function GroupWorkspaceContent() {
             <p className="text-muted-foreground text-sm leading-relaxed max-w-4xl">
               {project.description}
             </p>
-
-            {/* Workspace Access Notice */}
-            <div className="p-3 rounded-xl bg-muted border border-border text-xs text-muted-foreground flex items-start gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-              <p className="leading-relaxed">
-                {isIndividual ? (
-                  <>
-                    <strong>Personal Workspace Isolation:</strong> This workspace is dedicated exclusively to{" "}
-                    <strong>{group.members[0]?.fullName || "the assigned student"}</strong> (<code>{group.workspaceId}</code>). Students cannot view or access other students&apos; personal workspaces. Faculty supervisors evaluate each student independently.
-                  </>
-                ) : (
-                  <>
-                    <strong>Shared Group Workspace:</strong> All {group?.members.length || 4} assigned students collaborate in this single shared environment. Repository commits, proposal revisions, and faculty evaluations are synchronized live for the team.
-                  </>
-                )}
-              </p>
-            </div>
           </div>
 
           {/* Quick Meta Widget */}
@@ -650,9 +633,6 @@ function GroupWorkspaceContent() {
                 <FileCheck className="w-3.5 h-3.5" />
                 Uploaded Deliverables & Reports Status
               </span>
-              <p className="text-xs text-muted-foreground mt-1">
-                Click any report below to navigate to the full reports console to download artifacts, run C code, and conduct AI evaluations.
-              </p>
             </div>
 
             <Link
@@ -881,9 +861,6 @@ function GroupWorkspaceContent() {
                     <p className="text-xs font-bold text-foreground">
                       {project.requirementsPdfName || "CS492_Academic_Requirements_Specification.pdf"}
                     </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Official requirements document uploaded by course supervisor
-                    </p>
                   </div>
                 </div>
 
@@ -919,9 +896,6 @@ function GroupWorkspaceContent() {
                         {group?.proposalStatus === "approved" ? "Completed ✓" : "In Progress"}
                       </span>
                     </div>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      Submit official PDF proposal with data model, system context diagrams, and team task allocation.
-                    </p>
                   </div>
                 </div>
 
@@ -934,9 +908,6 @@ function GroupWorkspaceContent() {
                       <h4 className="text-xs font-bold text-foreground">Working Prototype & Git Activity</h4>
                       <span className="text-[11px] font-medium text-muted-foreground">Mid-term evaluation</span>
                     </div>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      Functional microservices/C pipelines, GitHub feature branch integration, and peer PR reviews.
-                    </p>
                   </div>
                 </div>
 
@@ -951,9 +922,6 @@ function GroupWorkspaceContent() {
                         {project.deadline ? new Date(project.deadline).toLocaleDateString() : "Final cycle"}
                       </span>
                     </div>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      Oral defense presentation, automated AI code review report, and live demonstration.
-                    </p>
                   </div>
                 </div>
               </div>
@@ -1017,11 +985,6 @@ function GroupWorkspaceContent() {
               <h3 className="text-base font-bold text-foreground">
                 {isIndividual ? "Assigned Student Profile" : `Assigned Team Members (${group?.members.length || 0})`}
               </h3>
-              <p className="text-xs text-muted-foreground">
-                {isIndividual
-                  ? "Assigned student for this personal workspace. Repository telemetry, proposals, and grades are linked directly to this student."
-                  : `Official students enrolled in ${group?.groupName}. All members access this single shared workspace.`}
-              </p>
             </div>
             <span className="text-xs font-semibold text-teal-700 bg-teal-50 px-3 py-1 rounded-full border border-teal-200">
               {isIndividual ? "Individual Personal Assignment" : "Assigned by Faculty Supervisor"}
@@ -1088,9 +1051,6 @@ function GroupWorkspaceContent() {
                 <FolderGit2 className="w-5 h-5 text-teal-600" />
                 Shared Group GitHub Repository
               </h3>
-              <p className="text-xs text-muted-foreground">
-                Only one repository connects to this group workspace. All members and supervisors access this repository.
-              </p>
             </div>
             {group?.repoStatus === "connected" && (
               <Button
@@ -1186,9 +1146,6 @@ function GroupWorkspaceContent() {
             <form onSubmit={handleConnectRepo} className="p-6 rounded-[16px] bg-muted border border-border space-y-4">
               <div>
                 <h4 className="font-bold text-xs text-foreground">Connect Group GitHub Repository</h4>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Paste the repository URL. Any group member can link the repository once for the entire workspace.
-                </p>
               </div>
 
               {repoError && (
@@ -1223,9 +1180,6 @@ function GroupWorkspaceContent() {
                     {isConnectingRepo ? "Connecting..." : "Connect Repository"}
                   </Button>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
-                  Example: <code>https://github.com/unicodetrack-demo/cybernova-event-hub</code>
-                </p>
               </div>
             </form>
           )}
@@ -1243,9 +1197,6 @@ function GroupWorkspaceContent() {
                 <FileText className="w-5 h-5 text-teal-600" />
                 Project Proposal Submission
               </h3>
-              <p className="text-xs text-muted-foreground">
-                Upload your group&apos;s capstone proposal PDF for faculty review and approval.
-              </p>
             </div>
 
             {group?.proposal && group.proposalStatus === "changes_requested" && !showRevisionForm && (
@@ -1541,9 +1492,6 @@ function GroupWorkspaceContent() {
                   <GitCommit className="w-5 h-5 text-teal-600" />
                   Recent Git Commit Activity
                 </h3>
-                <p className="text-xs text-muted-foreground">
-                  Real-time commit telemetry from the linked repository branch ({group?.defaultBranch || "main"}).
-                </p>
               </div>
               {group?.repoStatus === "connected" && (
                 <Button
@@ -1782,9 +1730,6 @@ function GroupWorkspaceContent() {
                 </span>
               </div>
               <h2 className="text-xl font-bold text-foreground">Database Design & ER Diagram Specification</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Upload your group&apos;s relational schema model (PDF, PNG, JPG). All team members share this submission.
-              </p>
             </div>
 
             <Button
@@ -1885,9 +1830,6 @@ function GroupWorkspaceContent() {
                       Physical Schema Active
                     </span>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Physical SQL implementation scripts synchronized from GitHub or direct upload.
-                  </p>
                 </div>
               </div>
 

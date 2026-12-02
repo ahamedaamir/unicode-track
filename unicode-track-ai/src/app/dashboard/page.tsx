@@ -302,13 +302,6 @@ export default function DashboardOverviewPage() {
               ? `Welcome back, ${currentLecturer?.name || "Lecturer"}`
               : "University Administrator Overview"}
           </h2>
-          {(isStudent || isLecturer) && (
-            <p suppressHydrationWarning className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
-              {isStudent
-                ? "Access your assigned project workspaces, collaborate on shared GitHub repositories, and track project evaluations."
-                : "Supervise academic courses, author project specifications, evaluate ER diagrams, and track student capstone teams."}
-            </p>
-          )}
         </div>
 
         <div className="relative z-10 flex flex-wrap items-center gap-2">
@@ -418,9 +411,6 @@ export default function DashboardOverviewPage() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-lg font-bold text-foreground">My Coursework Projects</h3>
-                <p className="text-xs text-muted-foreground">
-                  Academic coursework projects assigned to you for Batch {currentStudent?.academicYear || 1}.{currentStudent?.semester || 1}.
-                </p>
               </div>
               <Link
                 href="/dashboard/projects"
@@ -489,16 +479,6 @@ export default function DashboardOverviewPage() {
                             </div>
                           )}
                         </div>
-                      </div>
-
-                      <div className="pt-3 border-t border-border">
-                        <Link
-                          href={`/dashboard/projects/${proj.id}/workspace`}
-                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-foreground text-background hover:bg-foreground/90 rounded-[10px] text-xs font-bold transition-colors"
-                        >
-                          <span>Open Shared Group Workspace</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </Link>
                       </div>
                     </div>
                   );

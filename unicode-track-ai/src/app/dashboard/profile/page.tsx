@@ -35,6 +35,7 @@ export default function ProfilePage() {
     students,
     courses,
     activeRole,
+    activeAdminEmail,
     activeLecturerEmail,
     activeStudentEmail,
     changeLecturerPassword,
@@ -43,6 +44,7 @@ export default function ProfilePage() {
 
   const isLecturer = activeRole === "lecturer";
   const isStudent = activeRole === "student";
+  const isAdmin = activeRole === "admin";
 
   const [sessionUser, setSessionUser] = useState<{
     role?: string;
@@ -101,11 +103,15 @@ export default function ProfilePage() {
   }, [isLecturer, isStudent, currentLecturer, currentStudent, sessionUser]);
 
   // Dynamic user data resolution
-  const resolvedName = fullName || currentLecturer?.name || sessionUser?.name || (isLecturer ? "Faculty Member" : "Student");
-  const resolvedEmail = isLecturer
+  const resolvedName = fullName || currentLecturer?.name || sessionUser?.name || (isAdmin ? "University Administrator" : isLecturer ? "Faculty Member" : "Student");
+  const resolvedEmail = isAdmin
+    ? (sessionUser?.email || activeAdminEmail || "")
+    : isLecturer
     ? (currentLecturer?.email || sessionUser?.email || activeLecturerEmail || "")
     : (currentStudent?.email || sessionUser?.email || activeStudentEmail || "");
-  const resolvedPosition = isLecturer
+  const resolvedPosition = isAdmin
+    ? "University Administrator"
+    : isLecturer
     ? (currentLecturer?.position || sessionUser?.position || "Senior Lecturer")
     : "Enrolled Student";
   const resolvedInitials = resolvedName
@@ -139,13 +145,23 @@ export default function ProfilePage() {
     setTimeout(() => setProfileSaved(false), 2500);
   };
 
-  const handleChangePassword = (e: React.FormEvent) => {
+  const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError("");
     setPasswordSuccess("");
 
-    if (!newPassword || newPassword.length < 6) {
-      setPasswordError("New password must be at least 6 characters long.");
+    if (!currentPassword) {
+      setPasswordError("Current password is required.");
+      return;
+    }
+
+    if (!newPassword || newPassword.length < 8) {
+      setPasswordError("New password must be at least 8 characters long.");
+      return;
+    }
+
+    if (newPassword === currentPassword) {
+      setPasswordError("New password must be different from your current password.");
       return;
     }
 
@@ -154,18 +170,78 @@ export default function ProfilePage() {
       return;
     }
 
-    if (isLecturer && resolvedEmail) {
-      changeLecturerPassword(resolvedEmail, newPassword);
-      setPasswordSuccess("Your university password has been updated successfully.");
+    if (!resolvedEmail) {
+      setPasswordError("No active account email found.");
+      return;
+    }
+
+    try {
+      const apiRes = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: resolvedEmail,
+          currentPassword,
+          newPassword,
+          role: activeRole,
+        }),
+      });
+      const apiData = await apiRes.json().catch(() => null);
+
+      if (!apiRes.ok) {
+        setPasswordError(apiData?.error || "Failed to update password.");
+        return;
+      }
+
+      if (apiData?.supabaseUpdated === false) {
+        if (isLecturer) {
+          if (currentPassword !== (currentLecturer?.defaultPassword || "12345678")) {
+            setPasswordError("Current password is incorrect.");
+            return;
+          }
+        } else if (isStudent) {
+          if (currentPassword !== (currentStudent?.defaultPassword || "12345678")) {
+            setPasswordError("Current password is incorrect.");
+            return;
+          }
+        } else if (isAdmin) {
+          try {
+            const savedAdmins = JSON.parse(localStorage.getItem("unicodetrack_registered_admins") || "[]");
+            const idx = savedAdmins.findIndex(
+              (a: any) => a.email?.toLowerCase() === resolvedEmail.toLowerCase()
+            );
+            if (idx !== -1 && savedAdmins[idx].password !== currentPassword) {
+              setPasswordError("Current password is incorrect.");
+              return;
+            }
+          } catch {}
+        }
+      }
+
+      if (isLecturer) {
+        changeLecturerPassword(resolvedEmail, newPassword, true);
+        setPasswordSuccess("Your university password has been updated successfully.");
+      } else if (isStudent) {
+        changeStudentPassword(resolvedEmail, newPassword, true);
+        setPasswordSuccess("Your student account password has been updated successfully.");
+      } else if (isAdmin) {
+        try {
+          const savedAdmins = JSON.parse(localStorage.getItem("unicodetrack_registered_admins") || "[]");
+          const updatedAdmins = savedAdmins.map((a: any) =>
+            a.email?.toLowerCase() === resolvedEmail.toLowerCase()
+              ? { ...a, password: newPassword }
+              : a
+          );
+          localStorage.setItem("unicodetrack_registered_admins", JSON.stringify(updatedAdmins));
+        } catch {}
+        setPasswordSuccess("Your administrator password has been updated successfully.");
+      }
+
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-    } else if (isStudent && resolvedEmail) {
-      changeStudentPassword(resolvedEmail, newPassword);
-      setPasswordSuccess("Your student account password has been updated successfully.");
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
+    } catch {
+      setPasswordError("Failed to update password. Please try again.");
     }
   };
 
@@ -387,7 +463,7 @@ export default function ProfilePage() {
                   <label className="block font-semibold text-foreground">New Password</label>
                   <input
                     type="password"
-                    placeholder="Min. 6 characters"
+                    placeholder="Min. 8 characters"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-muted border border-border rounded-[10px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-colors"

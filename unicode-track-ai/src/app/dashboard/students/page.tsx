@@ -314,9 +314,6 @@ export default function StudentsPage() {
               <span suppressHydrationWarning>{mounted ? students.length : 0} Registered</span>
             </Badge>
           </div>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-            Create and maintain enrolled student records, departmental allocations, and credentials.
-          </p>
         </div>
 
         {isAdmin && (
@@ -606,9 +603,6 @@ export default function StudentsPage() {
                   <h3 className="text-base sm:text-lg font-bold text-foreground">
                     Add New Student
                   </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Create an enrolled student credential linked to an official department.
-                  </p>
                 </div>
               </div>
               <button
@@ -798,18 +792,6 @@ export default function StudentsPage() {
                   </select>
                 </div>
               </div>
-
-              {/* Field 6: Fixed Auto-Assigned Default Password (Read-Only) */}
-              <div className="p-3 rounded-xl bg-muted border border-border flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Lock className="w-4 h-4 text-muted-foreground shrink-0" />
-                  <span>Default Password (Auto-assigned)</span>
-                </div>
-                <code className="text-xs font-mono font-bold text-foreground bg-card px-2.5 py-1 rounded-lg border border-border select-all">
-                  12345678
-                </code>
-              </div>
-
 
               {/* Form Action Buttons */}
               <div className="pt-3 border-t border-border flex items-center justify-end gap-2.5">
@@ -1013,16 +995,6 @@ export default function StudentsPage() {
                 <span className="font-medium text-foreground">{detailsStudent.createdAt}</span>
               </div>
 
-              {/* Future Profile Editing Placeholder Section */}
-              <div className="p-3.5 rounded-xl bg-teal-50/70 border border-teal-200 text-teal-900 text-[11px] space-y-1">
-                <div className="flex items-center gap-1.5 font-bold text-teal-800">
-                  <Sparkles className="w-3.5 h-3.5 text-teal-600" />
-                  <span>Student Portal Self-Service</span>
-                </div>
-                <p className="text-teal-700 leading-relaxed">
-                  The student will upload their official profile photo, connect their GitHub repositories, and join Capstone teams once they sign in with their default password.
-                </p>
-              </div>
             </div>
 
             {/* Modal Actions */}
@@ -1066,9 +1038,6 @@ export default function StudentsPage() {
                   <h3 className="text-base font-bold text-foreground">
                     Edit Student Information
                   </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Update profile, department, or enrollment standing.
-                  </p>
                 </div>
               </div>
               <button

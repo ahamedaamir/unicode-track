@@ -1619,9 +1619,6 @@ function QuizzesContent() {
             <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight">
               Quizzes & Practical Tests
             </h1>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-              Publish coding quizzes, take timed assessments, and grade submissions automatically with AI.
-            </p>
           </div>
 
           <div className="flex items-center gap-2">
@@ -2126,9 +2123,6 @@ function QuizzesContent() {
                 <Sparkles className="w-4 h-4 text-accent" />
                 2. Lecturer Evaluation Requirements (AI Grading Rules)
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Tell AI how to grade each student code submission. AI evaluates every student according to your exact rules.
-              </p>
             </div>
             <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border">
               Adaptive AI Evaluation
@@ -2157,12 +2151,6 @@ function QuizzesContent() {
             placeholder="e.g. Don't need to produce accurate output. If algorithmic patterns, loops, and logic are correct, put marks. Check for memory safety."
             className="w-full p-3.5 bg-[#0d0d0f] border border-border rounded-[10px] text-xs text-foreground font-medium leading-relaxed focus:outline-none focus:border-accent"
           />
-          <div className="p-3 bg-muted rounded-[10px] border border-border text-[11px] text-muted-foreground flex items-center gap-2">
-            <Lightbulb className="w-4 h-4 text-accent shrink-0" />
-            <span>
-              <strong>How it works:</strong> AI reads this criteria, evaluates each student&apos;s code per question, awards marks according to your rules, and automatically generates reference model answers.
-            </span>
-          </div>
         </div>
 
         {/* Step 3: Upload Questions PDF & AI Alignment */}
@@ -2173,9 +2161,6 @@ function QuizzesContent() {
                 <UploadCloud className="w-4 h-4 text-accent" />
                 3. Upload Questions PDF & AI Alignment
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Upload your exam paper or quiz PDF. AI scans the document and automatically aligns all coding questions in sequential order for students.
-              </p>
             </div>
             {formQuestions.length > 0 && (
               <span className="text-xs font-mono font-semibold px-2.5 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border flex items-center gap-1">
@@ -2225,9 +2210,6 @@ function QuizzesContent() {
                   <div className="space-y-1">
                     <p className="text-xs font-bold text-foreground">
                       Drop examination question sheet (PDF) here, or <span className="text-accent underline">browse files</span>
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      AI will read all questions, sort them in order, and generate {formLanguage.toUpperCase()} starter templates.
                     </p>
                   </div>
                 )}

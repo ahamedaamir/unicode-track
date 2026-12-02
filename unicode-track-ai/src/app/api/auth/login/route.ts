@@ -109,6 +109,8 @@ export async function POST(req: NextRequest) {
         const departmentId = lecturerData?.department_id || ctx?.profile?.department_id || undefined;
         const resolvedAdminEmail = facultyAdminEmail || lecturerData?.admin_email || "";
 
+        const mustChange = lecturerData ? !Boolean(lecturerData.has_changed_default_password) : false;
+
         const token = await createSessionToken({
           id: lecturerData?.id || authData.user.id,
           email: trimmedEmail,
@@ -120,6 +122,7 @@ export async function POST(req: NextRequest) {
           facultyId: lecturerData?.faculty_id || facultyId,
           faculty: facultyName,
           departmentId,
+          mustChangePassword: mustChange,
         });
 
         const response = NextResponse.json({
@@ -138,6 +141,7 @@ export async function POST(req: NextRequest) {
             faculty: facultyName,
             adminEmail: resolvedAdminEmail,
             hasChangedDefaultPassword: Boolean(lecturerData?.has_changed_default_password),
+            mustChangePassword: mustChange,
           },
         });
         response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
@@ -162,6 +166,8 @@ export async function POST(req: NextRequest) {
         const departmentId = studentData?.department_id || ctx?.profile?.department_id || undefined;
         const resolvedAdminEmail = facultyAdminEmail || studentData?.admin_email || "";
 
+        const mustChange = studentData ? Boolean(studentData.must_change_password) : false;
+
         const token = await createSessionToken({
           id: studentData?.id || authData.user.id,
           email: trimmedEmail,
@@ -173,6 +179,7 @@ export async function POST(req: NextRequest) {
           facultyId: studentData?.faculty_id || facultyId,
           faculty: facultyName,
           departmentId,
+          mustChangePassword: mustChange,
         });
 
         const response = NextResponse.json({
@@ -191,7 +198,7 @@ export async function POST(req: NextRequest) {
             universityId,
             universityName,
             faculty: facultyName,
-            mustChangePassword: Boolean(studentData?.must_change_password),
+            mustChangePassword: mustChange,
             adminEmail: resolvedAdminEmail,
           },
         });
@@ -241,6 +248,7 @@ export async function POST(req: NextRequest) {
             }
           }
 
+          const mustChange = Boolean(studentData.must_change_password);
           const token = await createSessionToken({
             id: studentData.id,
             email: trimmedEmail,
@@ -249,6 +257,7 @@ export async function POST(req: NextRequest) {
             adminEmail: studentData.admin_email || "",
             facultyId: facultyId || undefined,
             departmentId: studentData.department_id || undefined,
+            mustChangePassword: mustChange,
           });
 
           const response = NextResponse.json({
@@ -261,7 +270,7 @@ export async function POST(req: NextRequest) {
               studentId: studentData.student_id,
               departmentId: studentData.department_id,
               facultyId: facultyId || undefined,
-              mustChangePassword: Boolean(studentData.must_change_password),
+              mustChangePassword: mustChange,
               adminEmail: studentData.admin_email || "",
             },
           });
@@ -284,7 +293,7 @@ export async function POST(req: NextRequest) {
           );
         }
         const validLecturerPassword = lecturerData.default_password || "12345678";
-        if (password === validLecturerPassword || password === "12345678") {
+        if (password === validLecturerPassword) {
           const ctx = await resolveUserContext(adminClient, { email: lecturerData.admin_email });
           const facultyId = lecturerData.faculty_id || ctx?.profile?.faculty_id;
           if (facultyId && lecturerData.department_id) {
@@ -302,9 +311,10 @@ export async function POST(req: NextRequest) {
                 .from("lecturers")
                 .update({ auth_user_id: authUserId, faculty_id: facultyId })
                 .eq("id", lecturerData.id);
-            } catch {}
+            } catch { }
           }
 
+          const mustChange = !Boolean(lecturerData.has_changed_default_password);
           const token = await createSessionToken({
             id: lecturerData.id,
             email: trimmedEmail,
@@ -313,6 +323,7 @@ export async function POST(req: NextRequest) {
             adminEmail: lecturerData.admin_email || "",
             facultyId: facultyId || undefined,
             departmentId: lecturerData.department_id || undefined,
+            mustChangePassword: mustChange,
           });
 
           const response = NextResponse.json({
@@ -327,6 +338,7 @@ export async function POST(req: NextRequest) {
               facultyId: facultyId || undefined,
               adminEmail: lecturerData.admin_email || "",
               hasChangedDefaultPassword: Boolean(lecturerData.has_changed_default_password),
+              mustChangePassword: mustChange,
             },
           });
           response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);

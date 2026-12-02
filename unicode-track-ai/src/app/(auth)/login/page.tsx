@@ -69,7 +69,83 @@ function LoginContent() {
     setIsSubmitting(true);
 
     try {
-      // 2. Check Student Authentication (Cross-tenant lookup across all master students)
+      // 1. Primary Server Authentication Check (Supabase Auth + role tables)
+      try {
+        const loginRes = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: trimmedEmail, password }),
+        });
+
+        const authResult = await loginRes.json().catch(() => null);
+
+        if (loginRes.status === 403) {
+          setErrorMessage(authResult?.error || "This account has been deactivated by your faculty administrator.");
+          setIsSubmitting(false);
+          return;
+        }
+
+        if (loginRes.ok && authResult?.success && authResult.user) {
+          const u = authResult.user;
+          const userRole = u.role || "admin";
+          const mustChange =
+            userRole === "student"
+              ? Boolean(u.mustChangePassword)
+              : userRole === "lecturer"
+              ? (u.mustChangePassword !== undefined ? Boolean(u.mustChangePassword) : !Boolean(u.hasChangedDefaultPassword))
+              : false;
+
+          sessionStorage.setItem(
+            "unicodetrack_authenticated_user",
+            JSON.stringify({ ...u, mustChangePassword: mustChange })
+          );
+          sessionStorage.setItem("unicodetrack_pending_user_role", userRole);
+          sessionStorage.removeItem("unicodetrack_pending_student_email");
+          sessionStorage.removeItem("unicodetrack_pending_lecturer_email");
+
+          if (userRole === "lecturer") {
+            sessionStorage.setItem("unicodetrack_active_lecturer_email", trimmedEmail);
+            if (u.adminEmail) {
+              sessionStorage.setItem("unicodetrack_active_admin_email", u.adminEmail);
+              setActiveAdminEmail(u.adminEmail);
+            }
+            setActiveRole("lecturer");
+            setActiveLecturerEmail(trimmedEmail);
+            if (mustChange) {
+              sessionStorage.setItem("unicodetrack_pending_lecturer_email", trimmedEmail);
+              router.push("/change-password");
+            } else {
+              router.push("/dashboard");
+            }
+            return;
+          } else if (userRole === "student") {
+            sessionStorage.setItem("unicodetrack_active_student_email", trimmedEmail);
+            if (u.adminEmail) {
+              sessionStorage.setItem("unicodetrack_active_admin_email", u.adminEmail);
+              setActiveAdminEmail(u.adminEmail);
+            }
+            setActiveRole("student");
+            setActiveStudentEmail(trimmedEmail);
+            if (mustChange) {
+              sessionStorage.setItem("unicodetrack_pending_student_email", trimmedEmail);
+              router.push("/change-password");
+            } else {
+              router.push("/dashboard");
+            }
+            return;
+          } else {
+            sessionStorage.setItem("unicodetrack_active_admin_email", trimmedEmail);
+            setActiveRole("admin");
+            setActiveAdminEmail(trimmedEmail);
+            router.push("/dashboard");
+            return;
+          }
+        }
+      } catch {
+        // Fallback to client-side checks if API route is unreachable
+      }
+
+      // 2. Fallback Student Authentication (Client-store / local sync)
       const studentRecord = findStudentByEmail(trimmedEmail);
 
       if (studentRecord) {
@@ -82,7 +158,6 @@ function LoginContent() {
         }
 
         if (studentAuth.student) {
-          // Set student session state
           const linkedAdmin = (studentAuth.student as any).adminEmail || studentRecord.adminEmail || "admin@university.edu";
           try {
             sessionStorage.setItem(
@@ -98,13 +173,12 @@ function LoginContent() {
             );
             sessionStorage.setItem("unicodetrack_pending_user_role", "student");
             sessionStorage.setItem("unicodetrack_active_admin_email", linkedAdmin);
+            sessionStorage.setItem("unicodetrack_active_student_email", studentAuth.student.email);
             setActiveRole("student");
             setActiveAdminEmail(linkedAdmin);
-          } catch {
-            // Ignore session storage errors
-          }
+            setActiveStudentEmail(studentAuth.student.email);
+          } catch {}
 
-          // Establish backend server session cookie
           await fetch("/api/auth/session", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -114,30 +188,26 @@ function LoginContent() {
               id: studentAuth.student.id,
               name: studentAuth.student.fullName,
               adminEmail: linkedAdmin,
+              mustChangePassword: studentAuth.mustChangePassword,
             }),
           }).catch(() => {});
 
-          // 3. First-Time Login Detection
           if (studentAuth.mustChangePassword) {
             try {
               sessionStorage.setItem("unicodetrack_pending_student_email", trimmedEmail);
-            } catch {
-              // Ignore
-            }
+            } catch {}
             router.push("/change-password");
           } else {
             try {
               sessionStorage.removeItem("unicodetrack_pending_student_email");
-            } catch {
-              // Ignore
-            }
+            } catch {}
             router.push("/dashboard");
           }
           return;
         }
       }
 
-      // 4. Check Lecturer Account Authentication
+      // 3. Fallback Lecturer Account Authentication
       const lecturer = findLecturerByEmail(trimmedEmail);
       if (lecturer) {
         if (lecturer.status === "Deactivated") {
@@ -147,7 +217,7 @@ function LoginContent() {
         }
 
         const validPassword = lecturer.defaultPassword || "12345678";
-        const isPwMatch = password === validPassword || password === "12345678";
+        const isPwMatch = password === validPassword;
 
         if (!isPwMatch) {
           setErrorMessage("Invalid university email or password. Please verify your credentials.");
@@ -155,6 +225,7 @@ function LoginContent() {
           return;
         }
 
+        const mustChange = !Boolean(lecturer.hasChangedDefaultPassword);
         const linkedLecturerAdmin = lecturer.adminEmail || "";
         try {
           sessionStorage.setItem(
@@ -166,6 +237,8 @@ function LoginContent() {
               position: lecturer.position,
               assignedCourses: lecturer.assignedCourses,
               adminEmail: linkedLecturerAdmin,
+              mustChangePassword: mustChange,
+              hasChangedDefaultPassword: Boolean(lecturer.hasChangedDefaultPassword),
             })
           );
           sessionStorage.setItem("unicodetrack_pending_user_role", "lecturer");
@@ -174,16 +247,18 @@ function LoginContent() {
             sessionStorage.setItem("unicodetrack_active_admin_email", linkedLecturerAdmin);
           }
           sessionStorage.removeItem("unicodetrack_pending_student_email");
-          sessionStorage.removeItem("unicodetrack_pending_lecturer_email");
+          if (mustChange) {
+            sessionStorage.setItem("unicodetrack_pending_lecturer_email", lecturer.email);
+          } else {
+            sessionStorage.removeItem("unicodetrack_pending_lecturer_email");
+          }
           setActiveRole("lecturer");
           setActiveLecturerEmail(lecturer.email);
           if (linkedLecturerAdmin) {
             setActiveAdminEmail(linkedLecturerAdmin);
           }
-        } catch {
-          // Ignore
-        }
-        // Establish backend server session cookie
+        } catch {}
+
         await fetch("/api/auth/session", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -193,65 +268,16 @@ function LoginContent() {
             id: lecturer.id,
             name: lecturer.name,
             adminEmail: linkedLecturerAdmin,
+            mustChangePassword: mustChange,
           }),
         }).catch(() => {});
 
-        router.push("/dashboard");
-        return;
-      }
-
-      // 5. Server Authentication Check (Supabase database accounts)
-      try {
-        const loginRes = await fetch("/api/auth/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: trimmedEmail, password }),
-        });
-
-        if (loginRes.ok) {
-          const authResult = await loginRes.json();
-          if (authResult.success && authResult.user) {
-            const u = authResult.user;
-            const userRole = u.role || "admin";
-            sessionStorage.setItem(
-              "unicodetrack_authenticated_user",
-              JSON.stringify(u)
-            );
-            sessionStorage.setItem("unicodetrack_pending_user_role", userRole);
-            sessionStorage.removeItem("unicodetrack_pending_student_email");
-            sessionStorage.removeItem("unicodetrack_pending_lecturer_email");
-
-            if (userRole === "lecturer") {
-              sessionStorage.setItem("unicodetrack_active_lecturer_email", trimmedEmail);
-              if (u.adminEmail) {
-                sessionStorage.setItem("unicodetrack_active_admin_email", u.adminEmail);
-                setActiveAdminEmail(u.adminEmail);
-              }
-              setActiveRole("lecturer");
-              setActiveLecturerEmail(trimmedEmail);
-              router.push("/dashboard");
-              return;
-            } else if (userRole === "student") {
-              sessionStorage.setItem("unicodetrack_active_student_email", trimmedEmail);
-              if (u.adminEmail) {
-                sessionStorage.setItem("unicodetrack_active_admin_email", u.adminEmail);
-                setActiveAdminEmail(u.adminEmail);
-              }
-              setActiveRole("student");
-              setActiveStudentEmail(trimmedEmail);
-              router.push("/dashboard");
-              return;
-            } else {
-              sessionStorage.setItem("unicodetrack_active_admin_email", trimmedEmail);
-              setActiveRole("admin");
-              setActiveAdminEmail(trimmedEmail);
-              router.push("/dashboard");
-              return;
-            }
-          }
+        if (mustChange) {
+          router.push("/change-password");
+        } else {
+          router.push("/dashboard");
         }
-      } catch {
-        // Fallback to client-side checks if API route is unreachable
+        return;
       }
 
       // 5b. Direct Supabase Auth check for registered administrator

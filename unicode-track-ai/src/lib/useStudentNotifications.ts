@@ -230,13 +230,13 @@ export function useStudentNotifications() {
 
   const markAsRead = useCallback(
     (id: string) => {
-      setReadIds((prev) => {
-        const next = new Set(prev);
+      if (typeof window !== "undefined") {
+        const next = loadIdSet(localStorage, readStorageKey);
         next.add(id);
         saveIdSet(localStorage, readStorageKey, next);
+        setReadIds(next);
         window.dispatchEvent(new Event("unicodetrack_notifications_read_changed"));
-        return next;
-      });
+      }
       if (latestPopup?.id === id) {
         setLatestPopup(null);
       }
@@ -245,13 +245,13 @@ export function useStudentNotifications() {
   );
 
   const markAllRead = useCallback(() => {
-    setReadIds((prev) => {
-      const next = new Set(prev);
+    if (typeof window !== "undefined") {
+      const next = loadIdSet(localStorage, readStorageKey);
       notifications.forEach((n) => next.add(n.id));
       saveIdSet(localStorage, readStorageKey, next);
+      setReadIds(next);
       window.dispatchEvent(new Event("unicodetrack_notifications_read_changed"));
-      return next;
-    });
+    }
     setLatestPopup(null);
   }, [notifications, readStorageKey]);
 

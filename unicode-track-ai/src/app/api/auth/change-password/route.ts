@@ -1,16 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createClient as createStatelessClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import { normalizeEmail } from "@/lib/supabase/identity";
+import {
+  createSessionToken,
+  verifySessionToken,
+  SESSION_COOKIE_NAME,
+  SESSION_COOKIE_OPTIONS,
+} from "@/lib/auth/session";
 
 /**
  * POST /api/auth/change-password
- * Updates the password in Supabase Auth (auth.users) and role table (lecturers / students).
+ * Updates the password in Supabase Auth (auth.users) and role table (lecturers / students)
+ * for admins, lecturers, and students.
  */
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { email, newPassword, role } = body;
+    const { email, currentPassword, newPassword, role } = body;
 
     const trimmedEmail = normalizeEmail(email);
     if (!trimmedEmail || !newPassword || String(newPassword).length < 8) {
@@ -44,6 +52,55 @@ export async function POST(req: NextRequest) {
       authUserId = found?.id;
     }
 
+    // Verify current password when provided
+    if (typeof currentPassword === "string" && currentPassword.length > 0) {
+      let verified = false;
+
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      if (authUserId && supabaseUrl && anonKey) {
+        const stateless = createStatelessClient(supabaseUrl, anonKey, {
+          auth: { autoRefreshToken: false, persistSession: false },
+        });
+        const { error: signInErr } = await stateless.auth.signInWithPassword({
+          email: trimmedEmail,
+          password: currentPassword,
+        });
+        if (!signInErr) {
+          verified = true;
+        }
+      }
+
+      if (!verified && targetRole === "student") {
+        const { data: std } = await adminClient
+          .from("students")
+          .select("default_password")
+          .ilike("email", trimmedEmail)
+          .maybeSingle();
+        if (std) {
+          const expected = std.default_password || "12345678";
+          if (currentPassword === expected) verified = true;
+        }
+      } else if (!verified && targetRole === "lecturer") {
+        const { data: lec } = await adminClient
+          .from("lecturers")
+          .select("default_password")
+          .ilike("email", trimmedEmail)
+          .maybeSingle();
+        if (lec) {
+          const expected = lec.default_password || "12345678";
+          if (currentPassword === expected) verified = true;
+        }
+      }
+
+      if (!verified && (authUserId || targetRole === "student" || targetRole === "lecturer")) {
+        return NextResponse.json(
+          { success: false, error: "Current password is incorrect." },
+          { status: 401 }
+        );
+      }
+    }
+
     if (authUserId) {
       const { error: authErr } = await adminClient.auth.admin.updateUserById(authUserId, {
         password: newPassword,
@@ -75,7 +132,31 @@ export async function POST(req: NextRequest) {
         .ilike("email", trimmedEmail);
     }
 
-    return NextResponse.json({ success: true, supabaseUpdated: true });
+    const response = NextResponse.json({ success: true, supabaseUpdated: true });
+
+    // Refresh session cookie to clear mustChangePassword flag if currently signed in
+    const existingCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+    if (existingCookie) {
+      const session = await verifySessionToken(existingCookie);
+      if (session && normalizeEmail(session.email) === trimmedEmail) {
+        const refreshedToken = await createSessionToken({
+          id: session.id,
+          email: session.email,
+          role: session.role,
+          name: session.name,
+          adminEmail: session.adminEmail,
+          universityId: session.universityId,
+          universityName: session.universityName,
+          facultyId: session.facultyId,
+          faculty: session.faculty,
+          departmentId: session.departmentId,
+          mustChangePassword: false,
+        });
+        response.cookies.set(SESSION_COOKIE_NAME, refreshedToken, SESSION_COOKIE_OPTIONS);
+      }
+    }
+
+    return response;
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err?.message || "Failed to update password." },

@@ -204,13 +204,6 @@ export default function CoursesPage() {
               <span suppressHydrationWarning>{mounted ? filteredCourses.length : 0} {isStudent ? "Enrolled" : isLecturer ? "Assigned" : "Total"}</span>
             </Badge>
           </div>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-            {isStudent
-              ? `Curriculum courses for Year ${currentStudent?.academicYear || 1}, Semester ${currentStudent?.semester || 1}. Review syllabus units and associated projects.`
-              : isLecturer
-              ? `Authorized faculty curriculum view for ${currentLecturer?.name || "Lecturer"}. Review syllabus units, associated projects, and enrolled students.`
-              : "Add and maintain official curriculum course codes, academic year, and semester for lecturer assignments."}
-          </p>
         </div>
 
         {/* Action Button: Only Admin can add course */}
@@ -246,7 +239,7 @@ export default function CoursesPage() {
             <div>
               <p className="font-bold text-teal-900">Faculty Course Permission</p>
               <p className="text-teal-700 text-[11px] mt-0.5">
-                You are assigned to <strong>{baseCourses.length} courses</strong> by the university administration. Course codes and curricula are managed by department administrators.
+                You are assigned to <strong>{baseCourses.length} courses</strong>.
               </p>
             </div>
           </div>

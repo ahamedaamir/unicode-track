@@ -517,9 +517,6 @@ function LecturerGroupReviewContent() {
             <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight">
               {project.title}
             </h1>
-            <p className="text-muted-foreground text-sm leading-relaxed max-w-4xl">
-              Faculty code review and academic tracking console. Inspect GitHub branches, commit streams, team member contribution velocity, pull request status, and compile C programs inside UniCodeTrack AI.
-            </p>
 
             {/* GitHub Repository Quick Reference & Telemetry Overview */}
             {group.repoUrl ? (
@@ -533,9 +530,6 @@ function LecturerGroupReviewContent() {
                       <h3 className="font-bold text-xs sm:text-sm text-foreground">
                         Connected GitHub Repository Overview
                       </h3>
-                      <p className="text-[11px] text-muted-foreground">
-                        Real-time repository telemetry & code inspection console
-                      </p>
                     </div>
                   </div>
 
@@ -1043,9 +1037,6 @@ function LecturerGroupReviewContent() {
                 <div className="p-8 text-center bg-muted rounded-[16px] border border-dashed border-border">
                   <FileText className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
                   <p className="text-xs font-semibold text-foreground">No project proposal submitted yet.</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Students will upload their capstone PDF specification from the shared workspace.
-                  </p>
                 </div>
               )}
             </div>
@@ -1135,9 +1126,6 @@ function LecturerGroupReviewContent() {
                 <GitBranch className="w-5 h-5 text-teal-600" />
                 Repository Branches ({branches.length})
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Inspect available development branches, switch active code views, or open branch trees on GitHub.
-              </p>
             </div>
 
             <div className="flex items-center gap-2">
@@ -1243,9 +1231,6 @@ function LecturerGroupReviewContent() {
                 <FolderGit2 className="w-5 h-5 text-teal-600" />
                 Repository Telemetry & Commit History
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Commit messages, author telemetry, timestamps, and commit hashes from {group.repoUrl || "connected repository"}.
-              </p>
             </div>
 
             <div className="flex items-center gap-2">
@@ -1331,9 +1316,6 @@ function LecturerGroupReviewContent() {
                 <BarChart3 className="w-5 h-5 text-teal-600" />
                 Activity and Contributions by Group Member
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Breakdown of commits, source code modifications, and relative participation across all enrolled students.
-              </p>
             </div>
 
             <div className="flex items-center gap-3 text-xs font-mono bg-muted px-3 py-1.5 rounded-xl border border-border">
@@ -1420,12 +1402,6 @@ function LecturerGroupReviewContent() {
             })}
           </div>
 
-          <div className="p-4 rounded-xl bg-muted border border-border text-xs text-muted-foreground flex items-start gap-3">
-            <Info className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-            <p>
-              Contribution statistics are compiled from authenticated commit authors matching registered student emails. Individual grading rubrics should also incorporate code quality, peer feedback, and verbal design defense.
-            </p>
-          </div>
         </div>
       )}
 
@@ -1441,9 +1417,6 @@ function LecturerGroupReviewContent() {
                 <FileCode2 className="w-5 h-5 text-teal-600" />
                 Repository Source Code & Sandboxed C Execution
               </h3>
-              <p className="text-xs text-muted-foreground">
-                Browse repository files inside UniCodeTrack AI and run C programs securely in the sandboxed runtime.
-              </p>
             </div>
 
             <div className="flex items-center gap-2">
@@ -1668,9 +1641,6 @@ function LecturerGroupReviewContent() {
                 <GitPullRequest className="w-5 h-5 text-teal-600" />
                 Submitted Changes and Review Status ({pullRequests.length})
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Review student peer pull requests, code modifications, branch targets, and faculty evaluation status.
-              </p>
             </div>
 
             <div className="flex items-center gap-2">
@@ -1796,9 +1766,6 @@ function LecturerGroupReviewContent() {
                 <Activity className="w-5 h-5 text-teal-600" />
                 Latest Repository Updates & Activity Stream
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Real-time chronological events, commits, pull requests, and collaborator events for {group.groupName}.
-              </p>
             </div>
 
             <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-xs font-semibold">

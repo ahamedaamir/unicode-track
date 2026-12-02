@@ -205,9 +205,6 @@ export default function LecturersPage() {
               <span suppressHydrationWarning>{mounted ? lecturers.length : 0} Total Staff</span>
             </Badge>
           </div>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-            Register academic lecturers, assign active curriculum courses, and monitor first-login credential status.
-          </p>
         </div>
 
         {isAdmin && (
@@ -559,9 +556,6 @@ export default function LecturersPage() {
                     })}
                   </div>
                 )}
-                <p className="text-[11px] text-muted-foreground mt-1">
-                  Only official courses created in the university catalog are eligible.
-                </p>
               </div>
 
               {/* Action Buttons */}
