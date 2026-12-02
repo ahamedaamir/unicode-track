@@ -109,11 +109,31 @@ export interface QuizItem {
   durationMinutes: number;
   mode: "total" | "each";
   startTime: string;
+  finishedAt?: string;
   status: "waiting" | "live" | "finished";
   joinedStudents: JoinedStudent[];
   submissions: StudentSubmission[];
   createdAt: string;
   adminEmail?: string;
+}
+
+const TEN_MINUTES_MS = 10 * 60 * 1000;
+
+function getQuizFinishedAtMs(q: QuizItem): number | null {
+  if (q.finishedAt) {
+    const ms = new Date(q.finishedAt).getTime();
+    if (!Number.isNaN(ms)) return ms;
+  }
+  if (q.startTime) {
+    const startMs = new Date(q.startTime).getTime();
+    if (!Number.isNaN(startMs)) {
+      const endMs = startMs + Number(q.durationMinutes || 15) * 60 * 1000;
+      if (q.status === "finished" || Date.now() >= endMs) {
+        return endMs;
+      }
+    }
+  }
+  return null;
 }
 
 const STORAGE_KEY = "unicodetrack_quizzes_store_v2";
@@ -309,11 +329,16 @@ function QuizzesContent() {
   // Student Quiz Taking State
   const [activeQuestionIdx, setActiveQuestionIdx] = useState<number>(0);
   const [studentAnswers, setStudentAnswers] = useState<Record<number, string>>({});
+  const studentAnswersRef = useRef<Record<number, string>>(studentAnswers);
+  studentAnswersRef.current = studentAnswers;
   const [timerSecondsLeft, setTimerSecondsLeft] = useState<number>(0);
   const [quizTimerActive, setQuizTimerActive] = useState<boolean>(false);
   const [studentSubmitted, setStudentSubmitted] = useState<boolean>(false);
   const [submittedQuizResult, setSubmittedQuizResult] = useState<StudentSubmission | null>(null);
   const [autoSubmittedNotice, setAutoSubmittedNotice] = useState<boolean>(false);
+  const [lecturerTab, setLecturerTab] = useState<"all" | "active" | "past">("all");
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const isSubmittingQuizRef = useRef<boolean>(false);
 
   // Lecturer Detail & Inspection Modal State
   const [inspectingSubmission, setInspectingSubmission] = useState<StudentSubmission | null>(null);
@@ -377,6 +402,9 @@ function QuizzesContent() {
         if (current && viewRef.current === "waiting_room" && current.status === "live") {
           handleStartTakingQuizRef.current(current);
           setToastMessage("The lecturer has started the quiz! Good luck!");
+        } else if (current && viewRef.current === "waiting_room" && current.status === "finished") {
+          setView("list");
+          setToastMessage("This quiz has already finished.");
         }
       }
     } catch {
@@ -426,6 +454,9 @@ function QuizzesContent() {
               if (current && viewRef.current === "waiting_room" && current.status === "live") {
                 handleStartTakingQuizRef.current(current);
                 setToastMessage("The lecturer has started the quiz! Good luck!");
+              } else if (current && viewRef.current === "waiting_room" && current.status === "finished") {
+                setView("list");
+                setToastMessage("This quiz has already finished.");
               }
             }
           }
@@ -448,6 +479,9 @@ function QuizzesContent() {
               if (current && viewRef.current === "waiting_room" && current.status === "live") {
                 handleStartTakingQuizRef.current(current);
                 setToastMessage("The lecturer has started the quiz! Good luck!");
+              } else if (current && viewRef.current === "waiting_room" && current.status === "finished") {
+                setView("list");
+                setToastMessage("This quiz has already finished.");
               }
             }
           }
@@ -507,6 +541,12 @@ function QuizzesContent() {
     return quizzes.find((q) => q.id === activeQuizId) || null;
   }, [quizzes, activeQuizId]);
 
+  // Refresh wall clock every 15s so concluded quizzes automatically hide from students after 10 minutes
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 15000);
+    return () => clearInterval(t);
+  }, []);
+
   // Lecturer Live Quiz Running Timer Effect
   useEffect(() => {
     if (view !== "detail" || !activeQuiz || activeQuiz.status !== "live") return;
@@ -514,8 +554,8 @@ function QuizzesContent() {
     const calcRemaining = () => {
       if (!activeQuiz.startTime) return activeQuiz.durationMinutes * 60;
       const startMs = new Date(activeQuiz.startTime).getTime();
-      const nowMs = Date.now();
-      const elapsedSecs = Math.floor((nowMs - startMs) / 1000);
+      const nowMsVal = Date.now();
+      const elapsedSecs = Math.floor((nowMsVal - startMs) / 1000);
       const totalSecs = activeQuiz.durationMinutes * 60;
       return Math.max(0, totalSecs - elapsedSecs);
     };
@@ -526,15 +566,18 @@ function QuizzesContent() {
       const remaining = calcRemaining();
       setLecturerTimerRemaining(remaining);
       if (remaining <= 0) {
+        const finishedIso = new Date().toISOString();
         // Automatically mark as finished when duration expires
         const updated = quizzesRef.current.map((q) =>
-          q.id === activeQuiz.id ? { ...q, status: "finished" as const } : q
+          q.id === activeQuiz.id
+            ? { ...q, status: "finished" as const, finishedAt: q.finishedAt || finishedIso }
+            : q
         );
         persistQuizzes(updated);
         fetch("/api/quizzes", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "finish_quiz", quizId: activeQuiz.id }),
+          body: JSON.stringify({ action: "finish_quiz", quizId: activeQuiz.id, finishedAt: finishedIso }),
         }).catch(() => {});
       }
     }, 1000);
@@ -563,11 +606,17 @@ function QuizzesContent() {
     }
   };
 
-  // Filter quizzes strictly for students by their academic batch and department
+  // Filter quizzes strictly for students by batch/department and auto-hide 10 minutes after finishing
   const visibleQuizzes = useMemo(() => {
     if (isLecturerOrAdmin) {
-      if (selectedBatchFilter === "all") return quizzes;
-      return quizzes.filter((q) => (q.batch || "1.1") === selectedBatchFilter);
+      return quizzes.filter((q) => {
+        if (selectedBatchFilter !== "all" && (q.batch || "1.1") !== selectedBatchFilter) {
+          return false;
+        }
+        if (lecturerTab === "active") return q.status !== "finished";
+        if (lecturerTab === "past") return q.status === "finished";
+        return true;
+      });
     }
     // Students strictly only see quizzes matching their exact active batch, department, and institution
     return quizzes.filter((q) => {
@@ -589,12 +638,20 @@ function QuizzesContent() {
         }
       }
 
+      // Disappear from student dashboard 10 minutes after the quiz finishes
+      const finMs = getQuizFinishedAtMs(q);
+      if (finMs !== null && nowMs - finMs >= TEN_MINUTES_MS) {
+        return false;
+      }
+
       return true;
     });
   }, [
     quizzes,
     isLecturerOrAdmin,
     selectedBatchFilter,
+    lecturerTab,
+    nowMs,
     currentStudentBatch,
     currentStudentDeptId,
     effectiveAdminEmail,
@@ -631,27 +688,69 @@ function QuizzesContent() {
   // LIVE COUNTDOWN TIMER FOR STUDENTS & AUTOMATIC FINISH ON TIMEOUT
   // --------------------------------------------------------------------------
   useEffect(() => {
-    if (!quizTimerActive || studentSubmitted) return;
+    if (!quizTimerActive || studentSubmitted || isEvaluatingStudentCode || !activeQuiz) return;
 
-    if (timerSecondsLeft <= 0) {
-      // Time is up! Automatically finalize and submit
+    // If lecturer/server finished the quiz early, auto-submit typed code immediately
+    if (!isLecturerOrAdmin && activeQuiz.status === "finished") {
+      handleAutoFinishQuizRef.current();
+      return;
+    }
+
+    const computeRemaining = () => {
+      if (activeQuiz.startTime) {
+        const startMs = new Date(activeQuiz.startTime).getTime();
+        if (!Number.isNaN(startMs)) {
+          const totalSecs = Number(activeQuiz.durationMinutes || 15) * 60;
+          const elapsedSecs = Math.floor((Date.now() - startMs) / 1000);
+          return Math.max(0, totalSecs - Math.max(0, elapsedSecs));
+        }
+      }
+      return null;
+    };
+
+    const wallRemaining = computeRemaining();
+    if (wallRemaining !== null) {
+      setTimerSecondsLeft(wallRemaining);
+      if (wallRemaining <= 0) {
+        handleAutoFinishQuizRef.current();
+        return;
+      }
+    } else if (timerSecondsLeft <= 0) {
       handleAutoFinishQuizRef.current();
       return;
     }
 
     const interval = setInterval(() => {
-      setTimerSecondsLeft((prev) => {
-        if (prev <= 1) {
+      const latestWall = computeRemaining();
+      if (latestWall !== null) {
+        setTimerSecondsLeft(latestWall);
+        if (latestWall <= 0) {
           clearInterval(interval);
           handleAutoFinishQuizRef.current();
-          return 0;
         }
-        return prev - 1;
-      });
+      } else {
+        setTimerSecondsLeft((prev) => {
+          if (prev <= 1) {
+            clearInterval(interval);
+            handleAutoFinishQuizRef.current();
+            return 0;
+          }
+          return prev - 1;
+        });
+      }
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [quizTimerActive, timerSecondsLeft, studentSubmitted]);
+  }, [
+    quizTimerActive,
+    studentSubmitted,
+    isEvaluatingStudentCode,
+    isLecturerOrAdmin,
+    activeQuiz?.id,
+    activeQuiz?.status,
+    activeQuiz?.startTime,
+    activeQuiz?.durationMinutes,
+  ]);
 
   // Format seconds into MM:SS
   const formatTimer = (secs: number) => {
@@ -664,8 +763,18 @@ function QuizzesContent() {
   // START QUIZ AS A STUDENT (INITIALIZE TIMER & ANSWERS)
   // --------------------------------------------------------------------------
   const handleStartTakingQuiz = (quiz: QuizItem) => {
-    // If student, check if they joined before quiz became live
+    // If student, check submission lock and lobby membership before quiz became live
     if (!isLecturerOrAdmin) {
+      const alreadySubmitted = quiz.submissions?.some(
+        (s) =>
+          s.studentEmail?.toLowerCase() === activeStudentEmail?.toLowerCase() ||
+          (currentStudent?.studentId && s.studentId === currentStudent.studentId)
+      );
+      if (alreadySubmitted) {
+        setToastMessage("You have already submitted this quiz and cannot join again.");
+        return;
+      }
+
       const isJoined = quiz.joinedStudents?.some(
         (s) =>
           s.studentEmail?.toLowerCase() === activeStudentEmail?.toLowerCase() ||
@@ -679,11 +788,12 @@ function QuizzesContent() {
       }
 
       if (quiz.status === "live" && !isJoined) {
-        setToastMessage("Access denied: You did not join the lobby before the quiz was started.");
+        setToastMessage("Can't join — this quiz has already started.");
         return;
       }
     }
 
+    isSubmittingQuizRef.current = false;
     setActiveQuizId(quiz.id);
     setActiveQuestionIdx(0);
     setStudentSubmitted(false);
@@ -785,8 +895,22 @@ function QuizzesContent() {
       return;
     }
 
+    const sId = currentStudent?.studentId || customStudentId || "TG/2026/001";
+    const sName = currentStudent?.fullName || customStudentName || "Enrolled Student";
+    const sEmail = currentStudent?.email || activeStudentEmail || "student@university.edu";
+
+    const hasAlreadySubmitted = currentQuiz.submissions?.some(
+      (s) =>
+        s.studentEmail?.toLowerCase() === sEmail.toLowerCase() ||
+        (sId && s.studentId === sId)
+    );
+    if (hasAlreadySubmitted) {
+      setJoinPinError("You have already submitted this quiz and cannot join again.");
+      return;
+    }
+
     if (currentQuiz.status === "live") {
-      setJoinPinError("The lecturer has already started this quiz! Late joining is locked.");
+      setJoinPinError("Can't join — this quiz has already started.");
       return;
     }
     if (currentQuiz.status === "finished") {
@@ -797,10 +921,6 @@ function QuizzesContent() {
       setJoinPinError("Incorrect 4-digit code. Please verify the PIN with your lecturer.");
       return;
     }
-
-    const sId = currentStudent?.studentId || customStudentId || "TG/2026/001";
-    const sName = currentStudent?.fullName || customStudentName || "Enrolled Student";
-    const sEmail = currentStudent?.email || activeStudentEmail || "student@university.edu";
 
     const newJoined: JoinedStudent = {
       studentId: sId,
@@ -880,13 +1000,16 @@ function QuizzesContent() {
   };
 
   const processQuizSubmission = async (isAuto: boolean) => {
-    setQuizTimerActive(false);
-
+    if (isSubmittingQuizRef.current) return;
     if (!activeQuiz) return;
 
+    isSubmittingQuizRef.current = true;
+    setQuizTimerActive(false);
+
+    const latestAnswers = studentAnswersRef.current || {};
     const formattedAnswers: StudentQuizAnswer[] = activeQuiz.questions.map((q) => ({
       questionNumber: q.questionNumber,
-      code: studentAnswers[q.questionNumber] || "// No code submitted",
+      code: latestAnswers[q.questionNumber] || "// No code submitted",
     }));
 
     const sId = currentStudent?.studentId || customStudentId || "TG/2004/2004";
@@ -899,34 +1022,34 @@ function QuizzesContent() {
       studentEmail: sEmail,
       submittedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
       autoSubmitted: isAuto,
-      timeSpentSeconds: activeQuiz.durationMinutes * 60 - timerSecondsLeft,
+      timeSpentSeconds: Math.max(0, activeQuiz.durationMinutes * 60 - timerSecondsLeft),
       answers: formattedAnswers,
     };
 
-    // Activate 10-20 seconds Gemini AI evaluating loader on student's side
+    // Activate 8-second Gemini AI evaluating loader on student's side
     setIsEvaluatingStudentCode(true);
     setStudentSubmitted(false);
     setEvalProgressPercent(5);
     setEvalProgressStepText("Initializing Gemini AI code evaluation engine...");
 
     const startTime = Date.now();
-    const targetDurationMs = 15000; // 15 seconds (strictly 10-20 seconds)
+    const targetDurationMs = 8000;
 
     const progressInterval = setInterval(() => {
       const elapsed = Date.now() - startTime;
       const pct = Math.min(95, Math.round((elapsed / targetDurationMs) * 100));
       setEvalProgressPercent(pct);
 
-      if (elapsed < 3500) {
+      if (elapsed < 2200) {
         setEvalProgressStepText("Analyzing code syntax, loops, and functional structure...");
-      } else if (elapsed < 7500) {
-        setEvalProgressStepText(`Comparing submitted code against lecturer criteria: "${activeQuiz.evaluationRequirements.slice(0, 75)}..."`);
-      } else if (elapsed < 11500) {
-        setEvalProgressStepText("Verifying algorithmic correctness, detecting error patterns & edge cases...");
+      } else if (elapsed < 4500) {
+        setEvalProgressStepText(`Checking code against lecturer requirements: "${activeQuiz.evaluationRequirements.slice(0, 75)}..."`);
+      } else if (elapsed < 6500) {
+        setEvalProgressStepText("Detecting mistakes, edge cases & preparing correct reference code...");
       } else {
-        setEvalProgressStepText("Calculating final marks and compiling errors / wrong answer summary...");
+        setEvalProgressStepText("Finalizing marks and compiling evaluation summary...");
       }
-    }, 400);
+    }, 250);
 
     // Call Gemini AI evaluation in parallel
     let evaluatedData: any = null;
@@ -960,16 +1083,16 @@ function QuizzesContent() {
       console.warn("Gemini evaluation error:", err);
     }
 
-    // Ensure evaluation takes at least 14 seconds for complete, authentic user experience
+    // Ensure loading screen lasts ~8 seconds for Gemini AI evaluation
     const elapsedSoFar = Date.now() - startTime;
-    const remainingWaitMs = Math.max(0, 14000 - elapsedSoFar);
+    const remainingWaitMs = Math.max(0, 7700 - elapsedSoFar);
     await new Promise((resolve) => setTimeout(resolve, remainingWaitMs));
 
     clearInterval(progressInterval);
     setEvalProgressPercent(100);
-    setEvalProgressStepText("Evaluation complete! Compiling your results...");
+    setEvalProgressStepText("Evaluation complete! Preparing your results...");
 
-    await new Promise((resolve) => setTimeout(resolve, 800));
+    await new Promise((resolve) => setTimeout(resolve, 300));
 
     // Construct final evaluated submission
     const qEvals: QuestionEvaluation[] = activeQuiz.questions.map((q, idx) => {
@@ -1009,11 +1132,15 @@ function QuizzesContent() {
       if (stored) latestQuizzes = JSON.parse(stored);
     } catch {}
 
+    const finishTimestamp = isAuto ? new Date().toISOString() : undefined;
     const updatedQuizzes = latestQuizzes.map((q) => {
       if (q.id === activeQuiz.id) {
         const filtered = (q.submissions || []).filter((s) => s.studentId !== finalSubmission.studentId);
         return {
           ...q,
+          ...(isAuto && q.startTime && Date.now() >= new Date(q.startTime).getTime() + Number(q.durationMinutes || 15) * 60_000
+            ? { status: "finished" as const, finishedAt: q.finishedAt || finishTimestamp }
+            : {}),
           submissions: [finalSubmission, ...filtered],
         };
       }
@@ -1033,9 +1160,21 @@ function QuizzesContent() {
           submission: finalSubmission,
         }),
       });
+      if (
+        isAuto &&
+        activeQuiz.startTime &&
+        Date.now() >= new Date(activeQuiz.startTime).getTime() + Number(activeQuiz.durationMinutes || 15) * 60_000
+      ) {
+        await fetch("/api/quizzes", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "finish_quiz", quizId: activeQuiz.id, finishedAt: finishTimestamp }),
+        });
+      }
     } catch {
     } finally {
       inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
+      isSubmittingQuizRef.current = false;
     }
 
     setSubmittedQuizResult(finalSubmission);
@@ -1563,32 +1702,46 @@ function QuizzesContent() {
 
       doc.setFontSize(10);
       doc.setTextColor(100);
-      doc.text(`Evaluation Guidelines: ${quiz.evaluationRequirements.slice(0, 95)}...`, 14, y);
+      doc.text(`Course: ${quiz.courseCode} | Batch: ${quiz.batch} | Duration: ${quiz.durationMinutes} mins | Questions: ${quiz.questions.length}`, 14, y);
       y += 6;
-      doc.text(`Duration: ${quiz.durationMinutes} mins | Total Questions: ${quiz.questions.length}`, 14, y);
-      y += 12;
+      const reqLines = doc.splitTextToSize(`Evaluation Guidelines: ${quiz.evaluationRequirements || "Standard criteria"}`, 180);
+      doc.text(reqLines, 14, y);
+      y += reqLines.length * 5 + 6;
+
+      const totalMaxPossible = quiz.questions.reduce((acc, q) => acc + Number(q.maxMarks || 10), 0);
 
       doc.setTextColor(0);
       doc.setFontSize(10);
-      quiz.submissions.forEach((sub, sIdx) => {
-        if (y > 270) {
+      quiz.submissions.forEach((sub) => {
+        if (y > 265) {
           doc.addPage();
           y = 20;
         }
 
-        const marksStr = sub.evaluation?.marks.map((m, i) => `Q${i + 1}: ${m}/5`).join("  ") || "Pending";
+        const marksStr =
+          sub.evaluation?.marks
+            ?.map((m, i) => `Q${i + 1}: ${m}/${quiz.questions[i]?.maxMarks ?? 10}`)
+            .join("  ") || "Pending";
         const total = sub.evaluation?.totalScore ?? 0;
-        const maxScore = sub.evaluation?.maxScore ?? quiz.questions.length * 5;
+        const maxScore = sub.evaluation?.maxScore ?? totalMaxPossible;
 
         doc.setFont("courier", "bold");
-        doc.text(`${sub.studentId.padEnd(16)} ${sub.studentName.padEnd(20)} [${marksStr}] Total: ${total}/${maxScore}`, 14, y);
-        y += 5;
+        doc.setFontSize(9.5);
+        const rowLines = doc.splitTextToSize(
+          `${sub.studentId}  ${sub.studentName}  [${marksStr}]  Total: ${total}/${maxScore}`,
+          182
+        );
+        doc.text(rowLines, 14, y);
+        y += rowLines.length * 5 + 1;
 
         if (sub.evaluation?.generalFeedback) {
           doc.setFont("helvetica", "normal");
           doc.setFontSize(8.5);
-          doc.text(`Feedback: ${sub.evaluation.generalFeedback}`, 14, y);
-          y += 8;
+          const fbLines = doc.splitTextToSize(`Feedback: ${sub.evaluation.generalFeedback}`, 182);
+          doc.text(fbLines, 14, y);
+          y += fbLines.length * 4.5 + 4;
+        } else {
+          y += 4;
         }
       });
 
@@ -1646,35 +1799,60 @@ function QuizzesContent() {
           </div>
         </div>
 
-        {/* Batch Status Bar: Lecturer Filter vs Student Active Batch Notice */}
+        {/* Batch & Archive Filter Bar: Lecturer Filter vs Student Active Batch Notice */}
         {isLecturerOrAdmin ? (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-            <span className="text-muted-foreground font-medium text-xs mr-1 shrink-0">Filter Batch:</span>
-            <button
-              type="button"
-              onClick={() => setSelectedBatchFilter("all")}
-              className={`px-3 py-1 rounded-full border transition-all text-xs font-mono font-semibold shrink-0 ${
-                selectedBatchFilter === "all"
-                  ? "bg-accent text-background border-accent"
-                  : "bg-muted text-muted-foreground border-border hover:text-foreground"
-              }`}
-            >
-              All Batches
-            </button>
-            {BATCHES.map((b) => (
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2 flex-wrap text-xs">
+              {(
+                [
+                  { key: "all", label: "All Quizzes" },
+                  { key: "active", label: "Active & Lobby" },
+                  { key: "past", label: "Past Quizzes" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setLecturerTab(tab.key)}
+                  className={`px-3.5 py-1.5 rounded-xl border transition-all text-xs font-semibold cursor-pointer ${
+                    lecturerTab === tab.key
+                      ? "bg-foreground text-background border-foreground"
+                      : "bg-card text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+              <span className="text-muted-foreground font-medium text-xs mr-1 shrink-0">Filter Batch:</span>
               <button
-                key={b}
                 type="button"
-                onClick={() => setSelectedBatchFilter(b)}
+                onClick={() => setSelectedBatchFilter("all")}
                 className={`px-3 py-1 rounded-full border transition-all text-xs font-mono font-semibold shrink-0 ${
-                  selectedBatchFilter === b
+                  selectedBatchFilter === "all"
                     ? "bg-accent text-background border-accent"
                     : "bg-muted text-muted-foreground border-border hover:text-foreground"
                 }`}
               >
-                Batch {b}
+                All Batches
               </button>
-            ))}
+              {BATCHES.map((b) => (
+                <button
+                  key={b}
+                  type="button"
+                  onClick={() => setSelectedBatchFilter(b)}
+                  className={`px-3 py-1 rounded-full border transition-all text-xs font-mono font-semibold shrink-0 ${
+                    selectedBatchFilter === b
+                      ? "bg-accent text-background border-accent"
+                      : "bg-muted text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  Batch {b}
+                </button>
+              ))}
+            </div>
           </div>
         ) : (
           <div className="flex items-center justify-between p-3.5 rounded-[12px] bg-muted/70 border border-border text-xs">
@@ -1890,10 +2068,16 @@ function QuizzesContent() {
                           );
                         } else {
                           return (
-                            <div className="w-full py-2 px-3 rounded-[10px] bg-red-500/10 border border-red-500/30 text-red-400 text-xs text-center flex items-center justify-center gap-1.5 font-medium">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setToastMessage("Can't join — this quiz has already started.")
+                              }
+                              className="w-full py-2 px-3 rounded-[10px] bg-red-500/10 border border-red-500/30 text-red-400 text-xs text-center flex items-center justify-center gap-1.5 font-medium cursor-not-allowed"
+                            >
                               <Lock className="w-3.5 h-3.5" />
-                              <span>Joining Closed (Quiz Live)</span>
-                            </div>
+                              <span>Can&apos;t Join (Quiz Already Started)</span>
+                            </button>
                           );
                         }
                       }
@@ -2415,7 +2599,7 @@ function QuizzesContent() {
             </div>
 
             <p className="text-[11px] text-muted-foreground font-mono">
-              Please wait 10–20 seconds while academic evaluation completes...
+              Please wait ~8 seconds while Gemini AI evaluates your code...
             </p>
           </div>
         </div>
@@ -2473,6 +2657,19 @@ function QuizzesContent() {
                   </span>
                 </div>
               </div>
+
+              {/* Overall Evaluation Summary */}
+              {evaluation.generalFeedback && (
+                <div className="bg-card p-5 rounded-[16px] border border-border space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-accent font-mono">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Evaluation Summary</span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-foreground leading-relaxed">
+                    {evaluation.generalFeedback}
+                  </p>
+                </div>
+              )}
 
               {/* Errors & Wrong Answer Summary Card */}
               <div className="bg-card p-6 rounded-[16px] border border-border space-y-4">
@@ -2556,8 +2753,8 @@ function QuizzesContent() {
           )}
 
           <div className="text-center pt-2">
-            <Button onClick={() => setView("detail")} variant="outline" size="md">
-              ← Return to Quiz Dashboard
+            <Button onClick={() => setView("list")} variant="outline" size="md">
+              ← Back to Quizzes
             </Button>
           </div>
         </div>
@@ -2952,13 +3149,18 @@ function QuizzesContent() {
               <Button
                 onClick={() => {
                   if (confirm("Conclude this quiz session now?")) {
-                    const updated = quizzes.map((q) => (q.id === activeQuiz.id ? { ...q, status: "finished" as const } : q));
+                    const finishedIso = new Date().toISOString();
+                    const updated = quizzes.map((q) =>
+                      q.id === activeQuiz.id
+                        ? { ...q, status: "finished" as const, finishedAt: finishedIso }
+                        : q
+                    );
                     persistQuizzes(updated);
                     setToastMessage("Quiz concluded.");
                     fetch("/api/quizzes", {
                       method: "PATCH",
                       headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ action: "finish_quiz", quizId: activeQuiz.id }),
+                      body: JSON.stringify({ action: "finish_quiz", quizId: activeQuiz.id, finishedAt: finishedIso }),
                     }).catch(() => {});
                   }
                 }}

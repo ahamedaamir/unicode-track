@@ -43,6 +43,7 @@ interface QuizPayload {
   durationMinutes: number;
   mode: "total" | "each";
   startTime: string;
+  finishedAt?: string;
   status: "waiting" | "live" | "finished";
   joinedStudents: JoinedStudentPayload[];
   submissions: QuizSubmissionPayload[];
@@ -68,6 +69,7 @@ function packEvalRequirements(quiz: Partial<QuizPayload>): string {
     joinCode: quiz.joinCode || "0000",
     joinedStudents: Array.isArray(quiz.joinedStudents) ? quiz.joinedStudents : [],
     status: quiz.status || "waiting",
+    finishedAt: quiz.finishedAt || "",
     createdAt: quiz.createdAt || new Date().toISOString().split("T")[0],
   });
 }
@@ -93,12 +95,40 @@ function unpackQuizRow(
   }
 
   const rawStatus = row.status === "upcoming" ? "waiting" : row.status;
-  const status: "waiting" | "live" | "finished" =
+  const durationMinutes = Number(row.duration_minutes || 15);
+  const startTime = row.start_time || "";
+  let status: "waiting" | "live" | "finished" =
     rawStatus === "live" || rawStatus === "finished"
       ? rawStatus
       : meta?.status === "live" || meta?.status === "finished"
       ? meta.status
       : "waiting";
+
+  let finishedAt: string = meta?.finishedAt || "";
+  if (status === "live" && startTime) {
+    const startMs = new Date(startTime).getTime();
+    if (!Number.isNaN(startMs)) {
+      const endMs = startMs + durationMinutes * 60_000;
+      if (Date.now() >= endMs) {
+        status = "finished";
+        finishedAt = finishedAt || new Date(endMs).toISOString();
+      }
+    }
+  } else if (status === "finished" && !finishedAt) {
+    if (startTime) {
+      const startMs = new Date(startTime).getTime();
+      if (!Number.isNaN(startMs)) {
+        const scheduledEndMs = startMs + durationMinutes * 60_000;
+        const updatedMs = row.updated_at ? new Date(row.updated_at).getTime() : NaN;
+        const resolvedEndMs =
+          !Number.isNaN(updatedMs) && updatedMs < scheduledEndMs ? updatedMs : scheduledEndMs;
+        finishedAt = new Date(resolvedEndMs).toISOString();
+      }
+    }
+    if (!finishedAt && row.updated_at) {
+      finishedAt = String(row.updated_at);
+    }
+  }
 
   const batch = row.batch || meta?.batch || "1.1";
   const departmentId = row.department_id || meta?.departmentId || undefined;
@@ -147,9 +177,10 @@ function unpackQuizRow(
     joinCode,
     evaluationRequirements: requirements,
     questions: formattedQuestions,
-    durationMinutes: Number(row.duration_minutes || 15),
+    durationMinutes,
     mode: (row.mode || "total") as "total" | "each",
-    startTime: row.start_time || "",
+    startTime,
+    finishedAt: finishedAt || undefined,
     status,
     joinedStudents,
     submissions: formattedSubmissions,
@@ -446,7 +477,7 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json(
           {
             success: false,
-            error: "The lecturer has already started this quiz! Late joining is locked.",
+            error: "Can't join — this quiz has already started.",
           },
           { status: 400 }
         );
@@ -455,6 +486,22 @@ export async function PATCH(req: NextRequest) {
       if (existing.status === "finished") {
         return NextResponse.json(
           { success: false, error: "This quiz has already finished." },
+          { status: 400 }
+        );
+      }
+
+      const alreadySubmitted = (existing.submissions || []).some(
+        (s) =>
+          (student?.studentEmail &&
+            s.studentEmail?.toLowerCase() === String(student.studentEmail).trim().toLowerCase()) ||
+          (student?.studentId && s.studentId === student.studentId)
+      );
+      if (alreadySubmitted) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "You have already submitted this quiz and cannot join again.",
+          },
           { status: 400 }
         );
       }
@@ -520,6 +567,7 @@ export async function PATCH(req: NextRequest) {
       const updatedQuiz: QuizPayload = {
         ...existing,
         status: "finished",
+        finishedAt: existing.finishedAt || new Date().toISOString(),
       };
       const err = await upsertQuizRow(supabase, updatedQuiz);
       if (err) {
@@ -545,6 +593,15 @@ export async function PATCH(req: NextRequest) {
       }
 
       const normalizedEmail = sub.studentEmail.trim().toLowerCase();
+      const alreadySubmitted = (existing.submissions || []).some(
+        (s) => s.studentEmail?.trim().toLowerCase() === normalizedEmail
+      );
+      if (alreadySubmitted) {
+        return NextResponse.json(
+          { success: false, error: "Quiz already submitted. Re-submission is not allowed." },
+          { status: 400 }
+        );
+      }
       const subRow = {
         id: `sub-${quizId}-${normalizedEmail.replace(/[^a-z0-9]/g, "_")}`,
         quiz_id: quizId,
