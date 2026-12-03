@@ -20,7 +20,6 @@ import {
   X,
   Clock,
   RotateCcw,
-  Plus,
   Trash2,
   GitBranch,
   FolderGit2,
@@ -144,14 +143,6 @@ function parseProjectRequirements(raw?: string): RequirementItem[] {
   return parsed.length > 0 ? parsed : DEFAULT_REQUIREMENTS;
 }
 
-function serializeRequirements(reqs: RequirementItem[]) {
-  const clean = reqs.map((r, i) => `${i + 1}. ${r.t.trim() || "Requirement"}`).join("\n");
-  const withMarks = reqs
-    .map((r, i) => `${i + 1}. ${r.t.trim() || "Requirement"} (${Math.max(0, Number(r.m) || 0)}%)`)
-    .join("\n");
-  return { requirements: clean, requirementsContent: withMarks };
-}
-
 function normalizeGitHubHref(repoUrl: string): string {
   const trimmed = (repoUrl || "").trim();
   if (!trimmed) return "";
@@ -263,7 +254,6 @@ export default function EvaluationsAndMarksPage() {
     studentAssignments,
     evaluations: adminEvaluations,
     activeRole,
-    editProject,
     saveEvaluation,
     showToast,
   } = useAdminData();
@@ -360,6 +350,7 @@ export default function EvaluationsAndMarksPage() {
       return next;
     });
   };
+<<<<<<< HEAD
 
   const currentRunnerKey = getRunnerKey(selectedProjectId, selectedTarget);
   const currentRunner = currentRunnerKey ? runnerStates[currentRunnerKey] : undefined;
@@ -369,6 +360,8 @@ export default function EvaluationsAndMarksPage() {
   const activeContainerId = currentRunner?.activeContainerId ?? null;
   const livePreviewUrl = currentRunner?.livePreviewUrl ?? null;
   const livePreviewMode = currentRunner?.livePreviewMode ?? null;
+=======
+>>>>>>> feat-doc
 
   const checkDockerOnline = async () => {
     try {
@@ -429,6 +422,7 @@ export default function EvaluationsAndMarksPage() {
       });
     } catch {
       // ignore stop failure
+<<<<<<< HEAD
     }
   };
 
@@ -437,6 +431,10 @@ export default function EvaluationsAndMarksPage() {
       checkDockerOnline();
     }
   }, [selectedTarget, selectedProjectId]);
+=======
+    }
+  };
+>>>>>>> feat-doc
 
   useEffect(() => {
     return () => {
@@ -587,7 +585,7 @@ export default function EvaluationsAndMarksPage() {
         }
 
         const parsedReqs = parseProjectRequirements(p.requirementsContent || p.requirements);
-        const activeReqs = prevProj?.reqs && prevProj.reqs.length > 0 ? prevProj.reqs : parsedReqs;
+        const activeReqs = parsedReqs;
 
         // Hydrate saved evaluations if not yet in prevProj.res
         const mergedRes: Record<string, TargetResult> = { ...(prevProj?.res || {}) };
@@ -1016,6 +1014,21 @@ export default function EvaluationsAndMarksPage() {
     setAiEvalError(null);
   };
 
+  const currentRunnerKey = getRunnerKey(selectedProjectId, selectedTarget);
+  const currentRunner = currentRunnerKey ? runnerStates[currentRunnerKey] : undefined;
+  const isRunnerActive = currentRunner?.isRunnerActive ?? false;
+  const detectedLanguage = currentRunner?.detectedLanguage ?? null;
+  const terminalOutput = currentRunner?.terminalOutput ?? "$ \n";
+  const activeContainerId = currentRunner?.activeContainerId ?? null;
+  const livePreviewUrl = currentRunner?.livePreviewUrl ?? null;
+  const livePreviewMode = currentRunner?.livePreviewMode ?? null;
+
+  useEffect(() => {
+    if (selectedTarget || selectedProjectId) {
+      checkDockerOnline();
+    }
+  }, [selectedTarget, selectedProjectId]);
+
   // Target Total Calculation Helper
   const calculateTotalMarks = (res?: TargetResult | null): number => {
     if (!res || !res.m) return 0;
@@ -1057,10 +1070,19 @@ export default function EvaluationsAndMarksPage() {
       isRunnerActive: true,
       livePreviewUrl: null,
       livePreviewMode: null,
+<<<<<<< HEAD
       terminalOutput: "$ Checking local Docker Desktop status...\n",
     });
 
     const statusCheck = opts?.prefetchedStatus || (await checkDockerOnline());
+=======
+      terminalOutput: "$ Starting fast Docker sandbox run...\n",
+    });
+
+    const statusCheck =
+      opts?.prefetchedStatus ||
+      (dockerStatus?.online ? dockerStatus : await checkDockerOnline());
+>>>>>>> feat-doc
     if (!statusCheck?.online) {
       const offlineMsg =
         "Local Docker is currently offline. Please open Docker Desktop on your PC and try again.";
@@ -1076,7 +1098,11 @@ export default function EvaluationsAndMarksPage() {
       terminalOutput:
         `$ [Docker Desktop v${statusCheck.serverVersion || "local"}] Online.\n` +
         `$ Downloading repository & fast-detecting entrypoint for ${targetName}...\n` +
+<<<<<<< HEAD
         (statusCheck.imageReady ? "" : `$ Building local runner image with Java/C/Python/React/Next.js caches (first-time setup)...\n`),
+=======
+        (statusCheck.imageReady ? "" : `$ Building local runner image v2.0 (first-time setup)...\n`),
+>>>>>>> feat-doc
     });
 
     try {
@@ -1524,87 +1550,6 @@ export default function EvaluationsAndMarksPage() {
         succeeded > 0 ? "success" : "error"
       );
     }
-  };
-
-  // --------------------------------------------------------------------------
-  // REQUIREMENTS MANAGEMENT: EDIT, ADD, REMOVE, UPDATE WEIGHTS & PERSIST TO PROJECT
-  // --------------------------------------------------------------------------
-  const persistProjectRequirements = (sourceProjectId: string, updatedReqs: RequirementItem[]) => {
-    const serialized = serializeRequirements(updatedReqs);
-    editProject(sourceProjectId, serialized);
-    fetch("/api/projects", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        projectId: sourceProjectId,
-        requirements: serialized.requirements,
-        requirementsContent: serialized.requirementsContent,
-      }),
-    }).catch(() => {});
-  };
-
-  const handleUpdateReqTitle = (reqIdx: number, newTitle: string) => {
-    if (!currentProject || currentProject.fin) return;
-    const updatedReqs = [...currentProject.reqs];
-    updatedReqs[reqIdx] = { ...updatedReqs[reqIdx], t: newTitle };
-    setProjectsList((prev) =>
-      prev.map((p) => (p.id === currentProject.id ? { ...p, reqs: updatedReqs } : p))
-    );
-    persistProjectRequirements(currentProject.sourceProjectId, updatedReqs);
-  };
-
-  const handleUpdateReqMark = (reqIdx: number, newMark: number) => {
-    if (!currentProject || currentProject.fin) return;
-    const updatedReqs = [...currentProject.reqs];
-    updatedReqs[reqIdx] = { ...updatedReqs[reqIdx], m: newMark };
-    setProjectsList((prev) =>
-      prev.map((p) => (p.id === currentProject.id ? { ...p, reqs: updatedReqs } : p))
-    );
-    persistProjectRequirements(currentProject.sourceProjectId, updatedReqs);
-  };
-
-  const handleAddRequirement = () => {
-    if (!currentProject || currentProject.fin) return;
-    const updatedReqs = [...currentProject.reqs, { t: "New Requirement", m: 10 }];
-    setProjectsList((prev) =>
-      prev.map((p) => {
-        if (p.id === currentProject.id) {
-          const updatedRes: Record<string, TargetResult> = {};
-          Object.entries(p.res).forEach(([tKey, tVal]) => {
-            updatedRes[tKey] = {
-              ...tVal,
-              m: [...tVal.m, 0],
-              ev: [...(tVal.ev || []), "Pending re-evaluation for newly added requirement."],
-            };
-          });
-          return { ...p, reqs: updatedReqs, res: updatedRes };
-        }
-        return p;
-      })
-    );
-    persistProjectRequirements(currentProject.sourceProjectId, updatedReqs);
-  };
-
-  const handleDeleteRequirement = (reqIdx: number) => {
-    if (!currentProject || currentProject.fin || currentProject.reqs.length <= 1) return;
-    const updatedReqs = currentProject.reqs.filter((_, idx) => idx !== reqIdx);
-    setProjectsList((prev) =>
-      prev.map((p) => {
-        if (p.id === currentProject.id) {
-          const updatedRes: Record<string, TargetResult> = {};
-          Object.entries(p.res).forEach(([tKey, tVal]) => {
-            updatedRes[tKey] = {
-              ...tVal,
-              m: tVal.m.filter((_, idx) => idx !== reqIdx),
-              ev: tVal.ev ? tVal.ev.filter((_, idx) => idx !== reqIdx) : undefined,
-            };
-          });
-          return { ...p, reqs: updatedReqs, res: updatedRes };
-        }
-        return p;
-      })
-    );
-    persistProjectRequirements(currentProject.sourceProjectId, updatedReqs);
   };
 
   // --------------------------------------------------------------------------
@@ -2237,51 +2182,40 @@ export default function EvaluationsAndMarksPage() {
     const currentTotalScore = calculateTotalMarks(targetResult);
     const isGroup = Boolean(currentProject.g);
 
-    // Left Column: Requirements List
+    // Left Column: Requirements List (Read-only — managed in Projects section only)
     const leftColumn = (
       <div className="proj-card">
-        <b className="text-base text-foreground block mb-3">Requirements</b>
+        <div className="proj-row mb-3">
+          <b className="text-base text-foreground">Requirements</b>
+          <span className="proj-sp"></span>
+          <Link
+            href={`/dashboard/projects/${currentProject.sourceProjectId}`}
+            className="text-[11px] font-medium text-teal-400 hover:underline flex items-center gap-1"
+          >
+            Edit in Projects
+            <ExternalLink className="w-3 h-3" />
+          </Link>
+        </div>
 
         <div className="space-y-2">
           {currentProject.reqs.map((req, i) => (
-            <div key={i} className="proj-row">
-              <input
-                className="proj-in flex-1 text-xs py-1.5 px-2 bg-muted border border-border text-foreground rounded-[10px] focus:outline-none focus:border-accent"
-                value={req.t}
-                disabled={isReadOnly}
-                onChange={(e) => handleUpdateReqTitle(i, e.target.value)}
-              />
-              <input
-                type="number"
-                min="0"
-                max="100"
-                className="proj-in w-20 text-xs py-1.5 px-2 bg-muted border border-border text-foreground rounded-[10px] text-center font-mono focus:outline-none focus:border-accent"
-                value={req.m}
-                disabled={isReadOnly}
-                onChange={(e) => handleUpdateReqMark(i, Number(e.target.value))}
-              />
-              {!isReadOnly && currentProject.reqs.length > 1 && (
-                <button
-                  className="proj-btn py-1 px-2 text-xs hover:text-danger"
-                  onClick={() => handleDeleteRequirement(i)}
-                  title="Remove requirement"
-                >
-                  ✕
-                </button>
-              )}
+            <div
+              key={i}
+              className="proj-row py-1.5 px-2.5 bg-muted/60 border border-border rounded-[10px]"
+            >
+              <span className="flex-1 text-xs text-foreground leading-snug">
+                {i + 1}. {req.t}
+              </span>
+              <span className="w-16 text-xs font-mono text-center text-muted-foreground tabular-nums shrink-0">
+                {req.m} pts
+              </span>
             </div>
           ))}
         </div>
 
-        {!isReadOnly && (
-          <button
-            className="proj-btn text-xs mt-3 flex items-center gap-1"
-            onClick={handleAddRequirement}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add requirement
-          </button>
-        )}
+        <p className="text-[11px] text-muted-foreground mt-3">
+          Requirements can only be added, edited, or removed in the Projects section.
+        </p>
 
         <div className="proj-row mt-3 pt-2 border-t border-border">
           <b className="text-xs text-foreground">Total</b>

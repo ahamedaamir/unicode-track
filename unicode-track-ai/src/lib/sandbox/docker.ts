@@ -10,6 +10,7 @@ export const RUNNER_IMAGE_VERSION = "2.0";
 export const CONTAINER_NAME_PREFIX = "unicodetrack-eval-";
 export const MAVEN_CACHE_VOLUME = "unicodetrack-m2-cache";
 export const NPM_CACHE_VOLUME = "unicodetrack-npm-cache";
+export const NODE_MODULES_CACHE_VOLUME = "unicodetrack-nm-cache";
 
 export interface LocalDockerStatus {
   online: boolean;
@@ -169,6 +170,7 @@ export async function runDockerCliContainer(options: {
   allowNetwork?: boolean;
   mountMavenCache?: boolean;
   mountNpmCache?: boolean;
+  mountNodeModulesCache?: boolean;
   cpus?: number;
   memory?: string;
 }): Promise<{ stdout: string; stderr: string; exitCode: number; timedOut: boolean; durationSec: string }> {
@@ -191,6 +193,7 @@ export async function runDockerCliContainer(options: {
     `${mountPath}:/workspace`,
     ...(options.mountMavenCache ? ["-v", `${MAVEN_CACHE_VOLUME}:/root/.m2`] : []),
     ...(options.mountNpmCache ? ["-v", `${NPM_CACHE_VOLUME}:/root/.npm`] : []),
+    ...(options.mountNodeModulesCache ? ["-v", `${NODE_MODULES_CACHE_VOLUME}:/opt/ut-nm-cache`] : []),
     "-w",
     "/workspace",
     RUNNER_IMAGE_NAME,
@@ -257,6 +260,7 @@ export async function startDetachedDockerContainer(options: {
   shellCommand: string;
   mountMavenCache?: boolean;
   mountNpmCache?: boolean;
+  mountNodeModulesCache?: boolean;
   cpus?: number;
   memory?: string;
 }): Promise<{ hostPort: number; containerId: string }> {
@@ -277,6 +281,7 @@ export async function startDetachedDockerContainer(options: {
     `${mountPath}:/workspace`,
     ...(options.mountMavenCache ? ["-v", `${MAVEN_CACHE_VOLUME}:/root/.m2`] : []),
     ...(options.mountNpmCache ? ["-v", `${NPM_CACHE_VOLUME}:/root/.npm`] : []),
+    ...(options.mountNodeModulesCache ? ["-v", `${NODE_MODULES_CACHE_VOLUME}:/opt/ut-nm-cache`] : []),
     "-w",
     "/workspace",
     RUNNER_IMAGE_NAME,

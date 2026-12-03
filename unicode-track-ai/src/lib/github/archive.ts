@@ -106,7 +106,7 @@ export async function downloadGitHubRepoToTemp(
       const headers = url.includes("api.github.com")
         ? getGitHubHeaders()
         : { "User-Agent": "UniCodeTrack-AI-Docker-Runner" };
-      const res = await fetch(url, { headers, cache: "no-store" });
+      const res = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(12_000) });
       if (res.ok) {
         const arr = await res.arrayBuffer();
         zipBuffer = Buffer.from(arr);
@@ -125,8 +125,10 @@ export async function downloadGitHubRepoToTemp(
   const rootTmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "unicodetrack-repo-"));
   const zipPath = path.join(/* turbopackIgnore: true */ rootTmpDir, "repo.zip");
   const extractDir = path.join(/* turbopackIgnore: true */ rootTmpDir, "extracted");
-  await fs.promises.mkdir(extractDir, { recursive: true });
-  await fs.promises.writeFile(zipPath, zipBuffer);
+  await Promise.all([
+    fs.promises.mkdir(extractDir, { recursive: true }),
+    fs.promises.writeFile(zipPath, zipBuffer),
+  ]);
 
   await extractZipArchive(zipPath, extractDir);
 

@@ -49,7 +49,11 @@ async function waitForContainerHttpReady(
 
   while (Date.now() < deadline) {
     try {
+<<<<<<< HEAD
       const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
+=======
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+>>>>>>> feat-doc
       if (res.ok || res.status < 500) {
         return { ready: true, exitedEarly: false };
       }
@@ -186,7 +190,11 @@ function buildCompileAndRunCommands(
     fs.writeFileSync(path.join(/* turbopackIgnore: true */ workDir, ".ut_sources.txt"), argLines, "utf8");
 
     const seedM2 =
+<<<<<<< HEAD
       "if [ -d /opt/ut-m2-seed/repository ] && [ ! -d /root/.m2/repository/com/mysql ]; then mkdir -p /root/.m2 && cp -rn /opt/ut-m2-seed/* /root/.m2/ 2>/dev/null || true; fi";
+=======
+      "if [ -d /opt/ut-m2-seed/repository ] && [ ! -f /root/.m2/.ut_seeded ]; then mkdir -p /root/.m2 && cp -an /opt/ut-m2-seed/* /root/.m2/ 2>/dev/null || true && touch /root/.m2/.ut_seeded; fi";
+>>>>>>> feat-doc
 
     const compileCmd =
       hasPom && plan.jarFiles.length === 0
@@ -254,8 +262,15 @@ function buildCompileAndRunCommands(
     const reqTxt = filePaths.find((p) => path.posix.basename(p).toLowerCase() === "requirements.txt");
     const entryDir = path.posix.dirname(plan.entryFilePath);
     const pyPath = entryDir && entryDir !== "." ? `${appRoot}:${appRoot}/${entryDir}` : appRoot;
+<<<<<<< HEAD
     const compileCmd = reqTxt
       ? `pip install --prefer-binary -q -r ${shellQuote(`${appRoot}/${reqTxt}`)} || true`
+=======
+    const reqFull = reqTxt ? `${appRoot}/${reqTxt}` : "";
+    // Skip pip network calls completely (<100ms) if all packages in requirements.txt are already baked in the image
+    const compileCmd = reqTxt
+      ? `(python3 -c "import importlib.metadata as m, re, pathlib, sys; reqs=[re.split(r'[<>=!~;\\[]', l.strip())[0].strip().lower() for l in pathlib.Path(${JSON.stringify(reqFull)}).read_text(errors='ignore').splitlines() if l.strip() and not l.strip().startswith('#') and not l.strip().startswith('-')]; inst={d.metadata['Name'].lower() for d in m.distributions() if d.metadata.get('Name')}; missing=[r for r in reqs if r and r not in inst and r.replace('_','-') not in inst]; sys.exit(0 if not missing else 1)" || pip install --break-system-packages --prefer-binary --no-cache-dir -q -r ${shellQuote(reqFull)} || true)`
+>>>>>>> feat-doc
       : "true";
     const runCmd = `PYTHONPATH=${shellQuote(pyPath)} python3 -u ${shellQuote(`${appRoot}/${plan.entryFilePath}`)}`;
     return { compileCmd, runCmd, displayCmd: `python3 -u ${plan.entryFilePath}` };
@@ -285,9 +300,23 @@ function buildCompileAndRunCommands(
       const hasCra = Boolean(allDeps["react-scripts"]);
       const port = hasVite ? 5173 : hasNext || hasCra ? 3000 : plan.exposedPort || 3000;
 
+<<<<<<< HEAD
       const seedNpm =
         "if [ -d /opt/ut-npm-cache/_cacache ] && [ ! -d /root/.npm/_cacache ]; then mkdir -p /root/.npm && cp -rn /opt/ut-npm-cache/* /root/.npm/ 2>/dev/null || true; fi";
       const compileCmd = `${seedNpm} && cd ${shellQuote(appDir)} && npm install --cache /root/.npm --prefer-offline --no-audit --no-fund --progress=false`;
+=======
+      const compileCmd =
+        `cd ${shellQuote(appDir)} && ` +
+        `mkdir -p /opt/ut-nm-cache && ` +
+        `DEP_HASH=$( (sha256sum package-lock.json 2>/dev/null || sha256sum package.json 2>/dev/null || echo fallback) | sha256sum | cut -d' ' -f1 ) && ` +
+        `if [ -d "/opt/ut-nm-cache/$DEP_HASH/node_modules" ] && [ -f "/opt/ut-nm-cache/$DEP_HASH/.ready" ]; then ` +
+        `rm -rf node_modules && cp -a "/opt/ut-nm-cache/$DEP_HASH/node_modules" ./node_modules; ` +
+        `else ` +
+        `if [ -d /opt/ut-npm-cache/_cacache ] && [ ! -f /root/.npm/.ut_seeded ]; then mkdir -p /root/.npm && cp -an /opt/ut-npm-cache/* /root/.npm/ 2>/dev/null || true && touch /root/.npm/.ut_seeded; fi && ` +
+        `npm install --cache /root/.npm --prefer-offline --no-audit --no-fund --progress=false --maxsockets=8 && ` +
+        `((if [ -d node_modules ] && [ ! -f "/opt/ut-nm-cache/$DEP_HASH/.ready" ]; then TMP_NM="/opt/ut-nm-cache/\${DEP_HASH}_tmp_$$" && mkdir -p "$TMP_NM" && cp -a node_modules "$TMP_NM/node_modules" && touch "$TMP_NM/.ready" && rm -rf "/opt/ut-nm-cache/$DEP_HASH" && mv "$TMP_NM" "/opt/ut-nm-cache/$DEP_HASH"; fi) || true); ` +
+        `fi`;
+>>>>>>> feat-doc
       let runCmd = `cd ${shellQuote(appDir)} && PORT=${port} HOST=0.0.0.0 npm start`;
       let displayRun = "npm start";
 
@@ -352,6 +381,7 @@ function buildCompileAndRunCommands(
 }
 
 export async function POST(req: NextRequest) {
+  const reqStartHr = process.hrtime.bigint();
   let workspaceCleanup: (() => Promise<void>) | null = null;
   let keepWorkspace = false;
 
@@ -454,10 +484,12 @@ export async function POST(req: NextRequest) {
         allowNetwork: plan.needsDatabase || isMaven || isNodeOrWeb || plan.language === "python",
         mountMavenCache: isMaven,
         mountNpmCache: isNodeOrWeb,
-        cpus: isMaven || isNodeOrWeb ? 2 : 1,
-        memory: isMaven || isNodeOrWeb ? "2048m" : "768m",
+        mountNodeModulesCache: isNodeOrWeb,
+        cpus: isMaven || isNodeOrWeb ? 4 : 1,
+        memory: isMaven || isNodeOrWeb ? "3072m" : "768m",
       });
 
+      const totalElapsedSec = (Number(process.hrtime.bigint() - reqStartHr) / 1e9).toFixed(2);
       return NextResponse.json({
         success: execRes.exitCode === 0,
         mode: "cli",
@@ -467,7 +499,7 @@ export async function POST(req: NextRequest) {
         stdout: execRes.stdout,
         stderr: execRes.stderr,
         exitCode: execRes.exitCode,
-        executionTimeSeconds: execRes.durationSec,
+        executionTimeSeconds: totalElapsedSec,
       });
     }
 
@@ -544,6 +576,7 @@ tail -f /tmp/app.log
         stderr: "",
       }));
 
+      const totalElapsedSec = (Number(process.hrtime.bigint() - reqStartHr) / 1e9).toFixed(2);
       return NextResponse.json({
         success: true,
         mode: "gui",
@@ -554,6 +587,7 @@ tail -f /tmp/app.log
         command: displayCmd,
         stdout: logOut.stdout || "GUI desktop session active in noVNC.",
         stderr: logOut.stderr || "",
+        executionTimeSeconds: totalElapsedSec,
       });
     }
 
@@ -573,8 +607,9 @@ ${runCmd}
       shellCommand: webScript,
       mountMavenCache: isMaven,
       mountNpmCache: isNodeOrWeb,
-      cpus: isNodeOrWeb ? 2 : 1.5,
-      memory: isNodeOrWeb ? "2048m" : "1024m",
+      mountNodeModulesCache: isNodeOrWeb,
+      cpus: isNodeOrWeb ? 4 : 1.5,
+      memory: isNodeOrWeb ? "3072m" : "1024m",
     });
 
     const { ready: webReady, exitedEarly } = await waitForContainerHttpReady(
@@ -615,6 +650,7 @@ ${runCmd}
       stderr: "",
     }));
 
+    const totalElapsedSec = (Number(process.hrtime.bigint() - reqStartHr) / 1e9).toFixed(2);
     return NextResponse.json({
       success: true,
       mode: "web",
@@ -625,6 +661,7 @@ ${runCmd}
       command: displayCmd,
       stdout: webLogs.stdout || `Web server listening inside Docker on http://localhost:${hostPort}`,
       stderr: webLogs.stderr || "",
+      executionTimeSeconds: totalElapsedSec,
     });
   } catch (err: any) {
     console.error("Docker run API error:", err);
