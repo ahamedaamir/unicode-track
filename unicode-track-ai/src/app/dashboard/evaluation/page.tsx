@@ -1828,58 +1828,10 @@ export default function EvaluationsAndMarksPage() {
     const currentTotalScore = calculateTotalMarks(targetResult);
     const isGroup = Boolean(currentProject.g);
 
-    // Left Column: Requirements List (Read-only — managed in Projects section only)
-    const leftColumn = (
-      <div className="proj-card">
-        <div className="proj-row mb-3">
-          <b className="text-base text-foreground">Requirements</b>
-          <span className="proj-sp"></span>
-          <Link
-            href={`/dashboard/projects/${currentProject.sourceProjectId}`}
-            className="text-[11px] font-medium text-teal-400 hover:underline flex items-center gap-1"
-          >
-            Edit in Projects
-            <ExternalLink className="w-3 h-3" />
-          </Link>
-        </div>
-
-        <div className="space-y-2">
-          {currentProject.reqs.map((req, i) => (
-            <div
-              key={i}
-              className="proj-row py-1.5 px-2.5 bg-muted/60 border border-border rounded-[10px]"
-            >
-              <span className="flex-1 text-xs text-foreground leading-snug">
-                {i + 1}. {req.t}
-              </span>
-              <span className="w-16 text-xs font-mono text-center text-muted-foreground tabular-nums shrink-0">
-                {req.m} pts
-              </span>
-            </div>
-          ))}
-        </div>
-
-        <p className="text-[11px] text-muted-foreground mt-3">
-          Requirements can only be added, edited, or removed in the Projects section.
-        </p>
-
-        <div className="proj-row mt-3 pt-2 border-t border-border">
-          <b className="text-xs text-foreground">Total</b>
-          <span className="proj-sp"></span>
-          <b
-            className="text-sm font-mono tabular-nums"
-            style={{ color: totalRequirementMarks === 100 ? "var(--success)" : "var(--warning)" }}
-          >
-            {totalRequirementMarks} / 100
-          </b>
-        </div>
-      </div>
-    );
-
-    // Right Column: Evaluation
+    // Full-Width Evaluation (Gemini AI) Card (Requirements managed in Projects section)
     const rightColumn = (
-      <div className="proj-card">
-        <div className="proj-row mb-3">
+      <div className="proj-card w-full">
+        <div className="proj-row mb-4">
           <b className="text-base text-foreground">Evaluation (Gemini AI)</b>
           <span className="proj-sp"></span>
           {targetResult && (
@@ -1915,46 +1867,48 @@ export default function EvaluationsAndMarksPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-border text-muted-foreground">
-                  <th className="py-2 px-1">Requirement</th>
-                  <th className="py-2 px-1 text-center">Mark</th>
-                  <th className="py-2 px-1">Gemini AI Evidence</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {currentProject.reqs.map((req, i) => (
-                  <tr key={i}>
-                    <td className="py-2 px-1 font-semibold text-foreground">{req.t}</td>
-                    <td className="py-2 px-1 text-center whitespace-nowrap">
-                      <input
-                        type="number"
-                        min="0"
-                        max={req.m}
-                        value={targetResult.m[i] ?? 0}
-                        disabled={isReadOnly}
-                        onChange={(e) => handleUpdateTargetScore(i, Number(e.target.value))}
-                        className="w-14 p-1 border border-border rounded-[10px] bg-muted text-foreground text-center font-mono text-xs focus:border-accent focus:outline-none"
-                      />{" "}
-                      <span className="text-muted-foreground text-xs font-mono">/ {req.m}</span>
-                    </td>
-                    <td className="py-2 px-1 text-muted-foreground text-[11px] font-mono">
-                      {targetResult.ev?.[i] || "Checked against submitted repository artifacts."}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground">
+                    <th className="py-2.5 px-3 w-[28%]">Requirement</th>
+                    <th className="py-2.5 px-3 text-center w-36">Mark</th>
+                    <th className="py-2.5 px-3">Gemini AI Evidence</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {currentProject.reqs.map((req, i) => (
+                    <tr key={i}>
+                      <td className="py-3 px-3 font-semibold text-foreground align-top">{req.t}</td>
+                      <td className="py-3 px-3 text-center whitespace-nowrap align-top">
+                        <input
+                          type="number"
+                          min="0"
+                          max={req.m}
+                          value={targetResult.m[i] ?? 0}
+                          disabled={isReadOnly}
+                          onChange={(e) => handleUpdateTargetScore(i, Number(e.target.value))}
+                          className="w-16 p-1.5 border border-border rounded-[10px] bg-muted text-foreground text-center font-mono text-xs focus:border-accent focus:outline-none"
+                        />{" "}
+                        <span className="text-muted-foreground text-xs font-mono">/ {req.m}</span>
+                      </td>
+                      <td className="py-3 px-3 text-muted-foreground text-xs leading-relaxed font-mono">
+                        {targetResult.ev?.[i] || "Checked against submitted repository artifacts."}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
             <div>
-              <b className="text-xs text-foreground block mb-1">Project Summary</b>
+              <b className="text-xs text-foreground block mb-1.5">Project Summary</b>
               <textarea
-                rows={3}
+                rows={5}
                 value={targetResult.sum}
                 disabled={isReadOnly}
                 onChange={(e) => handleUpdateTargetSummary(e.target.value)}
-                className="w-full p-2.5 border border-border rounded-[10px] bg-muted text-xs text-foreground leading-relaxed font-sans focus:outline-none focus:border-accent"
+                className="w-full p-3 border border-border rounded-[10px] bg-muted text-xs text-foreground leading-relaxed font-sans focus:outline-none focus:border-accent"
               />
             </div>
 
@@ -2420,10 +2374,9 @@ export default function EvaluationsAndMarksPage() {
           </div>
         </div>
 
-        {/* 6. Two Columns: Requirements & AI Evaluation Grading */}
+        {/* 6. Full-Width AI Evaluation Grading */}
         <div className="proj-sec">Grading & Pedagogical Evaluation</div>
-        <div className="proj-two mb-4">
-          {leftColumn}
+        <div className="mb-4 w-full">
           {rightColumn}
         </div>
 
