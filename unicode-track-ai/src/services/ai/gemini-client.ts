@@ -29,14 +29,14 @@ export function createGeminiClient(): GoogleGenAI | null {
  * Active 3.x models are tried first so keys without legacy 1.5/2.x access succeed immediately.
  */
 const ACTIVE_MODELS = [
-  "gemini-3.5-flash",
   "gemini-3.5-flash-lite",
-  "gemini-3.1-flash-lite",
-  "gemini-3.6-flash",
-  "gemini-3.7-flash",
+  "gemini-3-flash-preview",
   "gemini-3.8-flash",
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
+  "gemini-3.5-flash",
+  "gemini-3.7-flash",
+  "gemini-3.6-flash",
+  "gemini-3.1-flash-lite-preview",
+  "gemini-flash-latest",
 ];
 
 export interface GenerateGeminiOptions {
@@ -83,8 +83,9 @@ export async function callLiveGemini(
   }
 
   const candidateModels = options.models?.length ? options.models : ACTIVE_MODELS;
-  const timeoutMs = options.timeoutMs ?? 20_000;
+  const timeoutMs = options.timeoutMs ?? 25_000;
   let lastError: any = null;
+  let firstNonNotFoundError: any = null;
 
   for (const model of candidateModels) {
     try {
@@ -107,9 +108,13 @@ export async function callLiveGemini(
       }
     } catch (err: any) {
       lastError = err;
-      console.warn(`[Gemini AI] Model ${model} returned: ${err?.message || err}. Retrying with next active model...`);
+      const msg = String(err?.message || err);
+      if (!firstNonNotFoundError && !msg.includes("404") && !msg.includes("NOT_FOUND")) {
+        firstNonNotFoundError = err;
+      }
+      console.warn(`[Gemini AI] Model ${model} returned: ${msg}. Retrying with next active model...`);
     }
   }
 
-  throw lastError || new Error("Failed to generate content with available AI models.");
+  throw firstNonNotFoundError || lastError || new Error("Failed to generate content with available AI models.");
 }

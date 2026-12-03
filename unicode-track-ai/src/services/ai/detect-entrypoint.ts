@@ -312,8 +312,8 @@ Return STRICTLY valid JSON:
     const res = await callLiveGemini({
       contents: prompt,
       config: { responseMimeType: "application/json" },
-      timeoutMs: 4500,
-      models: ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-3.5-flash"],
+      timeoutMs: 6000,
+      models: ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.8-flash"],
     });
 
     const clean = (res.text || "")
