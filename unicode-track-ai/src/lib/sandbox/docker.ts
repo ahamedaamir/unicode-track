@@ -6,9 +6,11 @@ import fs from "fs";
 const execFileAsync = promisify(execFile);
 
 export const RUNNER_IMAGE_NAME = "unicodetrack-runner:latest";
+export const RUNNER_IMAGE_VERSION = "2.0";
 export const CONTAINER_NAME_PREFIX = "unicodetrack-eval-";
 export const MAVEN_CACHE_VOLUME = "unicodetrack-m2-cache";
 export const NPM_CACHE_VOLUME = "unicodetrack-npm-cache";
+export const NODE_MODULES_CACHE_VOLUME = "unicodetrack-nm-cache";
 
 export interface LocalDockerStatus {
   online: boolean;
@@ -38,11 +40,15 @@ export async function checkLocalDockerStatus(): Promise<LocalDockerStatus> {
 
     let imageReady = false;
     try {
-      await execFileAsync("docker", ["image", "inspect", RUNNER_IMAGE_NAME], {
-        timeout: 3000,
-        windowsHide: true,
-      });
-      imageReady = true;
+      const { stdout: verOut } = await execFileAsync(
+        "docker",
+        ["image", "inspect", RUNNER_IMAGE_NAME, "--format", '{{ index .Config.Labels "org.unicodetrack.runner.version" }}'],
+        {
+          timeout: 3000,
+          windowsHide: true,
+        }
+      );
+      imageReady = verOut.trim() === RUNNER_IMAGE_VERSION;
     } catch {
       imageReady = false;
     }
@@ -53,7 +59,7 @@ export async function checkLocalDockerStatus(): Promise<LocalDockerStatus> {
       imageReady,
       message: imageReady
         ? `Local Docker Desktop v${serverVersion} is online.`
-        : `Local Docker Desktop v${serverVersion} is online (runner image will build on first run).`,
+        : `Local Docker Desktop v${serverVersion} is online (runner image v${RUNNER_IMAGE_VERSION} will build on first run).`,
     };
   } catch {
     return {
@@ -69,13 +75,19 @@ export async function checkLocalDockerStatus(): Promise<LocalDockerStatus> {
  */
 export async function ensureRunnerImage(): Promise<void> {
   try {
-    await execFileAsync("docker", ["image", "inspect", RUNNER_IMAGE_NAME], {
-      timeout: 3000,
-      windowsHide: true,
-    });
-    return;
+    const { stdout: verOut } = await execFileAsync(
+      "docker",
+      ["image", "inspect", RUNNER_IMAGE_NAME, "--format", '{{ index .Config.Labels "org.unicodetrack.runner.version" }}'],
+      {
+        timeout: 3000,
+        windowsHide: true,
+      }
+    );
+    if (verOut.trim() === RUNNER_IMAGE_VERSION) {
+      return;
+    }
   } catch {
-    // Build image from docker/runner.Dockerfile
+    // Build/upgrade image from docker/runner.Dockerfile
   }
 
   const dockerDir = path.resolve(process.cwd(), "docker");
@@ -88,7 +100,7 @@ export async function ensureRunnerImage(): Promise<void> {
     "docker",
     ["build", "-t", RUNNER_IMAGE_NAME, "-f", dockerfilePath, dockerDir],
     {
-      timeout: 300_000,
+      timeout: 600_000,
       maxBuffer: 10 * 1024 * 1024,
       windowsHide: true,
     }
@@ -158,6 +170,7 @@ export async function runDockerCliContainer(options: {
   allowNetwork?: boolean;
   mountMavenCache?: boolean;
   mountNpmCache?: boolean;
+  mountNodeModulesCache?: boolean;
   cpus?: number;
   memory?: string;
 }): Promise<{ stdout: string; stderr: string; exitCode: number; timedOut: boolean; durationSec: string }> {
@@ -180,6 +193,7 @@ export async function runDockerCliContainer(options: {
     `${mountPath}:/workspace`,
     ...(options.mountMavenCache ? ["-v", `${MAVEN_CACHE_VOLUME}:/root/.m2`] : []),
     ...(options.mountNpmCache ? ["-v", `${NPM_CACHE_VOLUME}:/root/.npm`] : []),
+    ...(options.mountNodeModulesCache ? ["-v", `${NODE_MODULES_CACHE_VOLUME}:/opt/ut-nm-cache`] : []),
     "-w",
     "/workspace",
     RUNNER_IMAGE_NAME,
@@ -246,6 +260,7 @@ export async function startDetachedDockerContainer(options: {
   shellCommand: string;
   mountMavenCache?: boolean;
   mountNpmCache?: boolean;
+  mountNodeModulesCache?: boolean;
   cpus?: number;
   memory?: string;
 }): Promise<{ hostPort: number; containerId: string }> {
@@ -266,6 +281,7 @@ export async function startDetachedDockerContainer(options: {
     `${mountPath}:/workspace`,
     ...(options.mountMavenCache ? ["-v", `${MAVEN_CACHE_VOLUME}:/root/.m2`] : []),
     ...(options.mountNpmCache ? ["-v", `${NPM_CACHE_VOLUME}:/root/.npm`] : []),
+    ...(options.mountNodeModulesCache ? ["-v", `${NODE_MODULES_CACHE_VOLUME}:/opt/ut-nm-cache`] : []),
     "-w",
     "/workspace",
     RUNNER_IMAGE_NAME,

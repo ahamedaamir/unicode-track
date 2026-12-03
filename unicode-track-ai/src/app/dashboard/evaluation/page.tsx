@@ -20,7 +20,6 @@ import {
   X,
   Clock,
   RotateCcw,
-  Plus,
   Trash2,
   GitBranch,
   FolderGit2,
@@ -144,14 +143,6 @@ function parseProjectRequirements(raw?: string): RequirementItem[] {
   return parsed.length > 0 ? parsed : DEFAULT_REQUIREMENTS;
 }
 
-function serializeRequirements(reqs: RequirementItem[]) {
-  const clean = reqs.map((r, i) => `${i + 1}. ${r.t.trim() || "Requirement"}`).join("\n");
-  const withMarks = reqs
-    .map((r, i) => `${i + 1}. ${r.t.trim() || "Requirement"} (${Math.max(0, Number(r.m) || 0)}%)`)
-    .join("\n");
-  return { requirements: clean, requirementsContent: withMarks };
-}
-
 function normalizeGitHubHref(repoUrl: string): string {
   const trimmed = (repoUrl || "").trim();
   if (!trimmed) return "";
@@ -263,7 +254,6 @@ export default function EvaluationsAndMarksPage() {
     studentAssignments,
     evaluations: adminEvaluations,
     activeRole,
-    editProject,
     saveEvaluation,
     showToast,
   } = useAdminData();
@@ -314,19 +304,52 @@ export default function EvaluationsAndMarksPage() {
     };
   }, []);
 
-  // AI Auto-Detect & Local Docker Runner State
-  const [isRunnerActive, setIsRunnerActive] = useState<boolean>(false);
-  const [detectedLanguage, setDetectedLanguage] = useState<string | null>(null);
-  const [terminalOutput, setTerminalOutput] = useState<string>("$ \n");
+  // AI Auto-Detect & Concurrent Local Docker Runner State (keyed per projectId::targetName)
+  interface TargetRunnerState {
+    isRunnerActive: boolean;
+    detectedLanguage: string | null;
+    terminalOutput: string;
+    activeContainerId: string | null;
+    livePreviewUrl: string | null;
+    livePreviewMode: "gui" | "web" | "cli" | null;
+  }
+
+  const [runnerStates, setRunnerStates] = useState<Record<string, TargetRunnerState>>({});
+  const runnerStatesRef = React.useRef<Record<string, TargetRunnerState>>({});
+  const [isBatchRunningDocker, setIsBatchRunningDocker] = useState<boolean>(false);
+  const [dockerBatchProgress, setDockerBatchProgress] = useState<{
+    started: number;
+    completed: number;
+    total: number;
+  } | null>(null);
+  const dockerBatchCancelRef = React.useRef<boolean>(false);
+
   const [dockerStatus, setDockerStatus] = useState<{
     online: boolean;
     serverVersion?: string;
     imageReady?: boolean;
     message: string;
   } | null>(null);
-  const [activeContainerId, setActiveContainerId] = useState<string | null>(null);
-  const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(null);
-  const [livePreviewMode, setLivePreviewMode] = useState<"gui" | "web" | "cli" | null>(null);
+
+  const getRunnerKey = (pid?: string | null, tgt?: string | null) =>
+    pid && tgt ? `${pid}::${tgt}` : "";
+
+  const updateRunnerState = (key: string, patch: Partial<TargetRunnerState>) => {
+    if (!key) return;
+    setRunnerStates((prev) => {
+      const existing: TargetRunnerState = prev[key] || {
+        isRunnerActive: false,
+        detectedLanguage: null,
+        terminalOutput: "$ \n",
+        activeContainerId: null,
+        livePreviewUrl: null,
+        livePreviewMode: null,
+      };
+      const next = { ...prev, [key]: { ...existing, ...patch } };
+      runnerStatesRef.current = next;
+      return next;
+    });
+  };
 
   const checkDockerOnline = async () => {
     try {
@@ -345,12 +368,14 @@ export default function EvaluationsAndMarksPage() {
     }
   };
 
-  const stopActiveDockerContainer = async (targetContainerId?: string | null) => {
-    const cid = targetContainerId ?? activeContainerId;
+  const stopTargetContainer = async (targetKey: string, explicitContainerId?: string | null) => {
+    const cid = explicitContainerId ?? runnerStatesRef.current[targetKey]?.activeContainerId;
     if (!cid) return;
-    setActiveContainerId(null);
-    setLivePreviewUrl(null);
-    setLivePreviewMode(null);
+    updateRunnerState(targetKey, {
+      activeContainerId: null,
+      livePreviewUrl: null,
+      livePreviewMode: null,
+    });
     try {
       await fetch("/api/docker/stop", {
         method: "POST",
@@ -362,24 +387,45 @@ export default function EvaluationsAndMarksPage() {
     }
   };
 
-  useEffect(() => {
-    if (selectedTarget) {
-      checkDockerOnline();
+  const stopAllDockerContainers = async () => {
+    dockerBatchCancelRef.current = true;
+    setRunnerStates((prev) => {
+      const next: Record<string, TargetRunnerState> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        next[k] = {
+          ...v,
+          activeContainerId: null,
+          livePreviewUrl: null,
+          livePreviewMode: null,
+        };
+      }
+      runnerStatesRef.current = next;
+      return next;
+    });
+    try {
+      await fetch("/api/docker/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stopAll: true }),
+      });
+    } catch {
+      // ignore stop failure
     }
-  }, [selectedTarget]);
+  };
 
   useEffect(() => {
     return () => {
-      if (activeContainerId) {
+      const hasAnyRunning = Object.values(runnerStatesRef.current).some((s) => Boolean(s.activeContainerId));
+      if (hasAnyRunning) {
         fetch("/api/docker/stop", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ containerId: activeContainerId }),
+          body: JSON.stringify({ stopAll: true }),
           keepalive: true,
         }).catch(() => {});
       }
     };
-  }, [activeContainerId]);
+  }, []);
 
   // AI Evaluation Loading & Error State
   const [isLoadingAi, setIsLoadingAi] = useState<boolean>(false);
@@ -516,7 +562,7 @@ export default function EvaluationsAndMarksPage() {
         }
 
         const parsedReqs = parseProjectRequirements(p.requirementsContent || p.requirements);
-        const activeReqs = prevProj?.reqs && prevProj.reqs.length > 0 ? prevProj.reqs : parsedReqs;
+        const activeReqs = parsedReqs;
 
         // Hydrate saved evaluations if not yet in prevProj.res
         const mergedRes: Record<string, TargetResult> = { ...(prevProj?.res || {}) };
@@ -941,12 +987,24 @@ export default function EvaluationsAndMarksPage() {
     setActiveFileIndex(0);
     setExpandedFolders({});
     setFileFilterQuery("");
-    stopActiveDockerContainer();
-    setIsRunnerActive(false);
-    setDetectedLanguage(null);
+    // Keep concurrent Docker containers & logs alive while switching between groups
     setAiEvalError(null);
-    setTerminalOutput("$ \n");
   };
+
+  const currentRunnerKey = getRunnerKey(selectedProjectId, selectedTarget);
+  const currentRunner = currentRunnerKey ? runnerStates[currentRunnerKey] : undefined;
+  const isRunnerActive = currentRunner?.isRunnerActive ?? false;
+  const detectedLanguage = currentRunner?.detectedLanguage ?? null;
+  const terminalOutput = currentRunner?.terminalOutput ?? "$ \n";
+  const activeContainerId = currentRunner?.activeContainerId ?? null;
+  const livePreviewUrl = currentRunner?.livePreviewUrl ?? null;
+  const livePreviewMode = currentRunner?.livePreviewMode ?? null;
+
+  useEffect(() => {
+    if (selectedTarget || selectedProjectId) {
+      checkDockerOnline();
+    }
+  }, [selectedTarget, selectedProjectId]);
 
   // Target Total Calculation Helper
   const calculateTotalMarks = (res?: TargetResult | null): number => {
@@ -960,46 +1018,68 @@ export default function EvaluationsAndMarksPage() {
   };
 
   // --------------------------------------------------------------------------
-  // GEMINI AI AUTO-DETECT + LOCAL DOCKER SANDBOX RUNNER (CLI / GUI / WEB)
+  // GEMINI AI AUTO-DETECT + CONCURRENT LOCAL DOCKER SANDBOX RUNNER (CLI / GUI / WEB)
   // --------------------------------------------------------------------------
-  const runProjectWithAiAutoDetect = async () => {
-    if (!currentProject || !currentTargetData) return;
+  const runDockerForTarget = async (
+    proj: EvaluationProject,
+    targetName: string,
+    opts?: {
+      prefetchedStatus?: { online: boolean; serverVersion?: string; imageReady?: boolean };
+      prefetchedBranch?: string;
+      prefetchedFiles?: { name: string; content: string }[];
+    }
+  ) => {
+    const key = getRunnerKey(proj.id, targetName);
+    const targetData = proj.targetsData[targetName];
+    if (!targetData) return;
 
-    if (!currentTargetData.repoUrl && displayedFiles.length === 0) {
-      setTerminalOutput("$ No GitHub repository has been submitted by this student/group yet.\n");
+    const fallbackFiles = opts?.prefetchedFiles || [];
+    if (!targetData.repoUrl && fallbackFiles.length === 0) {
+      updateRunnerState(key, {
+        terminalOutput: "$ No GitHub repository has been submitted by this student/group yet.\n",
+      });
       return;
     }
 
-    setIsRunnerActive(true);
-    setLivePreviewUrl(null);
-    setLivePreviewMode(null);
-    setTerminalOutput("$ Checking local Docker Desktop status...\n");
+    const previousContainerId = runnerStatesRef.current[key]?.activeContainerId || null;
 
-    const statusCheck = await checkDockerOnline();
+    updateRunnerState(key, {
+      isRunnerActive: true,
+      livePreviewUrl: null,
+      livePreviewMode: null,
+      terminalOutput: "$ Starting fast Docker sandbox run...\n",
+    });
+
+    const statusCheck =
+      opts?.prefetchedStatus ||
+      (dockerStatus?.online ? dockerStatus : await checkDockerOnline());
     if (!statusCheck?.online) {
       const offlineMsg =
         "Local Docker is currently offline. Please open Docker Desktop on your PC and try again.";
-      setTerminalOutput(`$ [DOCKER OFFLINE]\n${offlineMsg}\n`);
+      updateRunnerState(key, {
+        isRunnerActive: false,
+        terminalOutput: `$ [DOCKER OFFLINE]\n${offlineMsg}\n`,
+      });
       showToast("Local Docker is currently offline", "error");
-      setIsRunnerActive(false);
       return;
     }
 
-    setTerminalOutput(
-      `$ [Docker Desktop v${statusCheck.serverVersion || "local"}] Online.\n` +
-        `$ Downloading full repository & inspecting entrypoint with Gemini AI...\n` +
-        (statusCheck.imageReady ? "" : `$ Building local runner image (first-time setup)...\n`)
-    );
+    updateRunnerState(key, {
+      terminalOutput:
+        `$ [Docker Desktop v${statusCheck.serverVersion || "local"}] Online.\n` +
+        `$ Downloading repository & fast-detecting entrypoint for ${targetName}...\n` +
+        (statusCheck.imageReady ? "" : `$ Building local runner image v2.0 (first-time setup)...\n`),
+    });
 
     try {
       const res = await fetch("/api/docker/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          repoUrl: currentTargetData.repoUrl || undefined,
-          branch: activeLiveRepo?.activeBranch || activeLiveRepo?.defaultBranch,
-          previousContainerId: activeContainerId,
-          files: !currentTargetData.repoUrl ? displayedFiles.map((f) => ({ name: f.path || f.name, content: f.code })) : undefined,
+          repoUrl: targetData.repoUrl || undefined,
+          branch: opts?.prefetchedBranch,
+          previousContainerId,
+          files: !targetData.repoUrl ? fallbackFiles : undefined,
         }),
       });
 
@@ -1011,21 +1091,22 @@ export default function EvaluationsAndMarksPage() {
           imageReady: false,
           message: "Local Docker is currently offline. Please open Docker Desktop to run projects.",
         });
-        setTerminalOutput("$ [DOCKER OFFLINE]\nLocal Docker is currently offline. Please open Docker Desktop on your PC.\n");
+        updateRunnerState(key, {
+          isRunnerActive: false,
+          terminalOutput: "$ [DOCKER OFFLINE]\nLocal Docker is currently offline. Please open Docker Desktop on your PC.\n",
+        });
         showToast("Local Docker is currently offline", "error");
         return;
       }
 
       const plan = data.plan;
-      if (plan) {
-        const modeBadge = plan.runtimeMode ? ` (${String(plan.runtimeMode).toUpperCase()})` : "";
-        setDetectedLanguage(`${String(plan.language || "Detected").toUpperCase()}${modeBadge}`);
-      }
+      const modeBadge = plan?.runtimeMode ? ` (${String(plan.runtimeMode).toUpperCase()})` : "";
+      const langLabel = plan ? `${String(plan.language || "Detected").toUpperCase()}${modeBadge}` : null;
 
       let output =
         `$ [Docker Sandbox]: v${statusCheck.serverVersion || "local"}\n` +
         (plan
-          ? `$ [Gemini AI Entrypoint]: ${plan.entrypoint} (root: ${plan.sourceRoot}, mode: ${plan.runtimeMode}${
+          ? `$ [Entrypoint]: ${plan.entrypoint} (root: ${plan.sourceRoot}, mode: ${plan.runtimeMode}${
               plan.needsDatabase ? ", DB: MariaDB" : ""
             })\n` + `$ [Reason]: ${plan.reason}\n`
           : "") +
@@ -1033,21 +1114,40 @@ export default function EvaluationsAndMarksPage() {
 
       if (data.status === "build_timeout") {
         output += `[BUILD TIMEOUT]\n${[data.stdout, data.stderr || data.error].filter(Boolean).join("\n") || "Build exceeded time limit inside container."}\n`;
+        updateRunnerState(key, {
+          detectedLanguage: langLabel,
+          activeContainerId: null,
+          terminalOutput: output,
+        });
       } else if (data.status === "compilation_error") {
         output += `[COMPILATION ERROR]\n${[data.stdout, data.stderr || data.error].filter(Boolean).join("\n") || "Compilation failed."}\n`;
+        updateRunnerState(key, {
+          detectedLanguage: langLabel,
+          activeContainerId: null,
+          terminalOutput: output,
+        });
       } else if (!res.ok || !data.success) {
         output += `[EXECUTION ERROR]\n${data.error || data.stderr || "Execution failed inside Docker."}\n`;
         if (data.stdout) output += `\n[STDOUT]\n${data.stdout}\n`;
+        updateRunnerState(key, {
+          detectedLanguage: langLabel,
+          activeContainerId: null,
+          terminalOutput: output,
+        });
       } else if (data.mode === "gui" || data.mode === "web") {
-        setActiveContainerId(data.containerId || null);
-        setLivePreviewUrl(data.previewUrl || null);
-        setLivePreviewMode(data.mode);
         output +=
           data.mode === "gui"
-            ? `[GUI LIVE IN CHROME] Rendering interactive desktop window via noVNC (${data.previewUrl}).\n`
-            : `[WEB APP LIVE] Running server inside Docker (${data.previewUrl}).\n`;
+            ? `[GUI LIVE IN CHROME] Rendering interactive desktop window via noVNC (${data.previewUrl}) in ${data.executionTimeSeconds || "0.00"}s.\n`
+            : `[WEB APP LIVE] Running server inside Docker (${data.previewUrl}) in ${data.executionTimeSeconds || "0.00"}s.\n`;
         if (data.stdout) output += `\n${data.stdout}\n`;
         if (data.stderr) output += `\n[STDERR]\n${data.stderr}\n`;
+        updateRunnerState(key, {
+          detectedLanguage: langLabel,
+          activeContainerId: data.containerId || null,
+          livePreviewUrl: data.previewUrl || null,
+          livePreviewMode: data.mode,
+          terminalOutput: output,
+        });
       } else {
         if (data.stdout) {
           output += data.stdout;
@@ -1059,14 +1159,75 @@ export default function EvaluationsAndMarksPage() {
         output += `\n[Container exited with status ${data.exitCode ?? 0} in ${
           data.executionTimeSeconds || "0.00"
         }s]`;
+        updateRunnerState(key, {
+          detectedLanguage: langLabel,
+          activeContainerId: null,
+          terminalOutput: output,
+        });
       }
-
-      setTerminalOutput(output);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Docker execution failure occurred.";
-      setTerminalOutput(`$ [DOCKER RUN ERROR]\n${msg}\n`);
+      updateRunnerState(key, {
+        terminalOutput: `$ [DOCKER RUN ERROR]\n${msg}\n`,
+      });
     } finally {
-      setIsRunnerActive(false);
+      updateRunnerState(key, { isRunnerActive: false });
+    }
+  };
+
+  const runProjectWithAiAutoDetect = async () => {
+    if (!currentProject || !selectedTarget || !currentTargetData) return;
+    await runDockerForTarget(currentProject, selectedTarget, {
+      prefetchedBranch: activeLiveRepo?.activeBranch || activeLiveRepo?.defaultBranch,
+      prefetchedFiles: !currentTargetData.repoUrl
+        ? displayedFiles.map((f) => ({ name: f.path || f.name, content: f.code }))
+        : undefined,
+    });
+  };
+
+  const runBatchDockerProjects = async (proj: EvaluationProject) => {
+    const targetsWithRepos = proj.tg.filter((t) => Boolean(proj.targetsData[t]?.repoUrl));
+    if (targetsWithRepos.length === 0) {
+      showToast("No GitHub repositories are submitted in this project yet.", "error");
+      return;
+    }
+
+    const statusCheck = await checkDockerOnline();
+    if (!statusCheck?.online) {
+      showToast("Local Docker is currently offline. Open Docker Desktop first.", "error");
+      return;
+    }
+
+    dockerBatchCancelRef.current = false;
+    setIsBatchRunningDocker(true);
+    setDockerBatchProgress({ started: 0, completed: 0, total: targetsWithRepos.length });
+
+    let nextIdx = 0;
+    let startedCount = 0;
+    let completedCount = 0;
+    const CONCURRENCY = Math.min(3, targetsWithRepos.length);
+
+    const worker = async () => {
+      while (!dockerBatchCancelRef.current) {
+        const idx = nextIdx++;
+        if (idx >= targetsWithRepos.length) break;
+        const targetName = targetsWithRepos[idx];
+        startedCount += 1;
+        setDockerBatchProgress({ started: startedCount, completed: completedCount, total: targetsWithRepos.length });
+        await runDockerForTarget(proj, targetName, { prefetchedStatus: statusCheck });
+        completedCount += 1;
+        setDockerBatchProgress({ started: startedCount, completed: completedCount, total: targetsWithRepos.length });
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
+      if (!dockerBatchCancelRef.current) {
+        showToast(`Started Docker sandbox runs for ${targetsWithRepos.length} submissions!`, "success");
+      }
+    } finally {
+      setIsBatchRunningDocker(false);
+      setDockerBatchProgress(null);
     }
   };
 
@@ -1355,87 +1516,6 @@ export default function EvaluationsAndMarksPage() {
         succeeded > 0 ? "success" : "error"
       );
     }
-  };
-
-  // --------------------------------------------------------------------------
-  // REQUIREMENTS MANAGEMENT: EDIT, ADD, REMOVE, UPDATE WEIGHTS & PERSIST TO PROJECT
-  // --------------------------------------------------------------------------
-  const persistProjectRequirements = (sourceProjectId: string, updatedReqs: RequirementItem[]) => {
-    const serialized = serializeRequirements(updatedReqs);
-    editProject(sourceProjectId, serialized);
-    fetch("/api/projects", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        projectId: sourceProjectId,
-        requirements: serialized.requirements,
-        requirementsContent: serialized.requirementsContent,
-      }),
-    }).catch(() => {});
-  };
-
-  const handleUpdateReqTitle = (reqIdx: number, newTitle: string) => {
-    if (!currentProject || currentProject.fin) return;
-    const updatedReqs = [...currentProject.reqs];
-    updatedReqs[reqIdx] = { ...updatedReqs[reqIdx], t: newTitle };
-    setProjectsList((prev) =>
-      prev.map((p) => (p.id === currentProject.id ? { ...p, reqs: updatedReqs } : p))
-    );
-    persistProjectRequirements(currentProject.sourceProjectId, updatedReqs);
-  };
-
-  const handleUpdateReqMark = (reqIdx: number, newMark: number) => {
-    if (!currentProject || currentProject.fin) return;
-    const updatedReqs = [...currentProject.reqs];
-    updatedReqs[reqIdx] = { ...updatedReqs[reqIdx], m: newMark };
-    setProjectsList((prev) =>
-      prev.map((p) => (p.id === currentProject.id ? { ...p, reqs: updatedReqs } : p))
-    );
-    persistProjectRequirements(currentProject.sourceProjectId, updatedReqs);
-  };
-
-  const handleAddRequirement = () => {
-    if (!currentProject || currentProject.fin) return;
-    const updatedReqs = [...currentProject.reqs, { t: "New Requirement", m: 10 }];
-    setProjectsList((prev) =>
-      prev.map((p) => {
-        if (p.id === currentProject.id) {
-          const updatedRes: Record<string, TargetResult> = {};
-          Object.entries(p.res).forEach(([tKey, tVal]) => {
-            updatedRes[tKey] = {
-              ...tVal,
-              m: [...tVal.m, 0],
-              ev: [...(tVal.ev || []), "Pending re-evaluation for newly added requirement."],
-            };
-          });
-          return { ...p, reqs: updatedReqs, res: updatedRes };
-        }
-        return p;
-      })
-    );
-    persistProjectRequirements(currentProject.sourceProjectId, updatedReqs);
-  };
-
-  const handleDeleteRequirement = (reqIdx: number) => {
-    if (!currentProject || currentProject.fin || currentProject.reqs.length <= 1) return;
-    const updatedReqs = currentProject.reqs.filter((_, idx) => idx !== reqIdx);
-    setProjectsList((prev) =>
-      prev.map((p) => {
-        if (p.id === currentProject.id) {
-          const updatedRes: Record<string, TargetResult> = {};
-          Object.entries(p.res).forEach(([tKey, tVal]) => {
-            updatedRes[tKey] = {
-              ...tVal,
-              m: tVal.m.filter((_, idx) => idx !== reqIdx),
-              ev: tVal.ev ? tVal.ev.filter((_, idx) => idx !== reqIdx) : undefined,
-            };
-          });
-          return { ...p, reqs: updatedReqs, res: updatedRes };
-        }
-        return p;
-      })
-    );
-    persistProjectRequirements(currentProject.sourceProjectId, updatedReqs);
   };
 
   // --------------------------------------------------------------------------
@@ -1803,7 +1883,34 @@ export default function EvaluationsAndMarksPage() {
               Download PDF
             </button>
           ) : (
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {isBatchRunningDocker && dockerBatchProgress ? (
+                <>
+                  <span className="text-xs font-mono text-emerald-400 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                    <span className="sp2"></span>
+                    Running Docker ({dockerBatchProgress.completed}/{dockerBatchProgress.total})…
+                  </span>
+                  <button
+                    className="proj-btn text-xs text-red-300 border-red-500/30"
+                    onClick={() => {
+                      dockerBatchCancelRef.current = true;
+                    }}
+                  >
+                    Stop Batch
+                  </button>
+                </>
+              ) : (
+                <button
+                  className="proj-btn flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={totalCount === 0}
+                  onClick={() => runBatchDockerProjects(currentProject)}
+                  title="Compile and launch all submitted repos concurrently in separate Docker containers"
+                >
+                  <Play className="w-3.5 h-3.5 text-emerald-400" />
+                  Run All Repos in Docker
+                </button>
+              )}
+
               {isBatchEvaluating && batchProgress ? (
                 <>
                   <span className="text-xs font-mono text-teal-400 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-teal-500/10 border border-teal-500/20">
@@ -1842,11 +1949,81 @@ export default function EvaluationsAndMarksPage() {
           )}
         </div>
 
+        {/* Active Concurrent Docker Containers Bar */}
+        {(() => {
+          const liveEntries = currentProject.tg
+            .map((targetName) => ({
+              targetName,
+              key: getRunnerKey(currentProject.id, targetName),
+              state: runnerStates[getRunnerKey(currentProject.id, targetName)],
+            }))
+            .filter((entry) => entry.state?.activeContainerId || entry.state?.isRunnerActive);
+
+          if (liveEntries.length === 0) return null;
+
+          return (
+            <div className="proj-card mb-4 flex items-center justify-between gap-3 flex-wrap border-emerald-500/30 bg-emerald-950/20">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5 mr-1">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  Live Docker Containers ({liveEntries.length}):
+                </span>
+                {liveEntries.map(({ targetName, key, state }) => (
+                  <div
+                    key={key}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-background/80 border border-border text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => navigateTo({ tgt: targetName })}
+                      className="font-semibold text-white hover:text-teal-300 transition-colors"
+                    >
+                      {targetName}
+                    </button>
+                    {state?.isRunnerActive ? (
+                      <span className="text-[10px] text-amber-300 font-mono">Starting…</span>
+                    ) : state?.livePreviewUrl ? (
+                      <a
+                        href={state.livePreviewUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] font-mono text-emerald-400 hover:underline flex items-center gap-0.5"
+                      >
+                        Open
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    ) : null}
+                    {state?.activeContainerId && (
+                      <button
+                        type="button"
+                        onClick={() => stopTargetContainer(key, state.activeContainerId)}
+                        className="text-red-300 hover:text-red-200 ml-0.5"
+                        title={`Stop ${targetName} container`}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={stopAllDockerContainers}
+                className="proj-btn text-xs text-red-300 border-red-500/30 shrink-0"
+              >
+                Stop All Containers
+              </button>
+            </div>
+          );
+        })()}
+
         {/* Targets Grid */}
         <div className="proj-grid">
           {currentProject.tg.map((targetName) => {
             const targetResult = currentProject.res[targetName];
             const targetInfo = currentProject.targetsData[targetName];
+            const runnerKey = getRunnerKey(currentProject.id, targetName);
+            const targetRunner = runnerStates[runnerKey];
             const isEvaluated = Boolean(targetResult);
             const isCurrentlyEvaluating =
               isBatchEvaluating && batchProgress?.currentTarget === targetName;
@@ -1856,7 +2033,11 @@ export default function EvaluationsAndMarksPage() {
               <div
                 key={targetName}
                 className={`proj-card proj-tile ${
-                  isCurrentlyEvaluating ? "border-teal-400/50 bg-teal-500/5" : ""
+                  isCurrentlyEvaluating
+                    ? "border-teal-400/50 bg-teal-500/5"
+                    : targetRunner?.activeContainerId
+                    ? "border-emerald-400/40 bg-emerald-500/5"
+                    : ""
                 }`}
                 onClick={() => navigateTo({ tgt: targetName })}
               >
@@ -1879,10 +2060,58 @@ export default function EvaluationsAndMarksPage() {
                     {isEvaluated ? "Evaluated" : "Pending"}
                   </span>
                 )}
+                {targetRunner?.isRunnerActive && (
+                  <span className="proj-tag inline-flex items-center gap-1 ml-1 text-amber-300 border-amber-500/30 bg-amber-500/10">
+                    <span className="sp2"></span>
+                    Starting Docker…
+                  </span>
+                )}
+                {!targetRunner?.isRunnerActive && targetRunner?.activeContainerId && (
+                  <span className="proj-tag ok inline-flex items-center gap-1 ml-1">
+                    Live ({(targetRunner.livePreviewMode || "app").toUpperCase()})
+                  </span>
+                )}
                 {targetInfo?.repoUrl && (
                   <span className="text-[11px] font-mono text-teal-400 block mt-1.5 truncate">
                     {formatRepoDisplay(targetInfo.repoUrl)}
                   </span>
+                )}
+                {targetInfo?.repoUrl && (
+                  <div
+                    className="flex items-center gap-1.5 mt-2 flex-wrap"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {!targetRunner?.isRunnerActive && !targetRunner?.activeContainerId && (
+                      <button
+                        type="button"
+                        onClick={() => runDockerForTarget(currentProject, targetName)}
+                        className="px-2 py-0.5 rounded bg-muted hover:bg-muted/80 border border-border text-[11px] text-foreground flex items-center gap-1"
+                      >
+                        <Play className="w-2.5 h-2.5 text-emerald-400" />
+                        Run Docker
+                      </button>
+                    )}
+                    {targetRunner?.livePreviewUrl && (
+                      <a
+                        href={targetRunner.livePreviewUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-[11px] text-emerald-300 flex items-center gap-1"
+                      >
+                        Open App
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    )}
+                    {targetRunner?.activeContainerId && (
+                      <button
+                        type="button"
+                        onClick={() => stopTargetContainer(runnerKey, targetRunner.activeContainerId)}
+                        className="px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-[11px] text-red-300"
+                      >
+                        Stop
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             );
@@ -1919,69 +2148,10 @@ export default function EvaluationsAndMarksPage() {
     const currentTotalScore = calculateTotalMarks(targetResult);
     const isGroup = Boolean(currentProject.g);
 
-    // Left Column: Requirements List
-    const leftColumn = (
-      <div className="proj-card">
-        <b className="text-base text-foreground block mb-3">Requirements</b>
-
-        <div className="space-y-2">
-          {currentProject.reqs.map((req, i) => (
-            <div key={i} className="proj-row">
-              <input
-                className="proj-in flex-1 text-xs py-1.5 px-2 bg-muted border border-border text-foreground rounded-[10px] focus:outline-none focus:border-accent"
-                value={req.t}
-                disabled={isReadOnly}
-                onChange={(e) => handleUpdateReqTitle(i, e.target.value)}
-              />
-              <input
-                type="number"
-                min="0"
-                max="100"
-                className="proj-in w-20 text-xs py-1.5 px-2 bg-muted border border-border text-foreground rounded-[10px] text-center font-mono focus:outline-none focus:border-accent"
-                value={req.m}
-                disabled={isReadOnly}
-                onChange={(e) => handleUpdateReqMark(i, Number(e.target.value))}
-              />
-              {!isReadOnly && currentProject.reqs.length > 1 && (
-                <button
-                  className="proj-btn py-1 px-2 text-xs hover:text-danger"
-                  onClick={() => handleDeleteRequirement(i)}
-                  title="Remove requirement"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-
-        {!isReadOnly && (
-          <button
-            className="proj-btn text-xs mt-3 flex items-center gap-1"
-            onClick={handleAddRequirement}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add requirement
-          </button>
-        )}
-
-        <div className="proj-row mt-3 pt-2 border-t border-border">
-          <b className="text-xs text-foreground">Total</b>
-          <span className="proj-sp"></span>
-          <b
-            className="text-sm font-mono tabular-nums"
-            style={{ color: totalRequirementMarks === 100 ? "var(--success)" : "var(--warning)" }}
-          >
-            {totalRequirementMarks} / 100
-          </b>
-        </div>
-      </div>
-    );
-
-    // Right Column: Evaluation
+    // Full-Width Evaluation (Gemini AI) Card (Requirements managed in Projects section)
     const rightColumn = (
-      <div className="proj-card">
-        <div className="proj-row mb-3">
+      <div className="proj-card w-full">
+        <div className="proj-row mb-4">
           <b className="text-base text-foreground">Evaluation (Gemini AI)</b>
           <span className="proj-sp"></span>
           {targetResult && (
@@ -2017,46 +2187,48 @@ export default function EvaluationsAndMarksPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-border text-muted-foreground">
-                  <th className="py-2 px-1">Requirement</th>
-                  <th className="py-2 px-1 text-center">Mark</th>
-                  <th className="py-2 px-1">Gemini AI Evidence</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {currentProject.reqs.map((req, i) => (
-                  <tr key={i}>
-                    <td className="py-2 px-1 font-semibold text-foreground">{req.t}</td>
-                    <td className="py-2 px-1 text-center whitespace-nowrap">
-                      <input
-                        type="number"
-                        min="0"
-                        max={req.m}
-                        value={targetResult.m[i] ?? 0}
-                        disabled={isReadOnly}
-                        onChange={(e) => handleUpdateTargetScore(i, Number(e.target.value))}
-                        className="w-14 p-1 border border-border rounded-[10px] bg-muted text-foreground text-center font-mono text-xs focus:border-accent focus:outline-none"
-                      />{" "}
-                      <span className="text-muted-foreground text-xs font-mono">/ {req.m}</span>
-                    </td>
-                    <td className="py-2 px-1 text-muted-foreground text-[11px] font-mono">
-                      {targetResult.ev?.[i] || "Checked against submitted repository artifacts."}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground">
+                    <th className="py-2.5 px-3 w-[28%]">Requirement</th>
+                    <th className="py-2.5 px-3 text-center w-36">Mark</th>
+                    <th className="py-2.5 px-3">Gemini AI Evidence</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {currentProject.reqs.map((req, i) => (
+                    <tr key={i}>
+                      <td className="py-3 px-3 font-semibold text-foreground align-top">{req.t}</td>
+                      <td className="py-3 px-3 text-center whitespace-nowrap align-top">
+                        <input
+                          type="number"
+                          min="0"
+                          max={req.m}
+                          value={targetResult.m[i] ?? 0}
+                          disabled={isReadOnly}
+                          onChange={(e) => handleUpdateTargetScore(i, Number(e.target.value))}
+                          className="w-16 p-1.5 border border-border rounded-[10px] bg-muted text-foreground text-center font-mono text-xs focus:border-accent focus:outline-none"
+                        />{" "}
+                        <span className="text-muted-foreground text-xs font-mono">/ {req.m}</span>
+                      </td>
+                      <td className="py-3 px-3 text-muted-foreground text-xs leading-relaxed font-mono">
+                        {targetResult.ev?.[i] || "Checked against submitted repository artifacts."}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
             <div>
-              <b className="text-xs text-foreground block mb-1">Project Summary</b>
+              <b className="text-xs text-foreground block mb-1.5">Project Summary</b>
               <textarea
-                rows={3}
+                rows={5}
                 value={targetResult.sum}
                 disabled={isReadOnly}
                 onChange={(e) => handleUpdateTargetSummary(e.target.value)}
-                className="w-full p-2.5 border border-border rounded-[10px] bg-muted text-xs text-foreground leading-relaxed font-sans focus:outline-none focus:border-accent"
+                className="w-full p-3 border border-border rounded-[10px] bg-muted text-xs text-foreground leading-relaxed font-sans focus:outline-none focus:border-accent"
               />
             </div>
 
@@ -2470,7 +2642,7 @@ export default function EvaluationsAndMarksPage() {
                   </a>
                   <button
                     type="button"
-                    onClick={() => stopActiveDockerContainer()}
+                    onClick={() => stopTargetContainer(currentRunnerKey)}
                     className="px-2.5 py-1 rounded-md bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 text-red-300 font-medium"
                   >
                     Stop Container
@@ -2485,6 +2657,73 @@ export default function EvaluationsAndMarksPage() {
               />
             </div>
           )}
+
+          {/* Switcher for other concurrently running group containers */}
+          {(() => {
+            const otherRunning = currentProject.tg
+              .map((t) => ({
+                targetName: t,
+                key: getRunnerKey(currentProject.id, t),
+                state: runnerStates[getRunnerKey(currentProject.id, t)],
+              }))
+              .filter(
+                (entry) =>
+                  entry.targetName !== selectedTarget &&
+                  (entry.state?.activeContainerId || entry.state?.isRunnerActive)
+              );
+
+            if (otherRunning.length === 0) return null;
+
+            return (
+              <div className="p-2.5 rounded-lg bg-emerald-950/20 border border-emerald-500/25 flex items-center justify-between gap-2 flex-wrap text-xs">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-emerald-300 font-semibold mr-1">
+                    Other Live Containers ({otherRunning.length}):
+                  </span>
+                  {otherRunning.map(({ targetName, key, state }) => (
+                    <span
+                      key={key}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-background/80 border border-border"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => navigateTo({ tgt: targetName })}
+                        className="font-semibold text-white hover:text-teal-300"
+                      >
+                        {targetName}
+                      </button>
+                      {state?.livePreviewUrl && (
+                        <a
+                          href={state.livePreviewUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-emerald-400 hover:underline font-mono"
+                        >
+                          Open
+                        </a>
+                      )}
+                      {state?.activeContainerId && (
+                        <button
+                          type="button"
+                          onClick={() => stopTargetContainer(key, state.activeContainerId)}
+                          className="text-red-300 hover:text-red-200"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={stopAllDockerContainers}
+                  className="px-2 py-1 rounded bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300"
+                >
+                  Stop All
+                </button>
+              </div>
+            );
+          })()}
 
           <pre
             className="proj-pre rounded-lg overflow-auto"
@@ -2506,7 +2745,7 @@ export default function EvaluationsAndMarksPage() {
             </button>
             <button
               className="proj-btn"
-              onClick={() => setTerminalOutput("$ \n")}
+              onClick={() => updateRunnerState(currentRunnerKey, { terminalOutput: "$ \n" })}
             >
               Clear Console
             </button>
@@ -2514,18 +2753,26 @@ export default function EvaluationsAndMarksPage() {
               <button
                 type="button"
                 className="proj-btn text-red-300 border-red-500/30"
-                onClick={() => stopActiveDockerContainer()}
+                onClick={() => stopTargetContainer(currentRunnerKey)}
               >
                 Stop Running App
+              </button>
+            )}
+            {Object.values(runnerStates).some((s) => Boolean(s.activeContainerId)) && (
+              <button
+                type="button"
+                className="proj-btn text-red-300 border-red-500/30"
+                onClick={stopAllDockerContainers}
+              >
+                Stop All Containers
               </button>
             )}
           </div>
         </div>
 
-        {/* 6. Two Columns: Requirements & AI Evaluation Grading */}
+        {/* 6. Full-Width AI Evaluation Grading */}
         <div className="proj-sec">Grading & Pedagogical Evaluation</div>
-        <div className="proj-two mb-4">
-          {leftColumn}
+        <div className="mb-4 w-full">
           {rightColumn}
         </div>
 
