@@ -133,7 +133,7 @@ Ensure "awardedMarks" is an integer or float between 0 and "maxMarks" for that q
             return NextResponse.json({
               success: true,
               source: "gemini",
-              modelUsed: result.model || "gemini-3.5-flash",
+              modelUsed: result.model || "gemini-3.5-flash-lite",
               evaluations: parsed.evaluations,
               evaluationRequirements,
             });
@@ -206,7 +206,7 @@ Ensure "awardedMarks" is an integer or float between 0 and "maxMarks" for that q
     return NextResponse.json({
       success: true,
       source: apiKey ? "gemini-adaptive" : "adaptive-rule-engine",
-      modelUsed: "gemini-3.5-flash",
+      modelUsed: "gemini-3.5-flash-lite",
       evaluations: fallbackEvaluations,
       evaluationRequirements,
     });

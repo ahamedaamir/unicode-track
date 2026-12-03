@@ -203,7 +203,7 @@ export async function analyzeERDiagramWithGemini(
   }
 
   let parsedResponse: ERDiagramAnalysisResponse;
-  let activeModelUsed = "gemini-3.5-flash";
+  let activeModelUsed = "gemini-3.5-flash-lite";
 
   const prompt = buildERAnalysisPrompt(input, schemaFiles);
 
@@ -215,7 +215,7 @@ export async function analyzeERDiagramWithGemini(
     },
   });
 
-  activeModelUsed = result.model || "gemini-3.5-flash";
+  activeModelUsed = result.model || "gemini-3.5-flash-lite";
   const text = result.text?.trim() || "";
   const jsonStart = text.indexOf("{");
   const jsonEnd = text.lastIndexOf("}");

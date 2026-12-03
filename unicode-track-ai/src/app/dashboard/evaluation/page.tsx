@@ -32,6 +32,10 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { useAdminData } from "@/context/AdminDataContext";
+import {
+  SimilarityIntegrityPanel,
+  SimilarityReportData,
+} from "@/components/evaluation/SimilarityIntegrityPanel";
 
 // Batches list matching prototype
 const BATCHES = ["1.1", "1.2", "2.1", "2.2", "3.1", "3.2", "4.1", "4.2"] as const;
@@ -440,6 +444,11 @@ export default function EvaluationsAndMarksPage() {
     failed: number;
   } | null>(null);
   const batchCancelRef = React.useRef<boolean>(false);
+
+  // Cross-Group Similarity & AI Integrity Check State
+  const [similarityReports, setSimilarityReports] = useState<Record<string, SimilarityReportData>>({});
+  const [isCheckingSimilarity, setIsCheckingSimilarity] = useState<boolean>(false);
+  const [similarityError, setSimilarityError] = useState<string | null>(null);
 
   // Projects State
   const [projectsList, setProjectsList] = useState<EvaluationProject[]>([]);
@@ -1381,7 +1390,7 @@ export default function EvaluationsAndMarksPage() {
       totalScore,
       maxScore: totalMax,
       percentage: Math.round((totalScore / totalMax) * 100),
-      aiModel: evalData.modelUsed || "gemini-3.5-flash",
+      aiModel: evalData.modelUsed || "gemini-3.5-flash-lite",
       summary: aiSummary,
       lecturerComments: aiSummary,
       criterionScores: project.reqs.map((r, i) => ({
@@ -1567,6 +1576,53 @@ export default function EvaluationsAndMarksPage() {
         return p;
       })
     );
+  };
+
+  // --------------------------------------------------------------------------
+  // CROSS-GROUP SIMILARITY & AI INTEGRITY CHECKER
+  // --------------------------------------------------------------------------
+  const runSimilarityCheck = async (project: EvaluationProject) => {
+    const targetsWithRepos = project.tg
+      .map((t) => ({
+        targetName: t,
+        repoUrl: project.targetsData[t]?.repoUrl || "",
+      }))
+      .filter((t) => Boolean(t.repoUrl));
+
+    if (targetsWithRepos.length === 0) {
+      showToast("No GitHub repositories have been submitted in this project yet.", "error");
+      return;
+    }
+
+    setIsCheckingSimilarity(true);
+    setSimilarityError(null);
+    try {
+      const res = await fetch("/api/ai/check-similarity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "project",
+          projectTitle: project.t,
+          targets: targetsWithRepos,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to complete similarity and integrity check.");
+      }
+
+      setSimilarityReports((prev) => ({
+        ...prev,
+        [project.id]: data as SimilarityReportData,
+      }));
+      showToast(`Analyzed ${data.analyzedCount} repository submission(s) for similarity & AI integrity.`, "success");
+    } catch (err: any) {
+      const msg = err?.message || "Failed to run cross-group similarity check.";
+      setSimilarityError(msg);
+      showToast(msg, "error");
+    } finally {
+      setIsCheckingSimilarity(false);
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -1875,15 +1931,36 @@ export default function EvaluationsAndMarksPage() {
           </div>
 
           {currentProject.fin ? (
-            <button
-              className="proj-btn flex items-center gap-1.5"
-              onClick={() => generateAndDownloadPdf(currentProject)}
-            >
-              <Download className="w-3.5 h-3.5" />
-              Download PDF
-            </button>
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <button
+                className="proj-btn flex items-center gap-1.5 disabled:opacity-50"
+                disabled={isCheckingSimilarity}
+                onClick={() => runSimilarityCheck(currentProject)}
+                title="Compare GitHub code across groups and analyze commit/AI integrity with Viva questions"
+              >
+                <ShieldAlert className={`w-3.5 h-3.5 text-amber-400 ${isCheckingSimilarity ? "animate-pulse" : ""}`} />
+                {isCheckingSimilarity ? "Checking Similarity…" : "Similarity & AI Check"}
+              </button>
+              <button
+                className="proj-btn flex items-center gap-1.5"
+                onClick={() => generateAndDownloadPdf(currentProject)}
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download PDF
+              </button>
+            </div>
           ) : (
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <button
+                className="proj-btn flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={totalCount === 0 || isCheckingSimilarity}
+                onClick={() => runSimilarityCheck(currentProject)}
+                title="Compare submitted GitHub repos across groups and generate AI integrity & Viva report"
+              >
+                <ShieldAlert className={`w-3.5 h-3.5 text-amber-400 ${isCheckingSimilarity ? "animate-pulse" : ""}`} />
+                {isCheckingSimilarity ? "Checking…" : "Similarity & AI"}
+              </button>
+
               {isBatchRunningDocker && dockerBatchProgress ? (
                 <>
                   <span className="text-xs font-mono text-emerald-400 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
@@ -2017,6 +2094,29 @@ export default function EvaluationsAndMarksPage() {
           );
         })()}
 
+        {/* Cross-Group Similarity & AI Integrity Panel */}
+        {similarityError && (
+          <div className="mb-4 p-3 rounded-lg bg-red-950/40 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+            <span>{similarityError}</span>
+          </div>
+        )}
+
+        {similarityReports[currentProject.id] && (
+          <SimilarityIntegrityPanel
+            report={similarityReports[currentProject.id]}
+            entityLabel={targetLabel.replace(/s$/i, "")}
+            onSelectEntity={(name) => navigateTo({ tgt: name })}
+            onClose={() =>
+              setSimilarityReports((prev) => {
+                const copy = { ...prev };
+                delete copy[currentProject.id];
+                return copy;
+              })
+            }
+          />
+        )}
+
         {/* Targets Grid */}
         <div className="proj-grid">
           {currentProject.tg.map((targetName) => {
@@ -2024,6 +2124,11 @@ export default function EvaluationsAndMarksPage() {
             const targetInfo = currentProject.targetsData[targetName];
             const runnerKey = getRunnerKey(currentProject.id, targetName);
             const targetRunner = runnerStates[runnerKey];
+            const activeReport = similarityReports[currentProject.id];
+            const targetTopPair = activeReport?.pairwiseMatches.find(
+              (p) => (p.entityA === targetName || p.entityB === targetName) && p.overallSimilarity >= 25
+            );
+            const targetProfile = activeReport?.integrityProfiles.find((p) => p.targetName === targetName);
             const isEvaluated = Boolean(targetResult);
             const isCurrentlyEvaluating =
               isBatchEvaluating && batchProgress?.currentTarget === targetName;
@@ -2069,6 +2174,22 @@ export default function EvaluationsAndMarksPage() {
                 {!targetRunner?.isRunnerActive && targetRunner?.activeContainerId && (
                   <span className="proj-tag ok inline-flex items-center gap-1 ml-1">
                     Live ({(targetRunner.livePreviewMode || "app").toUpperCase()})
+                  </span>
+                )}
+                {targetTopPair && (
+                  <span
+                    className={`proj-tag inline-flex items-center gap-1 ml-1 ${
+                      targetTopPair.overallSimilarity >= 60
+                        ? "no"
+                        : "text-amber-300 border-amber-500/30 bg-amber-500/10"
+                    }`}
+                  >
+                    Sim {targetTopPair.overallSimilarity}%
+                  </span>
+                )}
+                {targetProfile && targetProfile.riskLevel === "high" && (
+                  <span className="proj-tag no inline-flex items-center gap-1 ml-1">
+                    High Risk
                   </span>
                 )}
                 {targetInfo?.repoUrl && (

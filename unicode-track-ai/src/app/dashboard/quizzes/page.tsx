@@ -46,6 +46,10 @@ import { useAdminData } from "@/context/AdminDataContext";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import {
+  SimilarityIntegrityPanel,
+  SimilarityReportData,
+} from "@/components/evaluation/SimilarityIntegrityPanel";
 
 export interface QuizQuestion {
   id: string;
@@ -356,6 +360,11 @@ function QuizzesContent() {
   const [terminalInput, setTerminalInput] = useState<string>("");
   const [isTerminalRunning, setIsTerminalRunning] = useState<boolean>(false);
   const terminalBottomRef = useRef<HTMLDivElement | null>(null);
+
+  // Quiz Similarity & AI Integrity Check State
+  const [quizSimilarityReports, setQuizSimilarityReports] = useState<Record<string, SimilarityReportData>>({});
+  const [isCheckingQuizSimilarity, setIsCheckingQuizSimilarity] = useState<boolean>(false);
+  const [quizSimilarityError, setQuizSimilarityError] = useState<string | null>(null);
 
   const inFlightMutationsRef = useRef<number>(0);
   const viewRef = useRef(view);
@@ -1681,6 +1690,49 @@ function QuizzesContent() {
     if (formQuestions.length <= 1) return;
     const updated = formQuestions.filter((_, i) => i !== idx).map((q, i) => ({ ...q, questionNumber: i + 1 }));
     setFormQuestions(updated);
+  };
+
+  const handleCheckQuizSimilarity = async (quiz: QuizItem) => {
+    if (!quiz.submissions.length) {
+      setToastMessage("No student submissions available to check.");
+      return;
+    }
+
+    setIsCheckingQuizSimilarity(true);
+    setQuizSimilarityError(null);
+    try {
+      const res = await fetch("/api/ai/check-similarity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "quiz",
+          quizTitle: quiz.title,
+          language: quiz.questions[0]?.language || "c",
+          submissions: quiz.submissions.map((s) => ({
+            studentId: s.studentId,
+            studentName: s.studentName,
+            autoSubmitted: Boolean(s.autoSubmitted),
+            answers: s.answers,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to analyze quiz similarity & AI integrity.");
+      }
+
+      setQuizSimilarityReports((prev) => ({
+        ...prev,
+        [quiz.id]: data as SimilarityReportData,
+      }));
+      setToastMessage(`Checked ${data.analyzedCount} student submission(s) for similarity & AI integrity.`);
+    } catch (err: any) {
+      const msg = err?.message || "Failed to check quiz similarity.";
+      setQuizSimilarityError(msg);
+      setToastMessage(msg);
+    } finally {
+      setIsCheckingQuizSimilarity(false);
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -3300,16 +3352,51 @@ function QuizzesContent() {
               </p>
             </div>
 
-            <Button
-              onClick={() => handleExportPdf(activeQuiz)}
-              variant="outline"
-              size="sm"
-              icon={<Download className="w-3.5 h-3.5" />}
-              className="text-xs"
-            >
-              Download as PDF
-            </Button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button
+                onClick={() => handleCheckQuizSimilarity(activeQuiz)}
+                variant="outline"
+                size="sm"
+                disabled={!activeQuiz.submissions.length || isCheckingQuizSimilarity}
+                icon={<ShieldAlert className={`w-3.5 h-3.5 text-amber-400 ${isCheckingQuizSimilarity ? "animate-pulse" : ""}`} />}
+                className="text-xs"
+              >
+                {isCheckingQuizSimilarity ? "Checking Similarity…" : "Check Similarity & AI"}
+              </Button>
+              <Button
+                onClick={() => handleExportPdf(activeQuiz)}
+                variant="outline"
+                size="sm"
+                icon={<Download className="w-3.5 h-3.5" />}
+                className="text-xs"
+              >
+                Download as PDF
+              </Button>
+            </div>
           </div>
+
+          {quizSimilarityError && (
+            <div className="mx-5 mt-4 p-3 rounded-lg bg-red-950/40 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+              <span>{quizSimilarityError}</span>
+            </div>
+          )}
+
+          {quizSimilarityReports[activeQuiz.id] && (
+            <div className="px-5 pt-4">
+              <SimilarityIntegrityPanel
+                report={quizSimilarityReports[activeQuiz.id]}
+                entityLabel="Student"
+                onClose={() =>
+                  setQuizSimilarityReports((prev) => {
+                    const copy = { ...prev };
+                    delete copy[activeQuiz.id];
+                    return copy;
+                  })
+                }
+              />
+            </div>
+          )}
 
           {activeQuiz.submissions.length === 0 ? (
             <div className="p-8 text-center text-muted-foreground space-y-2">

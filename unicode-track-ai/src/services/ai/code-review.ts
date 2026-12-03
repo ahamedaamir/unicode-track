@@ -219,7 +219,7 @@ export async function evaluateProjectCodeWithGemini(
     generalSuggestions: string[];
   };
 
-  let activeModelUsed = "gemini-3.5-flash";
+  let activeModelUsed = "gemini-3.5-flash-lite";
 
   const prompt = buildCodeReviewPrompt(input, sourceFiles);
 
@@ -231,7 +231,7 @@ export async function evaluateProjectCodeWithGemini(
     },
   });
 
-  activeModelUsed = result.model || "gemini-3.5-flash";
+  activeModelUsed = result.model || "gemini-3.5-flash-lite";
   const text = result.text?.trim() || "";
   const jsonStart = text.indexOf("{");
   const jsonEnd = text.lastIndexOf("}");

@@ -154,7 +154,7 @@ Do NOT include markdown fences outside the JSON object.`;
             return NextResponse.json({
               success: true,
               source: "gemini",
-              modelUsed: result.model || "gemini-3.5-flash",
+              modelUsed: result.model || "gemini-3.5-flash-lite",
               topic: parsed.topic || file.name.replace(/\.[^/.]+$/, "").replace(/[_-]/g, " "),
               questions: orderedQuestions,
               pageCount,

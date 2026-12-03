@@ -359,6 +359,7 @@ Return ONLY valid JSON.`;
     config: {
       responseMimeType: "application/json",
     },
+    timeoutMs: 35_000,
   });
 
   if (!result || !result.text) {
