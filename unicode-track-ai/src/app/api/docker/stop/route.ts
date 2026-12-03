@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { stopSandboxContainer } from "@/lib/sandbox/docker";
+import { cleanupOldEvalContainers, stopSandboxContainer } from "@/lib/sandbox/docker";
 
 const globalCleanupMap: Map<string, () => Promise<void>> =
   (globalThis as any).__unicodeTrackContainerCleanups ||
@@ -8,6 +8,15 @@ const globalCleanupMap: Map<string, () => Promise<void>> =
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
+
+    if (body?.stopAll) {
+      await cleanupOldEvalContainers();
+      const pending = Array.from(globalCleanupMap.entries());
+      globalCleanupMap.clear();
+      await Promise.allSettled(pending.map(([, cleanup]) => cleanup()));
+      return NextResponse.json({ success: true, stoppedAll: true });
+    }
+
     const containerId = String(body?.containerId || "").trim();
     if (!containerId) {
       return NextResponse.json({ success: false, error: "containerId is required." }, { status: 400 });

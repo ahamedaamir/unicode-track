@@ -6,7 +6,6 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import {
   checkLocalDockerStatus,
-  cleanupOldEvalContainers,
   CONTAINER_NAME_PREFIX,
   ensureRunnerImage,
   runDockerCliContainer,
@@ -27,21 +26,56 @@ function shellQuote(val: string): string {
   return `'${val.replace(/'/g, `'\\''`)}'`;
 }
 
-async function waitForHttpReady(url: string, timeoutMs = 15_000, probeTimeoutMs = 2500): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(probeTimeoutMs) });
-      if (res.ok || res.status < 500) return true;
-    } catch {
-      // retry
-    }
-    await new Promise((r) => setTimeout(r, 500));
+async function isContainerRunning(containerName: string): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync(
+      "docker",
+      ["inspect", "-f", "{{.State.Running}}", containerName],
+      { timeout: 2500, windowsHide: true }
+    );
+    return stdout.trim() === "true";
+  } catch {
+    return false;
   }
-  return false;
 }
 
-async function findReferencedDbInfo(workDir: string, filePaths: string[]): Promise<{ dbNames: string[]; users: Array<{ user: string; pass: string }> }> {
+async function waitForContainerHttpReady(
+  containerName: string,
+  url: string,
+  timeoutMs = 55_000
+): Promise<{ ready: boolean; exitedEarly: boolean }> {
+  const deadline = Date.now() + timeoutMs;
+  let iter = 0;
+
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
+      if (res.ok || res.status < 500) {
+        return { ready: true, exitedEarly: false };
+      }
+    } catch {
+      // retry while starting
+    }
+
+    // Check every ~1.5s whether container crashed/exited during build/startup
+    if (iter % 6 === 5) {
+      const stillRunning = await isContainerRunning(containerName);
+      if (!stillRunning) {
+        return { ready: false, exitedEarly: true };
+      }
+    }
+
+    iter++;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+
+  return { ready: false, exitedEarly: false };
+}
+
+async function findReferencedDbInfo(
+  workDir: string,
+  filePaths: string[]
+): Promise<{ dbNames: string[]; users: Array<{ user: string; pass: string }> }> {
   const dbNames = new Set<string>();
   const users: Array<{ user: string; pass: string }> = [];
 
@@ -75,7 +109,8 @@ async function findReferencedDbInfo(workDir: string, filePaths: string[]): Promi
 function buildMariaDbStartupSnippet(
   sqlFiles: string[],
   dbNames: string[],
-  users: Array<{ user: string; pass: string }>
+  users: Array<{ user: string; pass: string }>,
+  appRoot = "/opt/app"
 ): string {
   const dbSetupSql: string[] = [];
   for (const db of dbNames) {
@@ -103,7 +138,7 @@ function buildMariaDbStartupSnippet(
     .slice(0, 6)
     .map((f) => {
       const targetDb = dbNames[0] ? shellQuote(dbNames[0]) : "";
-      return `(mariadb -u root ${targetDb} < ${shellQuote(`/workspace/${f}`)} || mysql -u root ${targetDb} < ${shellQuote(`/workspace/${f}`)}) || true`;
+      return `(mariadb -u root ${targetDb} < ${shellQuote(`${appRoot}/${f}`)} || mysql -u root ${targetDb} < ${shellQuote(`${appRoot}/${f}`)}) || true`;
     })
     .join("\n");
 
@@ -111,7 +146,7 @@ function buildMariaDbStartupSnippet(
     "mkdir -p /run/mysqld /var/lib/mysql && chown -R mysql:mysql /run/mysqld /var/lib/mysql",
     "if [ ! -d /var/lib/mysql/mysql ]; then (mariadb-install-db --user=mysql --datadir=/var/lib/mysql >/tmp/mariadb_init.log 2>&1 || mysql_install_db --user=mysql --datadir=/var/lib/mysql >/tmp/mariadb_init.log 2>&1 || true); fi",
     "mariadbd --user=mysql --datadir=/var/lib/mysql --bind-address=127.0.0.1 --port=3306 --daemonize >/tmp/mariadb.log 2>&1 || service mariadb start >/tmp/mariadb.log 2>&1 || true",
-    "for i in $(seq 1 25); do (mariadb-admin ping -h 127.0.0.1 --silent || mysqladmin ping -h 127.0.0.1 --silent) && break; sleep 0.3; done || true",
+    "for i in $(seq 1 25); do (mariadb-admin ping -h 127.0.0.1 --silent || mysqladmin ping -h 127.0.0.1 --silent) && break; sleep 0.2; done || true",
     `(mariadb -u root -e "${dbSetupSql.join(" ")}" || mysql -u root -e "${dbSetupSql.join(" ")}") || true`,
     imports,
   ]
@@ -119,7 +154,12 @@ function buildMariaDbStartupSnippet(
     .join("\n");
 }
 
-function buildCompileAndRunCommands(plan: DetectedRunPlan, workDir: string, filePaths: string[]) {
+function buildCompileAndRunCommands(
+  plan: DetectedRunPlan,
+  workDir: string,
+  filePaths: string[],
+  appRoot = "/opt/app"
+) {
   const srcRoot = plan.sourceRoot && plan.sourceRoot !== "." ? plan.sourceRoot : ".";
   const pomFiles = filePaths
     .filter((p) => path.posix.basename(p).toLowerCase() === "pom.xml")
@@ -127,7 +167,7 @@ function buildCompileAndRunCommands(plan: DetectedRunPlan, workDir: string, file
   const pomPath = pomFiles[0];
   const hasPom = Boolean(pomPath);
   const pomDir = pomPath ? path.posix.dirname(pomPath) : ".";
-  const mvnDir = pomDir && pomDir !== "." ? `/workspace/${pomDir}` : "/workspace";
+  const mvnDir = pomDir && pomDir !== "." ? `${appRoot}/${pomDir}` : appRoot;
 
   if (plan.language === "java") {
     const srcJavaFiles = filePaths.filter((p) => {
@@ -138,21 +178,23 @@ function buildCompileAndRunCommands(plan: DetectedRunPlan, workDir: string, file
     });
     const fallbackJavaFiles = filePaths.filter((p) => p.toLowerCase().endsWith(".java"));
     const selectedJava = srcJavaFiles.length > 0 ? srcJavaFiles : fallbackJavaFiles;
-    const jarList = plan.jarFiles.map((j) => `/workspace/${j}`).join(":");
-    const cpFlag = jarList ? `/workspace/.ut_out:${jarList}` : "/workspace/.ut_out";
+    const jarList = plan.jarFiles.map((j) => `${appRoot}/${j}`).join(":");
+    const cpFlag = jarList ? `${appRoot}/.ut_out:${jarList}` : `${appRoot}/.ut_out`;
 
-    // Write manifest argfile safely inside build step for arbitrary number of files
-    const argLines = selectedJava.map((f) => `/workspace/${f}`).join("\n");
+    // Write manifest argfile inside workspace (copied to appRoot inside container)
+    const argLines = selectedJava.map((f) => `${appRoot}/${f}`).join("\n");
     fs.writeFileSync(path.join(/* turbopackIgnore: true */ workDir, ".ut_sources.txt"), argLines, "utf8");
+
+    const seedM2 =
+      "if [ -d /opt/ut-m2-seed/repository ] && [ ! -d /root/.m2/repository/com/mysql ]; then mkdir -p /root/.m2 && cp -rn /opt/ut-m2-seed/* /root/.m2/ 2>/dev/null || true; fi";
 
     const compileCmd =
       hasPom && plan.jarFiles.length === 0
-        ? `cd ${shellQuote(mvnDir)} && mvn -B -T 1C -Dmaven.artifact.threads=8 -DskipTests compile && (mvn -B -q -Dmaven.artifact.threads=8 dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=/workspace/.ut_mvn_cp.txt || true)`
-        : `mkdir -p /workspace/.ut_out && javac -encoding UTF-8 -d /workspace/.ut_out ${
+        ? `${seedM2} && cd ${shellQuote(mvnDir)} && (mvn -B -o -T 1C -DskipTests compile || mvn -B -T 1C -Dmaven.artifact.threads=8 -DskipTests compile) && (mvn -B -o -q dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=${appRoot}/.ut_mvn_cp.txt || mvn -B -q -Dmaven.artifact.threads=8 dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=${appRoot}/.ut_mvn_cp.txt || true)`
+        : `mkdir -p ${appRoot}/.ut_out && javac -encoding UTF-8 -d ${appRoot}/.ut_out ${
             jarList ? `-cp ${shellQuote(jarList)} ` : ""
-          }@/workspace/.ut_sources.txt`;
+          }@${appRoot}/.ut_sources.txt`;
 
-    // Resolve Java main class cleanly if Gemini returned a file path
     let mainClass = plan.entrypoint;
     if (mainClass.endsWith(".java")) {
       try {
@@ -170,13 +212,13 @@ function buildCompileAndRunCommands(plan: DetectedRunPlan, workDir: string, file
 
     const runCmd =
       hasPom && plan.jarFiles.length === 0
-        ? `cd ${shellQuote(mvnDir)} && if [ -f /workspace/.ut_mvn_cp.txt ]; then CP=${shellQuote(`${mvnDir}/target/classes`)}$([ -s /workspace/.ut_mvn_cp.txt ] && printf ":%s" "$(cat /workspace/.ut_mvn_cp.txt)") && java -Dfile.encoding=UTF-8 -cp "$CP" ${shellQuote(mainClass)}; else mvn -B -q exec:java -Dexec.mainClass=${shellQuote(mainClass)}; fi`
+        ? `cd ${shellQuote(mvnDir)} && if [ -f ${appRoot}/.ut_mvn_cp.txt ]; then CP=${shellQuote(`${mvnDir}/target/classes`)}$([ -s ${appRoot}/.ut_mvn_cp.txt ] && printf ":%s" "$(cat ${appRoot}/.ut_mvn_cp.txt)") && java -Dfile.encoding=UTF-8 -cp "$CP" ${shellQuote(mainClass)}; else mvn -B -q exec:java -Dexec.mainClass=${shellQuote(mainClass)}; fi`
         : `java -Dfile.encoding=UTF-8 -cp ${shellQuote(cpFlag)} ${shellQuote(mainClass)}`;
 
     const displayCmd =
       hasPom && plan.jarFiles.length === 0
         ? `mvn -B -DskipTests compile && java -cp target/classes:... ${mainClass}`
-        : `${compileCmd} && ${runCmd}`;
+        : `javac @.ut_sources.txt && java ${mainClass}`;
 
     return { compileCmd, runCmd, displayCmd, isMaven: hasPom && plan.jarFiles.length === 0 };
   }
@@ -194,26 +236,28 @@ function buildCompileAndRunCommands(plan: DetectedRunPlan, workDir: string, file
       new Set(
         filePaths
           .filter((p) => /\.(c|h|cpp|hpp|cc)$/i.test(p))
-          .map((p) => `/workspace/${path.posix.dirname(p)}`)
-          .map((d) => (d.endsWith("/.") ? "/workspace" : d))
+          .map((p) => `${appRoot}/${path.posix.dirname(p)}`)
+          .map((d) => (d.endsWith("/.") ? appRoot : d))
       )
     );
-    const incFlags = ["-I/workspace", ...allDirs.map((d) => `-I${shellQuote(d)}`)].join(" ");
+    const incFlags = [`-I${appRoot}`, ...allDirs.map((d) => `-I${shellQuote(d)}`)].join(" ");
     const filesArgs = (sourceFiles.length > 0 ? sourceFiles : [plan.entryFilePath])
-      .map((f) => shellQuote(`/workspace/${f}`))
+      .map((f) => shellQuote(`${appRoot}/${f}`))
       .join(" ");
     const stdFlag = isCpp ? "-std=c++17" : "-std=c11";
-    const compileCmd = `${compiler} -O2 ${stdFlag} -Wall -Wextra -Wno-unused-parameter ${incFlags} -o /workspace/.ut_bin ${filesArgs}`;
-    const runCmd = "/workspace/.ut_bin";
-    return { compileCmd, runCmd, displayCmd: `${compileCmd} && ${runCmd}` };
+    const compileCmd = `${compiler} -O2 ${stdFlag} -Wall -Wextra -Wno-unused-parameter ${incFlags} -o ${appRoot}/.ut_bin ${filesArgs}`;
+    const runCmd = `${appRoot}/.ut_bin`;
+    return { compileCmd, runCmd, displayCmd: `${compiler} ... && ./.ut_bin` };
   }
 
   if (plan.language === "python") {
     const reqTxt = filePaths.find((p) => path.posix.basename(p).toLowerCase() === "requirements.txt");
     const entryDir = path.posix.dirname(plan.entryFilePath);
-    const pyPath = entryDir && entryDir !== "." ? `/workspace:/workspace/${entryDir}` : "/workspace";
-    const compileCmd = reqTxt ? `pip install --no-cache-dir -q -r ${shellQuote(`/workspace/${reqTxt}`)} || true` : "true";
-    const runCmd = `PYTHONPATH=${shellQuote(pyPath)} python3 -u ${shellQuote(`/workspace/${plan.entryFilePath}`)}`;
+    const pyPath = entryDir && entryDir !== "." ? `${appRoot}:${appRoot}/${entryDir}` : appRoot;
+    const compileCmd = reqTxt
+      ? `pip install --prefer-binary -q -r ${shellQuote(`${appRoot}/${reqTxt}`)} || true`
+      : "true";
+    const runCmd = `PYTHONPATH=${shellQuote(pyPath)} python3 -u ${shellQuote(`${appRoot}/${plan.entryFilePath}`)}`;
     return { compileCmd, runCmd, displayCmd: `python3 -u ${plan.entryFilePath}` };
   }
 
@@ -225,13 +269,13 @@ function buildCompileAndRunCommands(plan: DetectedRunPlan, workDir: string, file
 
     if (pkgPath) {
       const pkgDir = path.posix.dirname(pkgPath);
-      const appDir = pkgDir && pkgDir !== "." ? `/workspace/${pkgDir}` : "/workspace";
+      const appDir = pkgDir && pkgDir !== "." ? `${appRoot}/${pkgDir}` : appRoot;
       let pkgJson: any = {};
       try {
         const raw = fs.readFileSync(path.join(/* turbopackIgnore: true */ workDir, pkgPath), "utf8");
         pkgJson = JSON.parse(raw);
       } catch {
-        // ignore invalid package.json and fall back to npm start
+        // ignore invalid package.json
       }
 
       const allDeps = { ...(pkgJson.dependencies || {}), ...(pkgJson.devDependencies || {}) };
@@ -241,13 +285,15 @@ function buildCompileAndRunCommands(plan: DetectedRunPlan, workDir: string, file
       const hasCra = Boolean(allDeps["react-scripts"]);
       const port = hasVite ? 5173 : hasNext || hasCra ? 3000 : plan.exposedPort || 3000;
 
-      const compileCmd = `cd ${shellQuote(appDir)} && npm install --no-audit --no-fund --prefer-offline`;
+      const seedNpm =
+        "if [ -d /opt/ut-npm-cache/_cacache ] && [ ! -d /root/.npm/_cacache ]; then mkdir -p /root/.npm && cp -rn /opt/ut-npm-cache/* /root/.npm/ 2>/dev/null || true; fi";
+      const compileCmd = `${seedNpm} && cd ${shellQuote(appDir)} && npm install --cache /root/.npm --prefer-offline --no-audit --no-fund --progress=false`;
       let runCmd = `cd ${shellQuote(appDir)} && PORT=${port} HOST=0.0.0.0 npm start`;
       let displayRun = "npm start";
 
       if (plan.runtimeMode === "cli") {
         const entryPath = plan.entryFilePath && !plan.entryFilePath.endsWith("package.json") ? plan.entryFilePath : "index.js";
-        runCmd = `cd ${shellQuote(appDir)} && node ${shellQuote(`/workspace/${entryPath}`)}`;
+        runCmd = `cd ${shellQuote(appDir)} && node ${shellQuote(`${appRoot}/${entryPath}`)}`;
         displayRun = `node ${entryPath}`;
       } else if (hasNext) {
         if (scripts.dev || !scripts.start) {
@@ -271,14 +317,14 @@ function buildCompileAndRunCommands(plan: DetectedRunPlan, workDir: string, file
         displayRun = "npm run dev";
       } else {
         const fallbackEntry = filePaths.find((p) => /^(server|app|index)\.(js|mjs|cjs)$/i.test(path.posix.basename(p))) || "index.js";
-        runCmd = `cd ${shellQuote(appDir)} && PORT=${port} HOST=0.0.0.0 node ${shellQuote(`/workspace/${fallbackEntry}`)}`;
+        runCmd = `cd ${shellQuote(appDir)} && PORT=${port} HOST=0.0.0.0 node ${shellQuote(`${appRoot}/${fallbackEntry}`)}`;
         displayRun = `node ${fallbackEntry}`;
       }
 
       return {
         compileCmd,
         runCmd,
-        displayCmd: `npm install && ${displayRun}`,
+        displayCmd: `npm install --prefer-offline && ${displayRun}`,
         isMaven: false,
         isNodeOrWeb: true,
         effectivePort: port,
@@ -289,7 +335,7 @@ function buildCompileAndRunCommands(plan: DetectedRunPlan, workDir: string, file
       .filter((p) => !p.includes("node_modules/") && path.posix.basename(p).toLowerCase() === "index.html")
       .sort((a, b) => a.split("/").length - b.split("/").length);
     const htmlDir = htmlFiles[0] ? path.posix.dirname(htmlFiles[0]) : ".";
-    const webDir = htmlDir && htmlDir !== "." ? `/workspace/${htmlDir}` : "/workspace";
+    const webDir = htmlDir && htmlDir !== "." ? `${appRoot}/${htmlDir}` : appRoot;
     const port = 8080;
     const runCmd = `cd ${shellQuote(webDir)} && python3 -m http.server ${port} --bind 0.0.0.0`;
     return {
@@ -328,12 +374,17 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { repoUrl, branch, stdin = "", previousContainerId, files: inlineFiles } = body;
 
+    // Only replace this target's own previous container — allow OTHER repo containers to run concurrently
     if (previousContainerId) {
       await stopSandboxContainer(previousContainerId);
+      const prevCleanup = globalCleanupMap.get(previousContainerId);
+      if (prevCleanup) {
+        globalCleanupMap.delete(previousContainerId);
+        await prevCleanup();
+      }
     }
-    await cleanupOldEvalContainers();
 
-    // 2. Ensure unicodetrack-runner image exists (auto-builds if missing)
+    // 2. Ensure unicodetrack-runner image exists (auto-builds if missing/outdated)
     await ensureRunnerImage();
 
     // 3. Download full GitHub repo (or use inline files fallback)
@@ -360,7 +411,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 4. Gemini AI smart project & entrypoint detection
+    // 4. Smart entrypoint detection (fast-path for unambiguous repos, AI fallback for complex ones)
     const plan = await detectProjectRunPlan(workDir, filePaths);
     if (plan.language === "unknown") {
       return NextResponse.json({
@@ -371,32 +422,36 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const {
-      compileCmd,
-      runCmd,
-      displayCmd,
-      isMaven = false,
-      isNodeOrWeb = false,
-      effectivePort,
-    } = buildCompileAndRunCommands(plan, workDir, filePaths);
-    const dbInfo = plan.needsDatabase
-      ? await findReferencedDbInfo(workDir, filePaths)
-      : { dbNames: [], users: [] };
+    const appRoot = "/opt/app";
+    const copyToNativeLinux = `rm -rf ${appRoot} && mkdir -p ${appRoot} && cp -a /workspace/. ${appRoot}/`;
+    const dbInfo = plan.needsDatabase ? await findReferencedDbInfo(workDir, filePaths) : { dbNames: [], users: [] };
+    const { compileCmd, runCmd, displayCmd, isMaven, isNodeOrWeb, effectivePort } = buildCompileAndRunCommands(
+      plan,
+      workDir,
+      filePaths,
+      appRoot
+    );
 
-    // 5. Execute in Local Docker based on runtimeMode
     if (plan.runtimeMode === "cli") {
       const dbInit = plan.needsDatabase
-        ? buildMariaDbStartupSnippet(plan.sqlFiles, dbInfo.dbNames, dbInfo.users)
+        ? buildMariaDbStartupSnippet(plan.sqlFiles, dbInfo.dbNames, dbInfo.users, appRoot)
         : "";
-      const fullCmd = [dbInit, compileCmd, runCmd].filter(Boolean).join(" && ");
-      const needsNetForBuild = isMaven || isNodeOrWeb || (plan.language === "python" && compileCmd !== "true");
+      const fullCliCmd = [
+        copyToNativeLinux,
+        dbInit,
+        compileCmd !== "true" ? compileCmd : "",
+        runCmd,
+      ]
+        .filter(Boolean)
+        .join(" && ");
 
+      const isHeavyCli = isMaven || isNodeOrWeb;
       const execRes = await runDockerCliContainer({
         workDir,
-        shellCommand: fullCmd,
+        shellCommand: fullCliCmd,
         stdin,
-        timeoutMs: isMaven || isNodeOrWeb ? 300_000 : needsNetForBuild ? 60_000 : 25_000,
-        allowNetwork: needsNetForBuild,
+        timeoutMs: isHeavyCli ? 180_000 : 30_000,
+        allowNetwork: plan.needsDatabase || isMaven || isNodeOrWeb || plan.language === "python",
         mountMavenCache: isMaven,
         mountNpmCache: isNodeOrWeb,
         cpus: isMaven || isNodeOrWeb ? 2 : 1,
@@ -416,53 +471,28 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Phase A for GUI / Web: Verify compilation / dependency install cleanly BEFORE launching detached GUI/Web container
-    if (compileCmd && compileCmd !== "true") {
-      const isHeavyBuild = isMaven || isNodeOrWeb;
-      const compileRes = await runDockerCliContainer({
-        workDir,
-        shellCommand: compileCmd,
-        timeoutMs: isHeavyBuild ? 300_000 : 45_000,
-        allowNetwork: isHeavyBuild || plan.language === "python",
-        mountMavenCache: isMaven,
-        mountNpmCache: isNodeOrWeb,
-        cpus: isHeavyBuild ? 2 : 1,
-        memory: isHeavyBuild ? "2048m" : "768m",
-      });
-      if (compileRes.exitCode !== 0) {
-        return NextResponse.json({
-          success: false,
-          mode: plan.runtimeMode,
-          status: compileRes.timedOut ? "build_timeout" : "compilation_error",
-          plan,
-          command: displayCmd,
-          stdout: compileRes.stdout,
-          stderr: compileRes.stderr,
-          error: compileRes.stderr || compileRes.stdout || "Build or dependency install failed.",
-          exitCode: compileRes.exitCode,
-        });
-      }
-    }
-
-    // Phase B: Launch Detached GUI (noVNC) or Web Server Container
-    const containerName = `${CONTAINER_NAME_PREFIX}${Date.now().toString(36)}`;
+    // Single-Container Build & Launch for GUI (noVNC) and Web (Next.js / React / Node / Flask / Static)
+    const containerName = `${CONTAINER_NAME_PREFIX}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     const dbInit = plan.needsDatabase
-      ? buildMariaDbStartupSnippet(plan.sqlFiles, dbInfo.dbNames, dbInfo.users)
+      ? buildMariaDbStartupSnippet(plan.sqlFiles, dbInfo.dbNames, dbInfo.users, appRoot)
       : "";
+    const compileStep = compileCmd && compileCmd !== "true" ? `${compileCmd}` : "true";
 
     if (plan.runtimeMode === "gui") {
       const guiScript = `
 set -e
+${copyToNativeLinux}
+${compileStep}
 Xvfb :99 -screen 0 1280x800x24 -ac >/tmp/xvfb.log 2>&1 &
 export DISPLAY=:99
-sleep 0.6
+sleep 0.4
 openbox >/tmp/openbox.log 2>&1 &
 x11vnc -display :99 -forever -shared -nopw -rfbport 5900 -q >/tmp/vnc.log 2>&1 &
 websockify --web=/usr/share/novnc 6080 localhost:5900 >/tmp/novnc.log 2>&1 &
 ${dbInit}
 (${runCmd}) >/tmp/app.log 2>&1 &
 APP_PID=$!
-sleep 1
+sleep 0.6
 echo "[GUI Container Started] App PID: $APP_PID"
 tail -f /tmp/app.log
 `;
@@ -472,11 +502,17 @@ tail -f /tmp/app.log
         containerPort: 6080,
         shellCommand: guiScript,
         mountMavenCache: isMaven,
+        cpus: isMaven ? 2 : 1.5,
+        memory: isMaven ? "2048m" : "1024m",
       });
 
-      const ready = await waitForHttpReady(`http://127.0.0.1:${hostPort}/vnc.html`, 25_000);
+      const { ready, exitedEarly } = await waitForContainerHttpReady(
+        containerName,
+        `http://127.0.0.1:${hostPort}/vnc.html`,
+        45_000
+      );
       if (!ready) {
-        const logs = await execFileAsync("docker", ["logs", "--tail", "40", containerName]).catch(() => ({
+        const logs = await execFileAsync("docker", ["logs", "--tail", "60", containerName]).catch(() => ({
           stdout: "",
           stderr: "",
         }));
@@ -485,9 +521,13 @@ tail -f /tmp/app.log
           {
             success: false,
             mode: "gui",
-            status: "runtime_error",
+            status: exitedEarly ? "compilation_error" : "runtime_error",
             plan,
-            error: "GUI container failed to expose noVNC display.",
+            command: displayCmd,
+            error: exitedEarly
+              ? "Build or GUI startup failed inside container."
+              : "GUI container failed to expose noVNC display.",
+            stdout: logs.stdout,
             stderr: logs.stderr || logs.stdout,
           },
           { status: 500 }
@@ -499,8 +539,6 @@ tail -f /tmp/app.log
         globalCleanupMap.set(containerName, workspaceCleanup);
       }
 
-      // Grab initial app logs after brief startup
-      await new Promise((r) => setTimeout(r, 1200));
       const logOut = await execFileAsync("docker", ["exec", containerName, "cat", "/tmp/app.log"]).catch(() => ({
         stdout: "",
         stderr: "",
@@ -519,10 +557,12 @@ tail -f /tmp/app.log
       });
     }
 
-    // Web server mode
+    // Web server mode (Next.js / React / Vite / Express / Flask / Static HTML)
     const port = effectivePort || plan.exposedPort || 3000;
     const webScript = `
 set -e
+${copyToNativeLinux}
+${compileStep}
 ${dbInit}
 ${runCmd}
 `;
@@ -537,9 +577,13 @@ ${runCmd}
       memory: isNodeOrWeb ? "2048m" : "1024m",
     });
 
-    const webReady = await waitForHttpReady(`http://127.0.0.1:${hostPort}`, 90_000, 15_000);
+    const { ready: webReady, exitedEarly } = await waitForContainerHttpReady(
+      containerName,
+      `http://127.0.0.1:${hostPort}`,
+      60_000
+    );
     if (!webReady) {
-      const logs = await execFileAsync("docker", ["logs", "--tail", "60", containerName]).catch(() => ({
+      const logs = await execFileAsync("docker", ["logs", "--tail", "80", containerName]).catch(() => ({
         stdout: "",
         stderr: "",
       }));
@@ -548,10 +592,12 @@ ${runCmd}
         {
           success: false,
           mode: "web",
-          status: "runtime_error",
+          status: exitedEarly ? "compilation_error" : "runtime_error",
           plan,
           command: displayCmd,
-          error: `Web server did not respond on port ${port} inside container.`,
+          error: exitedEarly
+            ? "Build or web server exited early inside container."
+            : `Web server did not respond on port ${port} inside container.`,
           stdout: logs.stdout,
           stderr: logs.stderr || logs.stdout,
         },

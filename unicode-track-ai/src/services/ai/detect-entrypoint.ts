@@ -200,13 +200,16 @@ export async function detectProjectRunPlan(
 
     if (hasPy) {
       const pyGui = candidateEntries.some((c) => c.snippet.includes("tkinter"));
+      const pyWeb = candidateEntries.some(
+        (c) => c.snippet.includes("Flask(") || c.snippet.includes("FastAPI(") || c.snippet.includes("uvicorn")
+      );
       const entry =
         candidateEntries.find((c) => c.path.endsWith(".py") && c.snippet.includes("__main__"))?.path ||
         filePaths.find((p) => p.toLowerCase().endsWith(".py")) ||
         "main.py";
       return {
         language: "python",
-        runtimeMode: pyGui ? "gui" : "cli",
+        runtimeMode: pyGui ? "gui" : pyWeb ? "web" : "cli",
         sourceRoot: ".",
         entrypoint: entry,
         entryFilePath: entry,
@@ -248,8 +251,25 @@ export async function detectProjectRunPlan(
     };
   };
 
-  if (!getGeminiApiKey()) {
-    return fallbackDetect();
+  const fastHeuristicPlan = fallbackDetect();
+  const javaMains = candidateEntries.filter((c) => c.path.endsWith(".java") && c.snippet.includes("static void main"));
+  const cMains = candidateEntries.filter((c) => /\.(c|cpp|cc)$/i.test(c.path) && /\bint\s+main\s*\(/.test(c.snippet));
+  const pyMains = candidateEntries.filter(
+    (c) =>
+      c.path.endsWith(".py") &&
+      (c.snippet.includes("__main__") || c.snippet.includes("Flask(") || c.snippet.includes("FastAPI(") || c.snippet.includes("tkinter"))
+  );
+
+  // Fast-path unambiguous projects (<1ms) to keep Docker startup well under 60s
+  const isUnambiguous =
+    fastHeuristicPlan.language === "web" ||
+    (fastHeuristicPlan.language === "node" && fastHeuristicPlan.runtimeMode === "web") ||
+    (fastHeuristicPlan.language === "java" && javaMains.length === 1) ||
+    ((fastHeuristicPlan.language === "c" || fastHeuristicPlan.language === "cpp") && cMains.length === 1) ||
+    (fastHeuristicPlan.language === "python" && pyMains.length === 1);
+
+  if (isUnambiguous || !getGeminiApiKey()) {
+    return fastHeuristicPlan;
   }
 
   try {
@@ -292,8 +312,8 @@ Return STRICTLY valid JSON:
     const res = await callLiveGemini({
       contents: prompt,
       config: { responseMimeType: "application/json" },
-      timeoutMs: 9000,
-      models: ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+      timeoutMs: 4500,
+      models: ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-3.5-flash"],
     });
 
     const clean = (res.text || "")
@@ -304,7 +324,7 @@ Return STRICTLY valid JSON:
       .trim();
 
     const parsed = JSON.parse(clean);
-    const fallback = fallbackDetect();
+    const fallback = fastHeuristicPlan;
     return {
       language: parsed.language || fallback.language,
       runtimeMode: parsed.runtimeMode || fallback.runtimeMode,
