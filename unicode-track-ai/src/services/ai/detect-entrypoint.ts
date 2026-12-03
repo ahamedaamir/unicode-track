@@ -115,8 +115,8 @@ export async function detectProjectRunPlan(
       const sourceRoot = entryFilePath.startsWith("src/")
         ? "src"
         : srcIdx !== -1
-        ? entryFilePath.slice(0, srcIdx + 4)
-        : ".";
+          ? entryFilePath.slice(0, srcIdx + 4)
+          : ".";
       const pkgMatch = snippet.match(/^\s*package\s+([A-Za-z0-9_.]+)\s*;/m);
       const cls = path.posix.basename(entryFilePath, ".java");
       const entrypoint = pkgMatch?.[1] ? `${pkgMatch[1]}.${cls}` : cls;
@@ -179,10 +179,10 @@ export async function detectProjectRunPlan(
       const reason = isNext
         ? "Detected Next.js web application in package.json."
         : isVite
-        ? "Detected React/Vite web application in package.json."
-        : isCra
-        ? "Detected Create React App web application in package.json."
-        : "Detected Node.js project in package.json.";
+          ? "Detected React/Vite web application in package.json."
+          : isCra
+            ? "Detected Create React App web application in package.json."
+            : "Detected Node.js project in package.json.";
 
       return {
         language: isNext || isVite || isCra ? "web" : "node",

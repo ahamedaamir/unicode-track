@@ -734,16 +734,16 @@ export function matchExtractedGroupsToDatabase(
         matchType: matchResult.matchType,
         matchedStudent: matchResult.matchedStudent
           ? {
-              id: matchResult.matchedStudent.id,
-              studentId: matchResult.matchedStudent.studentId,
-              fullName: matchResult.matchedStudent.fullName,
-              email: matchResult.matchedStudent.email,
-              department: matchResult.matchedStudent.departmentId,
-              departmentId: matchResult.matchedStudent.departmentId,
-              academicYear: matchResult.matchedStudent.academicYear,
-              semester: matchResult.matchedStudent.semester,
-              profilePhotoUrl: matchResult.matchedStudent.profilePhotoUrl,
-            }
+            id: matchResult.matchedStudent.id,
+            studentId: matchResult.matchedStudent.studentId,
+            fullName: matchResult.matchedStudent.fullName,
+            email: matchResult.matchedStudent.email,
+            department: matchResult.matchedStudent.departmentId,
+            departmentId: matchResult.matchedStudent.departmentId,
+            academicYear: matchResult.matchedStudent.academicYear,
+            semester: matchResult.matchedStudent.semester,
+            profilePhotoUrl: matchResult.matchedStudent.profilePhotoUrl,
+          }
           : undefined,
         ambiguousMatches: matchResult.ambiguousMatches?.map((s) => ({
           id: s.id,
