@@ -350,18 +350,6 @@ export default function EvaluationsAndMarksPage() {
       return next;
     });
   };
-<<<<<<< HEAD
-
-  const currentRunnerKey = getRunnerKey(selectedProjectId, selectedTarget);
-  const currentRunner = currentRunnerKey ? runnerStates[currentRunnerKey] : undefined;
-  const isRunnerActive = currentRunner?.isRunnerActive ?? false;
-  const detectedLanguage = currentRunner?.detectedLanguage ?? null;
-  const terminalOutput = currentRunner?.terminalOutput ?? "$ \n";
-  const activeContainerId = currentRunner?.activeContainerId ?? null;
-  const livePreviewUrl = currentRunner?.livePreviewUrl ?? null;
-  const livePreviewMode = currentRunner?.livePreviewMode ?? null;
-=======
->>>>>>> feat-doc
 
   const checkDockerOnline = async () => {
     try {
@@ -422,19 +410,8 @@ export default function EvaluationsAndMarksPage() {
       });
     } catch {
       // ignore stop failure
-<<<<<<< HEAD
     }
   };
-
-  useEffect(() => {
-    if (selectedTarget || selectedProjectId) {
-      checkDockerOnline();
-    }
-  }, [selectedTarget, selectedProjectId]);
-=======
-    }
-  };
->>>>>>> feat-doc
 
   useEffect(() => {
     return () => {
@@ -1070,19 +1047,12 @@ export default function EvaluationsAndMarksPage() {
       isRunnerActive: true,
       livePreviewUrl: null,
       livePreviewMode: null,
-<<<<<<< HEAD
-      terminalOutput: "$ Checking local Docker Desktop status...\n",
-    });
-
-    const statusCheck = opts?.prefetchedStatus || (await checkDockerOnline());
-=======
       terminalOutput: "$ Starting fast Docker sandbox run...\n",
     });
 
     const statusCheck =
       opts?.prefetchedStatus ||
       (dockerStatus?.online ? dockerStatus : await checkDockerOnline());
->>>>>>> feat-doc
     if (!statusCheck?.online) {
       const offlineMsg =
         "Local Docker is currently offline. Please open Docker Desktop on your PC and try again.";
@@ -1098,11 +1068,7 @@ export default function EvaluationsAndMarksPage() {
       terminalOutput:
         `$ [Docker Desktop v${statusCheck.serverVersion || "local"}] Online.\n` +
         `$ Downloading repository & fast-detecting entrypoint for ${targetName}...\n` +
-<<<<<<< HEAD
-        (statusCheck.imageReady ? "" : `$ Building local runner image with Java/C/Python/React/Next.js caches (first-time setup)...\n`),
-=======
         (statusCheck.imageReady ? "" : `$ Building local runner image v2.0 (first-time setup)...\n`),
->>>>>>> feat-doc
     });
 
     try {

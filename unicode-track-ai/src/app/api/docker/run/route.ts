@@ -49,11 +49,7 @@ async function waitForContainerHttpReady(
 
   while (Date.now() < deadline) {
     try {
-<<<<<<< HEAD
-      const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
-=======
       const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
->>>>>>> feat-doc
       if (res.ok || res.status < 500) {
         return { ready: true, exitedEarly: false };
       }
@@ -190,11 +186,7 @@ function buildCompileAndRunCommands(
     fs.writeFileSync(path.join(/* turbopackIgnore: true */ workDir, ".ut_sources.txt"), argLines, "utf8");
 
     const seedM2 =
-<<<<<<< HEAD
-      "if [ -d /opt/ut-m2-seed/repository ] && [ ! -d /root/.m2/repository/com/mysql ]; then mkdir -p /root/.m2 && cp -rn /opt/ut-m2-seed/* /root/.m2/ 2>/dev/null || true; fi";
-=======
       "if [ -d /opt/ut-m2-seed/repository ] && [ ! -f /root/.m2/.ut_seeded ]; then mkdir -p /root/.m2 && cp -an /opt/ut-m2-seed/* /root/.m2/ 2>/dev/null || true && touch /root/.m2/.ut_seeded; fi";
->>>>>>> feat-doc
 
     const compileCmd =
       hasPom && plan.jarFiles.length === 0
@@ -262,15 +254,10 @@ function buildCompileAndRunCommands(
     const reqTxt = filePaths.find((p) => path.posix.basename(p).toLowerCase() === "requirements.txt");
     const entryDir = path.posix.dirname(plan.entryFilePath);
     const pyPath = entryDir && entryDir !== "." ? `${appRoot}:${appRoot}/${entryDir}` : appRoot;
-<<<<<<< HEAD
-    const compileCmd = reqTxt
-      ? `pip install --prefer-binary -q -r ${shellQuote(`${appRoot}/${reqTxt}`)} || true`
-=======
     const reqFull = reqTxt ? `${appRoot}/${reqTxt}` : "";
     // Skip pip network calls completely (<100ms) if all packages in requirements.txt are already baked in the image
     const compileCmd = reqTxt
       ? `(python3 -c "import importlib.metadata as m, re, pathlib, sys; reqs=[re.split(r'[<>=!~;\\[]', l.strip())[0].strip().lower() for l in pathlib.Path(${JSON.stringify(reqFull)}).read_text(errors='ignore').splitlines() if l.strip() and not l.strip().startswith('#') and not l.strip().startswith('-')]; inst={d.metadata['Name'].lower() for d in m.distributions() if d.metadata.get('Name')}; missing=[r for r in reqs if r and r not in inst and r.replace('_','-') not in inst]; sys.exit(0 if not missing else 1)" || pip install --break-system-packages --prefer-binary --no-cache-dir -q -r ${shellQuote(reqFull)} || true)`
->>>>>>> feat-doc
       : "true";
     const runCmd = `PYTHONPATH=${shellQuote(pyPath)} python3 -u ${shellQuote(`${appRoot}/${plan.entryFilePath}`)}`;
     return { compileCmd, runCmd, displayCmd: `python3 -u ${plan.entryFilePath}` };
@@ -300,11 +287,6 @@ function buildCompileAndRunCommands(
       const hasCra = Boolean(allDeps["react-scripts"]);
       const port = hasVite ? 5173 : hasNext || hasCra ? 3000 : plan.exposedPort || 3000;
 
-<<<<<<< HEAD
-      const seedNpm =
-        "if [ -d /opt/ut-npm-cache/_cacache ] && [ ! -d /root/.npm/_cacache ]; then mkdir -p /root/.npm && cp -rn /opt/ut-npm-cache/* /root/.npm/ 2>/dev/null || true; fi";
-      const compileCmd = `${seedNpm} && cd ${shellQuote(appDir)} && npm install --cache /root/.npm --prefer-offline --no-audit --no-fund --progress=false`;
-=======
       const compileCmd =
         `cd ${shellQuote(appDir)} && ` +
         `mkdir -p /opt/ut-nm-cache && ` +
@@ -316,7 +298,6 @@ function buildCompileAndRunCommands(
         `npm install --cache /root/.npm --prefer-offline --no-audit --no-fund --progress=false --maxsockets=8 && ` +
         `((if [ -d node_modules ] && [ ! -f "/opt/ut-nm-cache/$DEP_HASH/.ready" ]; then TMP_NM="/opt/ut-nm-cache/\${DEP_HASH}_tmp_$$" && mkdir -p "$TMP_NM" && cp -a node_modules "$TMP_NM/node_modules" && touch "$TMP_NM/.ready" && rm -rf "/opt/ut-nm-cache/$DEP_HASH" && mv "$TMP_NM" "/opt/ut-nm-cache/$DEP_HASH"; fi) || true); ` +
         `fi`;
->>>>>>> feat-doc
       let runCmd = `cd ${shellQuote(appDir)} && PORT=${port} HOST=0.0.0.0 npm start`;
       let displayRun = "npm start";
 
