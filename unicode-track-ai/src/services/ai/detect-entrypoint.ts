@@ -313,7 +313,7 @@ Return STRICTLY valid JSON:
       contents: prompt,
       config: { responseMimeType: "application/json" },
       timeoutMs: 6000,
-      models: ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.8-flash"],
+      models: ["gemini-3-flash-preview", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"],
     });
 
     const clean = (res.text || "")

@@ -236,8 +236,10 @@ Return ONLY valid JSON.`;
   const result = await callLiveGemini({
     contents: prompt,
     config: {
+      temperature: 0.1,
       responseMimeType: "application/json",
     },
+    timeoutMs: 35_000,
   });
 
   if (!result || !result.text) {
@@ -357,6 +359,7 @@ Return ONLY valid JSON.`;
   const result = await callLiveGemini({
     contents,
     config: {
+      temperature: 0.1,
       responseMimeType: "application/json",
     },
     timeoutMs: 35_000,

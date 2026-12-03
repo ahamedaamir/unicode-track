@@ -65,16 +65,23 @@ export async function POST(req: NextRequest) {
         } else {
           sourceType = "pdf";
           try {
-            const { text } = await extractTextFromPdfBuffer(buffer);
-            rawText = text;
-          } catch (pdfErr) {
-            // If OCR is required or text is sparse, seamlessly fall back to Gemini Multimodal Vision
-            console.log("[Extract Groups] PDF text layer sparse or scanned. Falling back to Gemini Multimodal Vision...");
+            // Read the PDF visually first so table borders, columns, and group boundaries stay 100% intact
             geminiResult = await extractGroupsFromDocumentVisionWithGemini(
               buffer,
               "application/pdf"
             );
-            rawText = `[Scanned PDF Document: ${file.name}]`;
+            rawText = `[PDF Document: ${file.name}]`;
+            if (!geminiResult.groups || geminiResult.groups.length === 0) {
+              const { text } = await extractTextFromPdfBuffer(buffer);
+              if (text && text.trim()) {
+                geminiResult = null;
+                rawText = text;
+              }
+            }
+          } catch (visionErr) {
+            console.warn("[Extract Groups] PDF Vision failed, falling back to text extraction:", visionErr);
+            const { text } = await extractTextFromPdfBuffer(buffer);
+            rawText = text;
           }
         }
       } else if (textParam && textParam.trim()) {
@@ -124,14 +131,21 @@ export async function POST(req: NextRequest) {
             );
           } else {
             try {
-              const { text } = await extractTextFromPdfBuffer(buffer);
-              rawText = text;
-            } catch {
               geminiResult = await extractGroupsFromDocumentVisionWithGemini(
                 buffer,
                 "application/pdf"
               );
-              rawText = `[Stored Scanned Document: ${filePath}]`;
+              rawText = `[Stored PDF Document: ${filePath}]`;
+              if (!geminiResult.groups || geminiResult.groups.length === 0) {
+                const { text } = await extractTextFromPdfBuffer(buffer);
+                if (text && text.trim()) {
+                  geminiResult = null;
+                  rawText = text;
+                }
+              }
+            } catch {
+              const { text } = await extractTextFromPdfBuffer(buffer);
+              rawText = text;
             }
           }
         } else {
