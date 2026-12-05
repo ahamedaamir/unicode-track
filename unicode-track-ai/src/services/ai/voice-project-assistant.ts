@@ -88,10 +88,8 @@ function sanitizeFieldUpdates(
     );
     if (matchedDept) {
       result.dept = matchedDept;
-    } else if (availableDepartments.length > 0) {
-      // Best fallback
-      result.dept = availableDepartments[0];
     }
+    // Note: Do NOT default to availableDepartments[0]. If unmatched, leave undefined so the assistant can inform the user of available options.
   }
 
   if (typeof updates?.batch === "string" && updates.batch.trim().length > 0) {
@@ -266,9 +264,10 @@ LECTURER: "${input.message}"
 
 TASK:
 1. Extract any mentioned fields: title, dept, batch, course, type ("group"|"individual"), from, to, reqs, deliverables.
-2. If dates are mentioned (e.g. "next Monday for 4 weeks"), calculate YYYY-MM-DDTHH:mm from ${formattedToday}.
-3. If asked to suggest requirements, produce 3-4 criteria whose marks strictly sum to 100.
-4. "spokenResponse": 1 to 2 short conversational sentences to speak aloud to lecturer. No emojis/markdown.
+2. Department rules: Available departments are: [${deptsList || "None configured"}]. If the lecturer mentions an unavailable department or asks about departments, explicitly inform them in "spokenResponse" that it is not available and state the available departments (${deptsList}). Only set "dept" if it genuinely matches one of the available departments.
+3. If dates are mentioned (e.g. "next Monday for 4 weeks"), calculate YYYY-MM-DDTHH:mm from ${formattedToday}.
+4. If asked to suggest requirements, produce 3-4 criteria whose marks strictly sum to 100.
+5. "spokenResponse": 1 to 2 short conversational sentences to speak aloud to lecturer. No emojis/markdown.
 
 RETURN STRICT JSON:
 {
@@ -341,10 +340,28 @@ RETURN STRICT JSON:
 
     const isReady = missing.length === 0;
 
+    // Verify department availability and clarify in spoken response if unavailable
+    let spokenReply =
+      parsed.spokenResponse ||
+      "I have updated the project fields. What would you like to set next?";
+
+    const attemptedDept = parsed.fieldUpdates?.dept;
+    if (attemptedDept && !sanitizedUpdates.dept && input.availableDepartments.length > 0) {
+      const avail = input.availableDepartments.join(", ");
+      spokenReply = `The department "${attemptedDept}" is not available in the system. Available departments are: ${avail}. Which one would you like to select?`;
+    } else if (
+      input.message.toLowerCase().includes("department") &&
+      !sanitizedUpdates.dept &&
+      !input.currentFormData.dept &&
+      input.availableDepartments.length > 0 &&
+      !spokenReply.toLowerCase().includes("available")
+    ) {
+      const avail = input.availableDepartments.join(", ");
+      spokenReply = `${spokenReply} Available departments are: ${avail}.`;
+    }
+
     return {
-      spokenResponse:
-        parsed.spokenResponse ||
-        "I have updated the project fields. What would you like to set next?",
+      spokenResponse: spokenReply,
       fieldUpdates: sanitizedUpdates,
       suggestedStep:
         typeof parsed.suggestedStep === "number" ? parsed.suggestedStep : undefined,

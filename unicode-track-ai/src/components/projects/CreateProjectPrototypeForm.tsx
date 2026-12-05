@@ -1120,17 +1120,19 @@ export function CreateProjectPrototypeForm({
         )}
       </div>
 
-      {/* Floating AI Voice Assistant Quick Button */}
-      <button
-        type="button"
-        onClick={() => setIsVoiceAssistantOpen(true)}
-        className="fixed bottom-6 right-6 z-40 flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-accent text-background font-bold text-xs sm:text-sm shadow-2xl hover:scale-105 active:scale-95 transition-all group ring-4 ring-accent/20 cursor-pointer"
-        title="Open AI Voice Assistant"
-      >
-        <span className="w-2 h-2 rounded-full bg-background animate-ping" />
-        <Mic className="w-4 h-4 text-background group-hover:scale-110 transition-transform" />
-        <span>Voice Assistant</span>
-      </button>
+      {/* Floating AI Voice Assistant Quick Button (hidden while assistant is active) */}
+      {!isVoiceAssistantOpen && (
+        <button
+          type="button"
+          onClick={() => setIsVoiceAssistantOpen(true)}
+          className="fixed bottom-6 right-6 z-40 flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-accent text-background font-bold text-xs sm:text-sm shadow-2xl hover:scale-105 active:scale-95 transition-all group ring-4 ring-accent/20 cursor-pointer"
+          title="Open AI Voice Assistant"
+        >
+          <span className="w-2 h-2 rounded-full bg-background animate-ping" />
+          <Mic className="w-4 h-4 text-background group-hover:scale-110 transition-transform" />
+          <span>Voice Assistant</span>
+        </button>
+      )}
 
       {/* Voice Assistant Modal */}
       <VoiceProjectAssistantModal

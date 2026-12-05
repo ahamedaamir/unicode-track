@@ -79,13 +79,29 @@ export function VoiceProjectAssistantModal({
 
   const recognitionRef = useRef<any>(null);
   const synthRef = useRef<SpeechSynthesis | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const chatContainerRef = useRef<HTMLDivElement | null>(null);
   const isMountedRef = useRef(true);
 
-  // Scroll to bottom of chat
+  // Scroll strictly inside chat container without scrolling the modal or window
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (chatContainerRef.current) {
+      chatContainerRef.current.scrollTo({
+        top: chatContainerRef.current.scrollHeight,
+        behavior: "smooth",
+      });
+    }
   }, [messages, interimText]);
+
+  // Close on Escape key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isOpen) {
+        handleClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen]);
 
   // Check browser SpeechRecognition & SpeechSynthesis support
   useEffect(() => {
@@ -389,6 +405,7 @@ export function VoiceProjectAssistantModal({
   // Quick Action Prompts
   const quickActions = [
     { label: "Suggest 100-mark requirements", prompt: "Suggest balanced academic requirements totaling 100 marks for this project." },
+    { label: "Available departments?", prompt: "Which academic departments are available for this project?" },
     { label: "Group project (4 weeks)", prompt: "Make this a group project starting next Monday and running for 4 weeks." },
     { label: "Enable GitHub & Report", prompt: "Require GitHub repository link and final report deliverables." },
     { label: "What is missing?", prompt: "What required fields are still missing?" },
@@ -400,107 +417,188 @@ export function VoiceProjectAssistantModal({
     <div
       className={`fixed z-50 transition-all duration-300 ease-out ${
         isMinimized
-          ? "bottom-6 right-6 w-96 max-w-[calc(100vw-3rem)] shadow-2xl"
+          ? "bottom-6 right-6 w-[390px] max-w-[calc(100vw-2rem)] shadow-2xl pointer-events-auto"
           : "inset-0 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-md"
       }`}
+      onClick={(e) => {
+        if (!isMinimized && e.target === e.currentTarget) {
+          handleClose();
+        }
+      }}
     >
       <div
-        className={`w-full bg-card border-2 border-accent/40 rounded-[22px] shadow-2xl flex flex-col overflow-hidden relative transition-all ${
+        className={`w-full bg-card border-2 shadow-2xl flex flex-col overflow-hidden relative transition-all ${
           isMinimized
-            ? "h-[220px] border-accent/60 bg-card/95"
-            : "max-w-2xl max-h-[88vh] h-[680px]"
+            ? "border-accent/60 bg-card/95 rounded-[22px] shadow-accent/15"
+            : "max-w-2xl max-h-[88vh] h-[680px] border-accent/40 rounded-[22px]"
         }`}
       >
         {/* Animated ambient background aura */}
         <div className="absolute -top-24 -right-24 w-60 h-60 bg-accent/20 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-24 -left-24 w-60 h-60 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
 
-        {/* Header Bar */}
-        <div className="px-5 py-3.5 border-b border-border/70 flex items-center justify-between bg-card/90 backdrop-blur-sm z-10 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="relative flex items-center justify-center w-8 h-8 rounded-full bg-accent/15 border border-accent/30 text-accent">
-              <Sparkles className="w-4 h-4 animate-pulse" />
-              {(isSpeaking || isListening) && (
-                <span className="absolute -inset-1 rounded-full border border-accent animate-ping opacity-40 pointer-events-none" />
+        {/* Minimized View vs Full Modal */}
+        {isMinimized ? (
+          <div className="p-4 flex flex-col gap-3 bg-card/95 backdrop-blur-md z-10">
+            {/* Minimized Header Bar */}
+            <div className="flex items-center justify-between pb-2 border-b border-border/60">
+              <div className="flex items-center gap-2">
+                <div
+                  className={`w-2.5 h-2.5 rounded-full transition-all ${
+                    isListening
+                      ? "bg-red-500 animate-ping"
+                      : isSpeaking
+                      ? "bg-accent animate-pulse"
+                      : isThinking
+                      ? "bg-purple-400 animate-spin"
+                      : "bg-emerald-500"
+                  }`}
+                />
+                <span className="text-xs font-mono font-semibold text-foreground">
+                  {isListening
+                    ? "Listening..."
+                    : isSpeaking
+                    ? "Speaking..."
+                    : isThinking
+                    ? "Thinking..."
+                    : "Voice Active"}
+                </span>
+
+                {(isSpeaking || isListening) && (
+                  <div className="flex items-center gap-0.5 h-3 ml-1">
+                    <span className="w-0.5 bg-accent rounded-full animate-bounce h-2" />
+                    <span className="w-0.5 bg-accent rounded-full animate-bounce h-3 [animation-delay:0.15s]" />
+                    <span className="w-0.5 bg-accent rounded-full animate-bounce h-1.5 [animation-delay:0.3s]" />
+                    <span className="w-0.5 bg-accent rounded-full animate-bounce h-3 [animation-delay:0.45s]" />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1">
+                {/* Voice Mute Toggle */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !voiceMuted;
+                    setVoiceMuted(next);
+                    if (next) stopSpeech();
+                  }}
+                  className={`p-1.5 rounded-lg text-xs transition-colors ${
+                    voiceMuted
+                      ? "bg-muted text-muted-foreground hover:text-foreground"
+                      : "bg-accent/15 text-accent hover:bg-accent/25"
+                  }`}
+                  title={voiceMuted ? "Unmute Voice" : "Mute Voice"}
+                >
+                  {voiceMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                </button>
+
+                {/* Expand to Full Modal */}
+                <button
+                  type="button"
+                  onClick={() => setIsMinimized(false)}
+                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-accent/15 text-accent hover:bg-accent/25 border border-accent/30 text-[11px] font-semibold transition-colors"
+                  title="Expand to Full Chat View"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>Expand</span>
+                </button>
+
+                {/* Close Button */}
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-white hover:bg-red-500 transition-colors"
+                  title="Close Voice Assistant (Esc)"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Speech bubble showing what Gemini or User said */}
+            <div className="p-2.5 rounded-xl bg-muted/60 border border-border/50 text-xs">
+              {isListening && (transcript || interimText) ? (
+                <p className="text-foreground italic line-clamp-2">
+                  <span className="text-accent font-semibold mr-1">You:</span>
+                  &ldquo;{interimText || transcript}&rdquo;
+                </p>
+              ) : (
+                <p className="text-foreground line-clamp-2">
+                  <span className="text-accent font-semibold mr-1">Gemini:</span>
+                  {lastSpokenText || "Listening for project fields... speak naturally."}
+                </p>
               )}
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-foreground">AI Voice Project Assistant</h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-accent/15 text-accent border border-accent/30">
-                  Gemini AI
-                </span>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Speak naturally to author and fill project fields
-              </p>
-            </div>
-          </div>
 
-          <div className="flex items-center gap-1.5">
-            {/* Voice Mute Toggle */}
-            <button
-              type="button"
-              onClick={() => {
-                const next = !voiceMuted;
-                setVoiceMuted(next);
-                if (next) stopSpeech();
-              }}
-              className={`p-2 rounded-lg text-xs transition-colors ${
-                voiceMuted
-                  ? "bg-muted text-muted-foreground hover:text-foreground"
-                  : "bg-accent/15 text-accent border border-accent/30 hover:bg-accent/25"
-              }`}
-              title={voiceMuted ? "Unmute AI Voice" : "Mute AI Voice"}
-            >
-              {voiceMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
-
-            {/* Minimize / Maximize */}
-            <button
-              type="button"
-              onClick={() => setIsMinimized((prev) => !prev)}
-              className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-              title={isMinimized ? "Expand Assistant" : "Minimize Assistant"}
-            >
-              {isMinimized ? <Maximize2 className="w-4 h-4" /> : <Minimize2 className="w-4 h-4" />}
-            </button>
-
-            {/* Close */}
-            <button
-              type="button"
-              onClick={handleClose}
-              className="p-2 rounded-lg text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors"
-              title="Close Voice Assistant"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Minimized View */}
-        {isMinimized ? (
-          <div className="p-4 flex flex-col justify-between h-[calc(100%-53px)] bg-card/95">
-            <div className="space-y-1 overflow-hidden">
-              <span className="text-[11px] font-mono text-accent font-semibold block">
-                {isSpeaking
-                  ? "🔊 Speaking..."
-                  : isListening
-                  ? "🎙️ Listening..."
-                  : isThinking
-                  ? "✦ Thinking..."
-                  : "Ready"}
+            {/* Field Status Chips */}
+            <div className="flex items-center gap-1.5 overflow-x-auto text-[10px] font-mono scrollbar-none py-0.5">
+              <span
+                className={`px-1.5 py-0.5 rounded border shrink-0 ${
+                  currentFormData.title
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : "bg-muted text-muted-foreground border-border"
+                }`}
+              >
+                {currentFormData.title ? "✓ Title" : "○ Title"}
               </span>
-              <p className="text-xs text-foreground truncate">{lastSpokenText || "Listening..."}</p>
+
+              <span
+                className={`px-1.5 py-0.5 rounded border shrink-0 ${
+                  currentFormData.dept
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                }`}
+                title={
+                  currentFormData.dept
+                    ? `Dept: ${currentFormData.dept}`
+                    : `Available: ${availableDepartments.join(", ") || "None configured"}`
+                }
+              >
+                {currentFormData.dept ? `✓ ${currentFormData.dept}` : "○ Dept"}
+              </span>
+
+              <span
+                className={`px-1.5 py-0.5 rounded border shrink-0 ${
+                  currentFormData.batch
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : "bg-muted text-muted-foreground border-border"
+                }`}
+              >
+                {currentFormData.batch ? `✓ Batch ${currentFormData.batch}` : "○ Batch"}
+              </span>
+
+              <span
+                className={`px-1.5 py-0.5 rounded border shrink-0 ${
+                  currentFormData.course
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : "bg-muted text-muted-foreground border-border"
+                }`}
+              >
+                {currentFormData.course ? `✓ ${currentFormData.course}` : "○ Course"}
+              </span>
+
+              <span
+                className={`px-1.5 py-0.5 rounded border shrink-0 ${
+                  currentFormData.from && currentFormData.to
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : "bg-muted text-muted-foreground border-border"
+                }`}
+              >
+                {currentFormData.from ? "✓ Dates" : "○ Dates"}
+              </span>
             </div>
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
+
+            {/* Minimized Controls */}
+            <div className="flex items-center justify-between gap-2 pt-1">
               <button
                 type="button"
                 onClick={isListening ? stopListening : startListening}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
+                disabled={isThinking}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-md ${
                   isListening
-                    ? "bg-red-500 text-white animate-pulse"
-                    : "bg-accent text-background hover:bg-accent/90"
+                    ? "bg-red-500 hover:bg-red-600 text-white animate-pulse ring-2 ring-red-500/30"
+                    : "bg-accent hover:bg-accent/90 text-background ring-1 ring-accent/30"
                 }`}
               >
                 {isListening ? (
@@ -509,21 +607,92 @@ export function VoiceProjectAssistantModal({
                   </>
                 ) : (
                   <>
-                    <Mic className="w-3.5 h-3.5" /> Speak Now
+                    <Mic className="w-3.5 h-3.5" /> Tap to Speak
                   </>
                 )}
               </button>
-              <button
-                type="button"
-                onClick={() => setIsMinimized(false)}
-                className="py-2 px-3 rounded-xl text-xs border border-border text-foreground hover:bg-muted"
+
+              <label
+                className="flex items-center gap-1.5 text-[10px] text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                title="When checked, Gemini auto-listens to you after speaking"
               >
-                Open View
-              </button>
+                <input
+                  type="checkbox"
+                  checked={autoListenAfterSpeak}
+                  onChange={(e) => setAutoListenAfterSpeak(e.target.checked)}
+                  className="rounded accent-accent w-3 h-3"
+                />
+                Auto-listen
+              </label>
             </div>
           </div>
         ) : (
           <>
+            {/* Header Bar */}
+            <div className="sticky top-0 px-5 py-3.5 border-b border-border/70 flex items-center justify-between bg-card/95 backdrop-blur-md z-30 shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="relative flex items-center justify-center w-8 h-8 rounded-full bg-accent/15 border border-accent/30 text-accent">
+                  <Sparkles className="w-4 h-4 animate-pulse" />
+                  {(isSpeaking || isListening) && (
+                    <span className="absolute -inset-1 rounded-full border border-accent animate-ping opacity-40 pointer-events-none" />
+                  )}
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-foreground">AI Voice Project Assistant</h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-accent/15 text-accent border border-accent/30">
+                      Gemini AI
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Speak naturally to author and fill project fields
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {/* Voice Mute Toggle */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !voiceMuted;
+                    setVoiceMuted(next);
+                    if (next) stopSpeech();
+                  }}
+                  className={`p-2 rounded-lg text-xs transition-colors ${
+                    voiceMuted
+                      ? "bg-muted text-muted-foreground hover:text-foreground"
+                      : "bg-accent/15 text-accent border border-accent/30 hover:bg-accent/25"
+                  }`}
+                  title={voiceMuted ? "Unmute AI Voice" : "Mute AI Voice"}
+                >
+                  {voiceMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                </button>
+
+                {/* Minimize Button */}
+                <button
+                  type="button"
+                  onClick={() => setIsMinimized(true)}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted border border-border/60 transition-colors"
+                  title="Minimize assistant (keep talking in background)"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Minimize</span>
+                </button>
+
+                {/* Close Button */}
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-red-400 bg-red-500/10 hover:bg-red-500 hover:text-white border border-red-500/30 transition-all cursor-pointer"
+                  title="Close Voice Assistant (Esc)"
+                >
+                  <X className="w-4 h-4" />
+                  <span>Close</span>
+                </button>
+              </div>
+            </div>
+
             {/* Live Status Pill & Waveform Area */}
             <div className="px-5 py-3 bg-muted/40 border-b border-border/50 flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2">
@@ -579,11 +748,16 @@ export function VoiceProjectAssistantModal({
                 className={`px-2 py-0.5 rounded-full border shrink-0 flex items-center gap-1 ${
                   currentFormData.dept
                     ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                    : "bg-muted text-muted-foreground border-border"
+                    : "bg-amber-500/15 text-amber-300 border-amber-500/30 animate-pulse"
                 }`}
+                title={
+                  currentFormData.dept
+                    ? `Dept: ${currentFormData.dept}`
+                    : `Department not set. Available: ${availableDepartments.join(", ") || "None configured"}`
+                }
               >
                 <GraduationCap className="w-3 h-3" />
-                {currentFormData.dept || "Dept"}
+                {currentFormData.dept || "Select Dept"}
               </span>
 
               <span
@@ -631,10 +805,30 @@ export function VoiceProjectAssistantModal({
                   ? `${currentFormData.reqs.reduce((a, r) => a + (Number(r.m) || 0), 0)}/100 Marks`
                   : "Requirements"}
               </span>
+
+              {/* Quick Close & Minimize in ribbon */}
+              <div className="flex items-center gap-1 shrink-0 ml-auto pl-2 border-l border-border/40">
+                <button
+                  type="button"
+                  onClick={() => setIsMinimized(true)}
+                  className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                  title="Minimize voice chat (continue talking in background)"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="p-1 rounded hover:bg-red-500/20 text-muted-foreground hover:text-red-400 transition-colors"
+                  title="Close Voice Assistant (Esc)"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             {/* Conversation Feed */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+            <div ref={chatContainerRef} className="flex-1 overflow-y-auto p-5 space-y-4">
               {messages.map((m, idx) => (
                 <div
                   key={idx}
@@ -682,8 +876,6 @@ export function VoiceProjectAssistantModal({
                   <span>Gemini is extracting fields and formulating speech...</span>
                 </div>
               )}
-
-              <div ref={messagesEndRef} />
             </div>
 
             {/* Error Notice */}
