@@ -6,7 +6,9 @@ import { useAdminData } from "@/context/AdminDataContext";
 import { Project, Student } from "@/types/admin";
 import { ProjectGroup, ProjectStudentAssignment } from "@/types/project";
 import { DEFAULT_ER_DIAGRAM_RUBRIC } from "@/types/er-diagram";
-import { Upload, FileText, Trash2, CheckCircle2 } from "lucide-react";
+import { Upload, FileText, Trash2, CheckCircle2, Mic, Sparkles } from "lucide-react";
+import { VoiceProjectAssistantModal } from "@/components/projects/VoiceProjectAssistantModal";
+import { VoiceAssistantFieldUpdates } from "@/services/ai/voice-project-assistant";
 
 const BATCHES = ["1.1", "1.2", "2.1", "2.2", "3.1", "3.2", "4.1", "4.2"] as const;
 
@@ -160,6 +162,57 @@ export function CreateProjectPrototypeForm({
     er: { on: false, f: "", t: "" },
     report: { on: false, f: "", t: "" },
   });
+
+  const [isVoiceAssistantOpen, setIsVoiceAssistantOpen] = useState(false);
+
+  const handleApplyVoiceFields = (
+    updates: VoiceAssistantFieldUpdates,
+    suggestedStep?: number
+  ) => {
+    if (updates.title !== undefined) setTitle(updates.title);
+    if (updates.dept !== undefined) setDept(updates.dept);
+    if (updates.batch !== undefined) setBatch(updates.batch);
+    if (updates.course !== undefined) setCourse(updates.course);
+    if (updates.type !== undefined) setType(updates.type);
+    if (updates.from !== undefined) setFrom(updates.from);
+    if (updates.to !== undefined) setTo(updates.to);
+    if (updates.reqs !== undefined && updates.reqs.length > 0) setReqs(updates.reqs);
+    if (updates.deliverables !== undefined) {
+      setD((prev) => ({
+        proposal: updates.deliverables?.proposal
+          ? {
+              on: updates.deliverables.proposal.on,
+              f: updates.deliverables.proposal.f ?? prev.proposal.f,
+              t: updates.deliverables.proposal.t ?? prev.proposal.t,
+            }
+          : prev.proposal,
+        repo: updates.deliverables?.repo
+          ? {
+              on: updates.deliverables.repo.on,
+              f: updates.deliverables.repo.f ?? prev.repo.f,
+              t: updates.deliverables.repo.t ?? prev.repo.t,
+            }
+          : prev.repo,
+        er: updates.deliverables?.er
+          ? {
+              on: updates.deliverables.er.on,
+              f: updates.deliverables.er.f ?? prev.er.f,
+              t: updates.deliverables.er.t ?? prev.er.t,
+            }
+          : prev.er,
+        report: updates.deliverables?.report
+          ? {
+              on: updates.deliverables.report.on,
+              f: updates.deliverables.report.f ?? prev.report.f,
+              t: updates.deliverables.report.t ?? prev.report.t,
+            }
+          : prev.report,
+      }));
+    }
+    if (typeof suggestedStep === "number" && suggestedStep >= 0 && suggestedStep <= 3) {
+      setStep(suggestedStep);
+    }
+  };
 
   const [done, setDone] = useState(false);
   const [err, setErr] = useState("");
@@ -541,6 +594,32 @@ export function CreateProjectPrototypeForm({
   // 2. Step 1: Details
   const renderStep0 = () => (
     <>
+      {/* AI Voice Assistant Callout Banner */}
+      <div className="mb-4 p-4 rounded-[16px] bg-gradient-to-r from-accent/15 via-emerald-500/10 to-transparent border border-accent/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-full bg-accent/20 border border-accent/40 text-accent flex items-center justify-center shrink-0">
+            <Sparkles className="w-5 h-5 text-accent animate-pulse" />
+          </div>
+          <div>
+            <h4 className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-1.5">
+              <span>Create this project using AI Voice Assistant</span>
+              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-accent/20 text-accent font-semibold">Gemini</span>
+            </h4>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              The assistant speaks aloud, asks for required fields, and fills the form in real-time as you speak.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setIsVoiceAssistantOpen(true)}
+          className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-accent text-background hover:bg-accent/90 transition-all shrink-0 shadow-sm cursor-pointer"
+        >
+          <Mic className="w-3.5 h-3.5" />
+          Talk to Assistant
+        </button>
+      </div>
+
       <div className="proj-sec">Project title</div>
       <input
         className="proj-in text-base py-3 px-3.5 bg-muted border border-border text-foreground rounded-[10px] focus:outline-none focus:border-accent"
@@ -963,16 +1042,34 @@ export function CreateProjectPrototypeForm({
   );
 
   return (
-    <div className="max-w-[1100px] mx-auto py-2 px-2.5 sm:px-4">
+    <div className="max-w-[1100px] mx-auto py-2 px-2.5 sm:px-4 relative">
       {/* Breadcrumb matching prototype */}
       <div className="crumb">
         <a onClick={handleBackNavigation}>Projects</a> / <span>Create project</span>
       </div>
 
-      <h1 className="text-[22px] font-bold tracking-tight text-foreground mb-1">
-        Create project
-      </h1>
-      <p className="text-muted-foreground text-sm mb-4">Step {step + 1} of 4</p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+        <div>
+          <h1 className="text-[22px] font-bold tracking-tight text-foreground mb-1">
+            Create project
+          </h1>
+          <p className="text-muted-foreground text-sm">Step {step + 1} of 4</p>
+        </div>
+
+        {/* AI Voice Assistant Trigger Button */}
+        <button
+          type="button"
+          onClick={() => setIsVoiceAssistantOpen(true)}
+          className="inline-flex items-center gap-2.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-accent text-background hover:bg-accent/90 shadow-lg shadow-accent/20 transition-all cursor-pointer group shrink-0"
+        >
+          <span className="w-2 h-2 rounded-full bg-background animate-ping" />
+          <Mic className="w-4 h-4 text-background group-hover:scale-110 transition-transform" />
+          <span>AI Voice Assistant</span>
+          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-background/20 font-bold">
+            Gemini
+          </span>
+        </button>
+      </div>
 
       {/* Step Chips matching prototype */}
       <div className="chips">
@@ -1022,6 +1119,44 @@ export function CreateProjectPrototypeForm({
           </button>
         )}
       </div>
+
+      {/* Floating AI Voice Assistant Quick Button */}
+      <button
+        type="button"
+        onClick={() => setIsVoiceAssistantOpen(true)}
+        className="fixed bottom-6 right-6 z-40 flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-accent text-background font-bold text-xs sm:text-sm shadow-2xl hover:scale-105 active:scale-95 transition-all group ring-4 ring-accent/20 cursor-pointer"
+        title="Open AI Voice Assistant"
+      >
+        <span className="w-2 h-2 rounded-full bg-background animate-ping" />
+        <Mic className="w-4 h-4 text-background group-hover:scale-110 transition-transform" />
+        <span>Voice Assistant</span>
+      </button>
+
+      {/* Voice Assistant Modal */}
+      <VoiceProjectAssistantModal
+        isOpen={isVoiceAssistantOpen}
+        onClose={() => setIsVoiceAssistantOpen(false)}
+        currentFormData={{
+          title,
+          dept,
+          batch,
+          course,
+          type,
+          from,
+          to,
+          reqs,
+          deliverables: d,
+        }}
+        availableDepartments={contextDepartments.map((dp) => dp.name)}
+        availableBatches={Array.from(BATCHES)}
+        availableCourses={contextCourses.map((c) => ({
+          code: c.code,
+          name: c.name,
+          departmentName: contextDepartments.find((dp) => dp.id === c.departmentId)?.name,
+        }))}
+        currentStep={step}
+        onApplyFields={handleApplyVoiceFields}
+      />
     </div>
   );
 }

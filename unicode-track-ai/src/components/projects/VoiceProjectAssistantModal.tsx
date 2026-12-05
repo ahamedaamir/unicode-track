@@ -1,0 +1,810 @@
+"use client";
+
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import {
+  Mic,
+  MicOff,
+  Volume2,
+  VolumeX,
+  Sparkles,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  Send,
+  RotateCcw,
+  ListOrdered,
+  Calendar,
+  Layers,
+  GraduationCap,
+  FolderGit2,
+  Radio,
+  Minimize2,
+  Maximize2,
+} from "lucide-react";
+import {
+  VoiceAssistantConversationMessage,
+  VoiceAssistantFieldUpdates,
+} from "@/services/ai/voice-project-assistant";
+
+interface VoiceProjectAssistantModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  currentFormData: {
+    title: string;
+    dept: string;
+    batch: string;
+    course: string;
+    type: "group" | "individual";
+    from: string;
+    to: string;
+    reqs: Array<{ t: string; m: string }>;
+    deliverables: {
+      proposal: { on: boolean; f: string; t: string };
+      repo: { on: boolean; f: string; t: string };
+      er: { on: boolean; f: string; t: string };
+      report: { on: boolean; f: string; t: string };
+    };
+  };
+  availableDepartments: string[];
+  availableBatches: string[];
+  availableCourses: Array<{ code: string; name: string; departmentName?: string }>;
+  currentStep: number;
+  onApplyFields: (updates: VoiceAssistantFieldUpdates, suggestedStep?: number) => void;
+}
+
+export function VoiceProjectAssistantModal({
+  isOpen,
+  onClose,
+  currentFormData,
+  availableDepartments,
+  availableBatches,
+  availableCourses,
+  currentStep,
+  onApplyFields,
+}: VoiceProjectAssistantModalProps) {
+  const [isListening, setIsListening] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isThinking, setIsThinking] = useState(false);
+  const [voiceMuted, setVoiceMuted] = useState(false);
+  const [autoListenAfterSpeak, setAutoListenAfterSpeak] = useState(true);
+  const [isMinimized, setIsMinimized] = useState(false);
+
+  const [transcript, setTranscript] = useState("");
+  const [interimText, setInterimText] = useState("");
+  const [manualText, setManualText] = useState("");
+  const [messages, setMessages] = useState<VoiceAssistantConversationMessage[]>([]);
+  const [lastSpokenText, setLastSpokenText] = useState<string>("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [speechSupported, setSpeechSupported] = useState(true);
+
+  const recognitionRef = useRef<any>(null);
+  const synthRef = useRef<SpeechSynthesis | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const isMountedRef = useRef(true);
+
+  // Scroll to bottom of chat
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, interimText]);
+
+  // Check browser SpeechRecognition & SpeechSynthesis support
+  useEffect(() => {
+    isMountedRef.current = true;
+    if (typeof window !== "undefined") {
+      synthRef.current = window.speechSynthesis || null;
+      const SpeechRecognition =
+        (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        setSpeechSupported(false);
+      }
+    }
+    return () => {
+      isMountedRef.current = false;
+      stopSpeech();
+      stopListening();
+    };
+  }, []);
+
+  // Text to Speech
+  const speakText = useCallback(
+    (text: string, onEndCallback?: () => void) => {
+      if (typeof window === "undefined" || !synthRef.current || voiceMuted) {
+        if (onEndCallback) onEndCallback();
+        return;
+      }
+
+      synthRef.current.cancel();
+
+      // Clean text for speech: remove markdown or special characters
+      const clean = text
+        .replace(/[*_#`~[\]]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      if (!clean) {
+        if (onEndCallback) onEndCallback();
+        return;
+      }
+
+      const utterance = new SpeechSynthesisUtterance(clean);
+      utterance.rate = 1.05; // natural pacing
+      utterance.pitch = 1.0;
+      utterance.lang = "en-US";
+
+      // Select natural voice if available
+      const voices = synthRef.current.getVoices();
+      const preferred = voices.find(
+        (v) =>
+          v.lang.startsWith("en") &&
+          (v.name.includes("Google") ||
+            v.name.includes("Natural") ||
+            v.name.includes("Samantha") ||
+            v.name.includes("Daniel") ||
+            v.name.includes("Arthur"))
+      );
+      if (preferred) {
+        utterance.voice = preferred;
+      }
+
+      utterance.onstart = () => {
+        if (isMountedRef.current) setIsSpeaking(true);
+      };
+
+      utterance.onend = () => {
+        if (isMountedRef.current) {
+          setIsSpeaking(false);
+          if (onEndCallback) {
+            onEndCallback();
+          }
+        }
+      };
+
+      utterance.onerror = (e) => {
+        console.warn("Speech synthesis error:", e);
+        if (isMountedRef.current) {
+          setIsSpeaking(false);
+          if (onEndCallback) onEndCallback();
+        }
+      };
+
+      synthRef.current.speak(utterance);
+    },
+    [voiceMuted]
+  );
+
+  const stopSpeech = useCallback(() => {
+    if (synthRef.current) {
+      synthRef.current.cancel();
+    }
+    setIsSpeaking(false);
+  }, []);
+
+  // Send message to Gemini Voice Assistant API
+  const sendToAssistant = useCallback(
+    async (userText: string) => {
+      const trimmed = userText.trim();
+      if (!trimmed || isThinking) return;
+
+      stopSpeech();
+      stopListening();
+      setIsThinking(true);
+      setErrorMessage(null);
+      setTranscript("");
+      setInterimText("");
+      setManualText("");
+
+      const userMsg: VoiceAssistantConversationMessage = { role: "user", content: trimmed };
+      setMessages((prev) => [...prev, userMsg]);
+
+      try {
+        const res = await fetch("/api/ai/voice-project-assistant", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: trimmed,
+            conversationHistory: [...messages, userMsg],
+            currentFormData,
+            availableDepartments,
+            availableBatches,
+            availableCourses,
+            currentStep,
+            currentDateIso: new Date().toISOString(),
+          }),
+        });
+
+        const data = await res.json();
+
+        if (!data.success) {
+          throw new Error(data.error || "Failed to process voice command.");
+        }
+
+        const spoken = data.spokenResponse || "Project details updated.";
+        const assistantMsg: VoiceAssistantConversationMessage = {
+          role: "assistant",
+          content: spoken,
+        };
+
+        setMessages((prev) => [...prev, assistantMsg]);
+        setLastSpokenText(spoken);
+
+        // Apply extracted fields to parent form
+        if (data.fieldUpdates && Object.keys(data.fieldUpdates).length > 0) {
+          onApplyFields(data.fieldUpdates, data.suggestedStep);
+        }
+
+        // Speak response out loud
+        speakText(spoken, () => {
+          if (autoListenAfterSpeak && !voiceMuted && isMountedRef.current) {
+            startListening();
+          }
+        });
+      } catch (err: any) {
+        console.error("Voice assistant error:", err);
+        const fallbackErr = err.message || "An error occurred with Gemini AI.";
+        setErrorMessage(fallbackErr);
+        const errReply = "Sorry, I encountered an issue. Could you please repeat that?";
+        setMessages((prev) => [...prev, { role: "assistant", content: errReply }]);
+        speakText(errReply);
+      } finally {
+        setIsThinking(false);
+      }
+    },
+    [
+      isThinking,
+      stopSpeech,
+      messages,
+      currentFormData,
+      availableDepartments,
+      availableBatches,
+      availableCourses,
+      currentStep,
+      onApplyFields,
+      speakText,
+      autoListenAfterSpeak,
+      voiceMuted,
+    ]
+  );
+
+  // Start Speech Recognition
+  const startListening = useCallback(() => {
+    if (typeof window === "undefined") return;
+
+    const SpeechRecognition =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      setSpeechSupported(false);
+      setErrorMessage("Speech recognition is not supported in this browser. You can type instead.");
+      return;
+    }
+
+    stopSpeech();
+
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.abort();
+      } catch {
+        // ignore
+      }
+    }
+
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.lang = "en-US";
+
+      recognition.onstart = () => {
+        if (isMountedRef.current) {
+          setIsListening(true);
+          setErrorMessage(null);
+        }
+      };
+
+      recognition.onresult = (event: any) => {
+        let interim = "";
+        let final = "";
+
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+          const result = event.results[i];
+          const text = result[0]?.transcript || "";
+          if (result.isFinal) {
+            final += text;
+          } else {
+            interim += text;
+          }
+        }
+
+        if (isMountedRef.current) {
+          if (interim) setInterimText(interim);
+          if (final) {
+            setTranscript(final);
+            setInterimText("");
+            sendToAssistant(final);
+          }
+        }
+      };
+
+      recognition.onerror = (event: any) => {
+        console.warn("Speech recognition error:", event.error);
+        if (isMountedRef.current) {
+          setIsListening(false);
+          if (event.error === "not-allowed") {
+            setErrorMessage(
+              "Microphone access was denied. Please allow microphone permissions in your browser or type below."
+            );
+          } else if (event.error !== "no-speech") {
+            setErrorMessage(`Voice recognition notice: ${event.error}`);
+          }
+        }
+      };
+
+      recognition.onend = () => {
+        if (isMountedRef.current) {
+          setIsListening(false);
+        }
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch (e: any) {
+      console.warn("Failed to start speech recognition:", e);
+      setIsListening(false);
+    }
+  }, [stopSpeech, sendToAssistant]);
+
+  const stopListening = useCallback(() => {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    setIsListening(false);
+  }, []);
+
+  // Initial welcome greeting when modal opens
+  useEffect(() => {
+    if (isOpen && messages.length === 0) {
+      const initialGreeting =
+        "Hello Professor! I am your AI project assistant powered by Gemini. What is the title or topic of this project?";
+      setMessages([{ role: "assistant", content: initialGreeting }]);
+      setLastSpokenText(initialGreeting);
+      speakText(initialGreeting, () => {
+        if (autoListenAfterSpeak && !voiceMuted && isMountedRef.current) {
+          startListening();
+        }
+      });
+    }
+  }, [isOpen, messages.length, speakText, autoListenAfterSpeak, voiceMuted, startListening]);
+
+  // Stop speech when closing modal
+  const handleClose = () => {
+    stopSpeech();
+    stopListening();
+    onClose();
+  };
+
+  // Quick Action Prompts
+  const quickActions = [
+    { label: "Suggest 100-mark requirements", prompt: "Suggest balanced academic requirements totaling 100 marks for this project." },
+    { label: "Group project (4 weeks)", prompt: "Make this a group project starting next Monday and running for 4 weeks." },
+    { label: "Enable GitHub & Report", prompt: "Require GitHub repository link and final report deliverables." },
+    { label: "What is missing?", prompt: "What required fields are still missing?" },
+  ];
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className={`fixed z-50 transition-all duration-300 ease-out ${
+        isMinimized
+          ? "bottom-6 right-6 w-96 max-w-[calc(100vw-3rem)] shadow-2xl"
+          : "inset-0 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-md"
+      }`}
+    >
+      <div
+        className={`w-full bg-card border-2 border-accent/40 rounded-[22px] shadow-2xl flex flex-col overflow-hidden relative transition-all ${
+          isMinimized
+            ? "h-[220px] border-accent/60 bg-card/95"
+            : "max-w-2xl max-h-[88vh] h-[680px]"
+        }`}
+      >
+        {/* Animated ambient background aura */}
+        <div className="absolute -top-24 -right-24 w-60 h-60 bg-accent/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-24 -left-24 w-60 h-60 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+
+        {/* Header Bar */}
+        <div className="px-5 py-3.5 border-b border-border/70 flex items-center justify-between bg-card/90 backdrop-blur-sm z-10 shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="relative flex items-center justify-center w-8 h-8 rounded-full bg-accent/15 border border-accent/30 text-accent">
+              <Sparkles className="w-4 h-4 animate-pulse" />
+              {(isSpeaking || isListening) && (
+                <span className="absolute -inset-1 rounded-full border border-accent animate-ping opacity-40 pointer-events-none" />
+              )}
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-foreground">AI Voice Project Assistant</h3>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-accent/15 text-accent border border-accent/30">
+                  Gemini AI
+                </span>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Speak naturally to author and fill project fields
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {/* Voice Mute Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !voiceMuted;
+                setVoiceMuted(next);
+                if (next) stopSpeech();
+              }}
+              className={`p-2 rounded-lg text-xs transition-colors ${
+                voiceMuted
+                  ? "bg-muted text-muted-foreground hover:text-foreground"
+                  : "bg-accent/15 text-accent border border-accent/30 hover:bg-accent/25"
+              }`}
+              title={voiceMuted ? "Unmute AI Voice" : "Mute AI Voice"}
+            >
+              {voiceMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+
+            {/* Minimize / Maximize */}
+            <button
+              type="button"
+              onClick={() => setIsMinimized((prev) => !prev)}
+              className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              title={isMinimized ? "Expand Assistant" : "Minimize Assistant"}
+            >
+              {isMinimized ? <Maximize2 className="w-4 h-4" /> : <Minimize2 className="w-4 h-4" />}
+            </button>
+
+            {/* Close */}
+            <button
+              type="button"
+              onClick={handleClose}
+              className="p-2 rounded-lg text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors"
+              title="Close Voice Assistant"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Minimized View */}
+        {isMinimized ? (
+          <div className="p-4 flex flex-col justify-between h-[calc(100%-53px)] bg-card/95">
+            <div className="space-y-1 overflow-hidden">
+              <span className="text-[11px] font-mono text-accent font-semibold block">
+                {isSpeaking
+                  ? "🔊 Speaking..."
+                  : isListening
+                  ? "🎙️ Listening..."
+                  : isThinking
+                  ? "✦ Thinking..."
+                  : "Ready"}
+              </span>
+              <p className="text-xs text-foreground truncate">{lastSpokenText || "Listening..."}</p>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={isListening ? stopListening : startListening}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
+                  isListening
+                    ? "bg-red-500 text-white animate-pulse"
+                    : "bg-accent text-background hover:bg-accent/90"
+                }`}
+              >
+                {isListening ? (
+                  <>
+                    <MicOff className="w-3.5 h-3.5" /> Stop Listening
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-3.5 h-3.5" /> Speak Now
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsMinimized(false)}
+                className="py-2 px-3 rounded-xl text-xs border border-border text-foreground hover:bg-muted"
+              >
+                Open View
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Live Status Pill & Waveform Area */}
+            <div className="px-5 py-3 bg-muted/40 border-b border-border/50 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2">
+                <div
+                  className={`w-3 h-3 rounded-full transition-all ${
+                    isListening
+                      ? "bg-red-500 animate-ping"
+                      : isSpeaking
+                      ? "bg-accent animate-pulse"
+                      : isThinking
+                      ? "bg-purple-400 animate-spin"
+                      : "bg-emerald-500"
+                  }`}
+                />
+                <span className="text-xs font-mono font-semibold text-foreground">
+                  {isListening
+                    ? "Listening to Lecturer..."
+                    : isSpeaking
+                    ? "Gemini Speaking..."
+                    : isThinking
+                    ? "Gemini Processing..."
+                    : "Ready for your voice command"}
+                </span>
+              </div>
+
+              {/* Sound Wave Animation Visualizer */}
+              {(isSpeaking || isListening) && (
+                <div className="flex items-center gap-1 h-4">
+                  <span className="w-1 bg-accent rounded-full animate-bounce h-3" />
+                  <span className="w-1 bg-accent rounded-full animate-bounce h-4 [animation-delay:0.15s]" />
+                  <span className="w-1 bg-accent rounded-full animate-bounce h-2 [animation-delay:0.3s]" />
+                  <span className="w-1 bg-accent rounded-full animate-bounce h-4 [animation-delay:0.45s]" />
+                  <span className="w-1 bg-accent rounded-full animate-bounce h-3 [animation-delay:0.2s]" />
+                </div>
+              )}
+            </div>
+
+            {/* Form Fields Completion Ribbon */}
+            <div className="px-5 py-2.5 bg-muted/20 border-b border-border/40 flex items-center gap-2 overflow-x-auto text-[11px] font-mono shrink-0 scrollbar-none">
+              <span className="text-muted-foreground shrink-0 font-bold">Fields:</span>
+              <span
+                className={`px-2 py-0.5 rounded-full border shrink-0 flex items-center gap-1 ${
+                  currentFormData.title
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : "bg-muted text-muted-foreground border-border"
+                }`}
+              >
+                <FolderGit2 className="w-3 h-3" />
+                {currentFormData.title ? `Title: ${currentFormData.title.slice(0, 16)}...` : "Title"}
+              </span>
+
+              <span
+                className={`px-2 py-0.5 rounded-full border shrink-0 flex items-center gap-1 ${
+                  currentFormData.dept
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : "bg-muted text-muted-foreground border-border"
+                }`}
+              >
+                <GraduationCap className="w-3 h-3" />
+                {currentFormData.dept || "Dept"}
+              </span>
+
+              <span
+                className={`px-2 py-0.5 rounded-full border shrink-0 flex items-center gap-1 ${
+                  currentFormData.batch
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : "bg-muted text-muted-foreground border-border"
+                }`}
+              >
+                <Layers className="w-3 h-3" />
+                {currentFormData.batch ? `Batch ${currentFormData.batch}` : "Batch"}
+              </span>
+
+              <span
+                className={`px-2 py-0.5 rounded-full border shrink-0 flex items-center gap-1 ${
+                  currentFormData.course
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : "bg-muted text-muted-foreground border-border"
+                }`}
+              >
+                <Radio className="w-3 h-3" />
+                {currentFormData.course || "Course"}
+              </span>
+
+              <span
+                className={`px-2 py-0.5 rounded-full border shrink-0 flex items-center gap-1 ${
+                  currentFormData.from && currentFormData.to
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : "bg-muted text-muted-foreground border-border"
+                }`}
+              >
+                <Calendar className="w-3 h-3" />
+                {currentFormData.from ? "Dates Set" : "Dates"}
+              </span>
+
+              <span
+                className={`px-2 py-0.5 rounded-full border shrink-0 flex items-center gap-1 ${
+                  currentFormData.reqs.reduce((a, r) => a + (Number(r.m) || 0), 0) === 100
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : "bg-muted text-muted-foreground border-border"
+                }`}
+              >
+                <ListOrdered className="w-3 h-3" />
+                {currentFormData.reqs.length > 0
+                  ? `${currentFormData.reqs.reduce((a, r) => a + (Number(r.m) || 0), 0)}/100 Marks`
+                  : "Requirements"}
+              </span>
+            </div>
+
+            {/* Conversation Feed */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {messages.map((m, idx) => (
+                <div
+                  key={idx}
+                  className={`flex gap-3 ${m.role === "user" ? "justify-end" : "justify-start"}`}
+                >
+                  {m.role === "assistant" && (
+                    <div className="w-7 h-7 rounded-full bg-accent/20 border border-accent/40 text-accent flex items-center justify-center shrink-0 mt-0.5">
+                      <Sparkles className="w-3.5 h-3.5" />
+                    </div>
+                  )}
+
+                  <div
+                    className={`max-w-[85%] rounded-[16px] px-4 py-3 text-xs sm:text-sm leading-relaxed ${
+                      m.role === "user"
+                        ? "bg-accent text-background font-medium rounded-tr-none shadow-md"
+                        : "bg-muted/70 border border-border text-foreground rounded-tl-none shadow-sm"
+                    }`}
+                  >
+                    {m.content}
+                  </div>
+
+                  {m.role === "user" && (
+                    <div className="w-7 h-7 rounded-full bg-muted border border-border text-foreground flex items-center justify-center shrink-0 mt-0.5 font-bold text-xs">
+                      L
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {/* Interim Live Speech Transcript */}
+              {isListening && interimText && (
+                <div className="flex justify-end gap-3 animate-pulse">
+                  <div className="max-w-[85%] rounded-[16px] px-4 py-3 text-xs sm:text-sm bg-accent/30 border border-accent/40 text-foreground italic rounded-tr-none">
+                    &ldquo;{interimText}&rdquo;
+                  </div>
+                </div>
+              )}
+
+              {/* Thinking Indicator */}
+              {isThinking && (
+                <div className="flex gap-3 justify-start items-center text-xs text-muted-foreground animate-pulse">
+                  <div className="w-7 h-7 rounded-full bg-accent/15 border border-accent/30 text-accent flex items-center justify-center">
+                    <Sparkles className="w-3.5 h-3.5 animate-spin" />
+                  </div>
+                  <span>Gemini is extracting fields and formulating speech...</span>
+                </div>
+              )}
+
+              <div ref={messagesEndRef} />
+            </div>
+
+            {/* Error Notice */}
+            {errorMessage && (
+              <div className="mx-5 mb-2 p-2.5 rounded-xl bg-red-950/40 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                <span className="flex-1">{errorMessage}</span>
+                <button
+                  type="button"
+                  onClick={() => setErrorMessage(null)}
+                  className="text-red-400 hover:text-red-200"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
+            {/* Quick Action Suggestions */}
+            <div className="px-5 py-2 flex items-center gap-1.5 overflow-x-auto text-[11px] shrink-0 border-t border-border/50 bg-card/60 scrollbar-none">
+              <span className="text-muted-foreground font-semibold shrink-0">Quick Voice:</span>
+              {quickActions.map((qa, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => sendToAssistant(qa.prompt)}
+                  disabled={isThinking}
+                  className="px-2.5 py-1 rounded-lg bg-muted/80 hover:bg-accent hover:text-background border border-border text-muted-foreground hover:border-accent shrink-0 transition-colors"
+                >
+                  {qa.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Voice & Text Input Controls */}
+            <div className="p-4 border-t border-border bg-card/90 flex flex-col gap-3 shrink-0">
+              <div className="flex items-center gap-2">
+                {/* Big Mic Button */}
+                <button
+                  type="button"
+                  onClick={isListening ? stopListening : startListening}
+                  disabled={isThinking}
+                  className={`py-3 px-5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-all shadow-md ${
+                    isListening
+                      ? "bg-red-500 hover:bg-red-600 text-white animate-pulse ring-4 ring-red-500/30"
+                      : "bg-accent hover:bg-accent/90 text-background ring-2 ring-accent/30"
+                  }`}
+                >
+                  {isListening ? (
+                    <>
+                      <MicOff className="w-4 h-4" /> Stop Talking
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-4 h-4" /> Tap to Speak
+                    </>
+                  )}
+                </button>
+
+                {/* Text Input Fallback */}
+                <div className="flex-1 relative flex items-center">
+                  <input
+                    type="text"
+                    value={manualText}
+                    onChange={(e) => setManualText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        sendToAssistant(manualText);
+                      }
+                    }}
+                    placeholder={
+                      isListening
+                        ? "Listening to your voice..."
+                        : "Speak or type project details (e.g. title, batch, course)..."
+                    }
+                    className="w-full py-2.5 pl-3.5 pr-10 rounded-xl bg-muted border border-border text-xs sm:text-sm text-foreground focus:outline-none focus:border-accent"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => sendToAssistant(manualText)}
+                    disabled={!manualText.trim() || isThinking}
+                    className="absolute right-1.5 p-1.5 rounded-lg bg-accent text-background disabled:opacity-40 disabled:hover:bg-accent hover:bg-accent/90 transition-colors"
+                    title="Send message"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Mode Settings Footer */}
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <label className="flex items-center gap-1.5 cursor-pointer hover:text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={autoListenAfterSpeak}
+                    onChange={(e) => setAutoListenAfterSpeak(e.target.checked)}
+                    className="rounded accent-accent"
+                  />
+                  Continuous 2-way conversation (auto-listen after speaking)
+                </label>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMessages([]);
+                      const initialGreeting =
+                        "Let's start fresh. What is the title or topic of this project?";
+                      setMessages([{ role: "assistant", content: initialGreeting }]);
+                      speakText(initialGreeting);
+                    }}
+                    className="flex items-center gap-1 hover:text-foreground"
+                    title="Restart Conversation"
+                  >
+                    <RotateCcw className="w-3 h-3" /> Reset Chat
+                  </button>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
