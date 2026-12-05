@@ -26,17 +26,15 @@ export function createGeminiClient(): GoogleGenAI | null {
 
 /**
  * Supported production Gemini models in order of priority.
- * Active 3.x models are tried first so keys without legacy 1.5/2.x access succeed immediately.
+ * Fastest, lowest-latency active models (gemini-3.5-flash-lite) are tried first for rapid sub-2s responses.
  */
 const ACTIVE_MODELS = [
-  "gemini-3-flash-preview",
-  "gemini-3.8-flash",
+  "gemini-3.1-flash-lite",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
   "gemini-3.5-flash",
   "gemini-3.7-flash",
-  "gemini-3.6-flash",
-  "gemini-flash-latest",
-  "gemini-3.5-flash-lite",
-  "gemini-3.1-flash-lite-preview",
+  "gemini-3.8-flash",
 ];
 
 export interface GenerateGeminiOptions {

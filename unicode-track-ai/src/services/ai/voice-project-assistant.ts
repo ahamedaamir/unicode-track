@@ -219,109 +219,89 @@ export async function processVoiceProjectAssistant(
     day: "numeric",
   });
 
-  const prompt = `You are the University Academic Project Creation Voice Assistant for "UniCodeTrack".
-You talk with university lecturers through two-way voice conversation to create student software engineering projects.
+  // Compact available options to minimize prompt tokens and maximize speed
+  const relevantCourses = input.currentFormData.dept
+    ? input.availableCourses.filter(
+        (c) =>
+          !c.departmentName ||
+          c.departmentName.toLowerCase().includes(input.currentFormData.dept.toLowerCase()) ||
+          input.currentFormData.dept.toLowerCase().includes(c.departmentName.toLowerCase())
+      )
+    : input.availableCourses;
 
-Current Reference Date: ${formattedToday} (${currentDateStr}).
+  const coursesList = (relevantCourses.length > 0 ? relevantCourses : input.availableCourses)
+    .slice(0, 20)
+    .map((c) => `${c.code}: ${c.name}`)
+    .join("; ");
+
+  const deptsList = input.availableDepartments.join(", ");
+  const batchesList = input.availableBatches.join(", ");
+
+  const prompt = `Academic Project Creation Voice Assistant for "UniCodeTrack".
+Current Date: ${formattedToday} (${currentDateStr}).
 
 Current Form State:
 - Step: ${input.currentStep} (0: Details, 1: Schedule, 2: Requirements, 3: Deliverables, 4: Preview/Publish)
-- Project Title: "${input.currentFormData.title || "(not set)"}"
-- Department: "${input.currentFormData.dept || "(not set)"}"
-- Batch: "${input.currentFormData.batch || "(not set)"}"
-- Course Code: "${input.currentFormData.course || "(not set)"}"
-- Project Type: "${input.currentFormData.type || "group"}"
-- Starts: "${input.currentFormData.from || "(not set)"}"
-- Ends: "${input.currentFormData.to || "(not set)"}"
+- Title: "${input.currentFormData.title || "not set"}"
+- Department: "${input.currentFormData.dept || "not set"}"
+- Batch: "${input.currentFormData.batch || "not set"}"
+- Course: "${input.currentFormData.course || "not set"}"
+- Type: "${input.currentFormData.type || "group"}"
+- Start: "${input.currentFormData.from || "not set"}"
+- End: "${input.currentFormData.to || "not set"}"
 - Requirements: ${
     input.currentFormData.reqs?.length
       ? JSON.stringify(input.currentFormData.reqs)
-      : "(empty)"
+      : "empty"
   }
-- Deliverables:
-  * Proposal: ${input.currentFormData.deliverables.proposal?.on ? "Required" : "Off"}
-  * GitHub Repo: ${input.currentFormData.deliverables.repo?.on ? "Required" : "Off"}
-  * ER Diagram: ${input.currentFormData.deliverables.er?.on ? "Required" : "Off"}
-  * Final Report: ${input.currentFormData.deliverables.report?.on ? "Required" : "Off"}
+- Deliverables: Proposal(${input.currentFormData.deliverables.proposal?.on ? "On" : "Off"}), Repo(${input.currentFormData.deliverables.repo?.on ? "On" : "Off"}), ER(${input.currentFormData.deliverables.er?.on ? "On" : "Off"}), Report(${input.currentFormData.deliverables.report?.on ? "On" : "Off"})
 
-Available Academic Departments in System:
-${JSON.stringify(input.availableDepartments, null, 2)}
+Departments: ${deptsList}
+Batches: ${batchesList}
+Courses: ${coursesList || "Any course code"}
 
-Available Batches:
-${JSON.stringify(input.availableBatches, null, 2)}
+Recent Chat:
+${input.conversationHistory.slice(-4).map((m) => `${m.role.toUpperCase()}: ${m.content}`).join("\n")}
+LECTURER: "${input.message}"
 
-Available Courses in System:
-${JSON.stringify(input.availableCourses, null, 2)}
+TASK:
+1. Extract any mentioned fields: title, dept, batch, course, type ("group"|"individual"), from, to, reqs, deliverables.
+2. If dates are mentioned (e.g. "next Monday for 4 weeks"), calculate YYYY-MM-DDTHH:mm from ${formattedToday}.
+3. If asked to suggest requirements, produce 3-4 criteria whose marks strictly sum to 100.
+4. "spokenResponse": 1 to 2 short conversational sentences to speak aloud to lecturer. No emojis/markdown.
 
-Recent Conversation Transcript:
-${input.conversationHistory.slice(-8).map((m) => `${m.role.toUpperCase()}: ${m.content}`).join("\n")}
-LECTURER (LATEST VOICE INPUT): "${input.message}"
-
-INSTRUCTIONS FOR GEMINI:
-1. Understand the lecturer's intent:
-   - Extract any fields mentioned: title, department, batch, course, project type, start date, end date, requirements, and deliverables.
-   - For relative dates like "next Monday", "in 2 weeks", "starting tomorrow for a month", calculate the exact ISO string in format "YYYY-MM-DDTHH:mm" relative to ${formattedToday}.
-   - Match department, batch, and course intelligently against the available lists.
-   - If the lecturer asks to suggest or recommend requirements (or mentions broad topics without marks), craft 3 to 5 realistic, rigorous academic evaluation criteria where marks SUM EXACTLY TO 100!
-   - If the lecturer asks what is missing, clearly explain what is still needed and prompt for the next one.
-   - If the lecturer asks to move to the next step, suggest appropriate 'suggestedStep'.
-
-2. Craft a "spokenResponse":
-   - Keep it concise, friendly, and natural for text-to-speech (1 to 3 spoken sentences maximum).
-   - Confirm what was just updated or selected.
-   - Ask for the next missing field in a conversational tone.
-   - Do NOT use emojis, asterisks, bullet points, or markdown formatting in 'spokenResponse' because it will be spoken aloud via browser speech synthesis.
-
-3. Determine 'missingFields':
-   - Check which of the following are still empty:
-     * "title" (if title is empty)
-     * "department" (if dept is empty)
-     * "batch" (if batch is empty)
-     * "course" (if course is empty)
-     * "dates" (if from or to is empty)
-     * "requirements" (if reqs is empty or doesn't total 100)
-
-4. Suggest wizard 'suggestedStep':
-   - 0 if title, dept, batch, or course are missing
-   - 1 if from or to or group setup are being discussed or missing
-   - 2 if requirements are being discussed or missing
-   - 3 if deliverables are being discussed or missing
-   - 4 if all fields are filled and ready to review
-
-RETURN STRICTLY A JSON OBJECT MATCHING THIS EXACT SCHEMA (no markdown fences, no surrounding text):
+RETURN STRICT JSON:
 {
-  "spokenResponse": "Concise natural voice response to read aloud to the lecturer.",
+  "spokenResponse": "Concise natural voice response (1-2 sentences max)",
   "fieldUpdates": {
     "title": "string or omit",
     "dept": "exact department name or omit",
-    "batch": "e.g. 1.1 or 2.1 or omit",
-    "course": "exact course code or omit",
+    "batch": "e.g. 1.1, 2.1, 3.1 or omit",
+    "course": "course code or omit",
     "type": "group" | "individual" | omit,
     "from": "YYYY-MM-DDTHH:mm or omit",
     "to": "YYYY-MM-DDTHH:mm or omit",
-    "reqs": [
-      { "t": "Requirement description", "m": "25" }
-    ],
+    "reqs": [{ "t": "Requirement title", "m": "25" }],
     "deliverables": {
       "proposal": { "on": true, "f": "YYYY-MM-DDTHH:mm", "t": "YYYY-MM-DDTHH:mm" },
       "repo": { "on": true, "f": "YYYY-MM-DDTHH:mm", "t": "YYYY-MM-DDTHH:mm" },
-      "er": { "on": false, "f": "", "t": "" },
+      "er": { "on": true, "f": "YYYY-MM-DDTHH:mm", "t": "YYYY-MM-DDTHH:mm" },
       "report": { "on": true, "f": "YYYY-MM-DDTHH:mm", "t": "YYYY-MM-DDTHH:mm" }
     }
   },
-  "suggestedStep": 0 | 1 | 2 | 3 | 4,
-  "missingFields": ["department", "course", ...],
-  "isReadyToPublish": false
+  "suggestedStep": 0 | 1 | 2 | 3 | 4
 }`;
 
   try {
     const result = await callLiveGemini({
       contents: prompt,
+      models: ["gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash-lite"],
       config: {
-        temperature: 0.2,
+        temperature: 0.1,
         responseMimeType: "application/json",
+        maxOutputTokens: 350,
       },
-      timeoutMs: 25_000,
+      timeoutMs: 4500,
     });
 
     const rawJson = result?.text?.trim() || "";
