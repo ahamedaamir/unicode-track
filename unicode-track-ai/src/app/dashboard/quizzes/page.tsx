@@ -46,6 +46,7 @@ import { useAdminData } from "@/context/AdminDataContext";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { FormattedQuizPrompt } from "@/components/quizzes/FormattedQuizPrompt";
 
 export interface QuizQuestion {
   id: string;
@@ -903,11 +904,10 @@ function QuizzesContent() {
       answers: formattedAnswers,
     };
 
-    // Activate 10-20 seconds Gemini AI evaluating loader on student's side
     setIsEvaluatingStudentCode(true);
     setStudentSubmitted(false);
     setEvalProgressPercent(5);
-    setEvalProgressStepText("Initializing Gemini AI code evaluation engine...");
+    setEvalProgressStepText("Evaluating your code...");
 
     const startTime = Date.now();
     const targetDurationMs = 15000; // 15 seconds (strictly 10-20 seconds)
@@ -918,13 +918,13 @@ function QuizzesContent() {
       setEvalProgressPercent(pct);
 
       if (elapsed < 3500) {
-        setEvalProgressStepText("Analyzing code syntax, loops, and functional structure...");
+        setEvalProgressStepText("Analyzing syntax and structure...");
       } else if (elapsed < 7500) {
-        setEvalProgressStepText(`Comparing submitted code against lecturer criteria: "${activeQuiz.evaluationRequirements.slice(0, 75)}..."`);
+        setEvalProgressStepText("Checking against evaluation criteria...");
       } else if (elapsed < 11500) {
-        setEvalProgressStepText("Verifying algorithmic correctness, detecting error patterns & edge cases...");
+        setEvalProgressStepText("Verifying logic and edge cases...");
       } else {
-        setEvalProgressStepText("Calculating final marks and compiling errors / wrong answer summary...");
+        setEvalProgressStepText("Finalizing marks and summary...");
       }
     }, 400);
 
@@ -995,7 +995,7 @@ function QuizzesContent() {
         marks: marksArray,
         totalScore,
         maxScore,
-        generalFeedback: evaluatedData?.generalFeedback || "Your code solutions have been evaluated by Gemini AI according to the lecturer's guidelines.",
+        generalFeedback: evaluatedData?.generalFeedback || "Your code solutions have been evaluated according to the lecturer's guidelines.",
         questionEvaluations: qEvals,
         evaluatedAt: new Date().toLocaleTimeString(),
         source: evaluatedData ? "ai" : "fallback",
@@ -1043,9 +1043,9 @@ function QuizzesContent() {
     setStudentSubmitted(true);
 
     if (isAuto) {
-      setToastMessage("Time is finished! Your solutions were evaluated by Gemini AI.");
+      setToastMessage("Time is finished! Your solutions have been evaluated.");
     } else {
-      setToastMessage("Quiz evaluated by Gemini AI! Your marks and error summary are shown below.");
+      setToastMessage("Quiz evaluated! Your marks and error summary are shown below.");
     }
   };
 
@@ -2331,7 +2331,7 @@ function QuizzesContent() {
                     </div>
 
                     <textarea
-                      rows={2}
+                      rows={5}
                       value={q.prompt}
                       onChange={(e) => {
                         const updated = [...formQuestions];
@@ -2339,7 +2339,7 @@ function QuizzesContent() {
                         setFormQuestions(updated);
                       }}
                       placeholder="Question prompt..."
-                      className="w-full p-2.5 bg-[#0d0d0f] border border-border rounded-[8px] text-xs text-foreground focus:outline-none focus:border-accent"
+                      className="w-full p-2.5 bg-[#0d0d0f] border border-border rounded-[8px] text-xs text-foreground leading-relaxed focus:outline-none focus:border-accent"
                     />
 
                     <div className="space-y-1">
@@ -2388,16 +2388,9 @@ function QuizzesContent() {
             </div>
 
             <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-soft border border-accent-border text-accent font-mono text-xs font-bold">
-                <span className="w-2 h-2 rounded-full bg-accent animate-ping" />
-                Gemini AI Code Evaluator Active
-              </div>
               <h2 className="text-xl sm:text-2xl font-extrabold text-foreground">
                 Evaluating Your Code Solutions
               </h2>
-              <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto">
-                Gemini AI is checking your code against the lecturer&apos;s evaluation criteria and scoring each question...
-              </p>
             </div>
 
             {/* Step Progress Bar */}
@@ -2413,10 +2406,6 @@ function QuizzesContent() {
                 />
               </div>
             </div>
-
-            <p className="text-[11px] text-muted-foreground font-mono">
-              Please wait 10–20 seconds while academic evaluation completes...
-            </p>
           </div>
         </div>
       );
@@ -2642,8 +2631,8 @@ function QuizzesContent() {
                 </span>
               </div>
 
-              <div className="text-xs sm:text-sm text-foreground leading-relaxed">
-                {currentQuestion.prompt}
+              <div className="max-h-[420px] overflow-y-auto pr-1">
+                <FormattedQuizPrompt prompt={currentQuestion.prompt} />
               </div>
 
               <div className="p-3 bg-muted rounded-[10px] border border-border text-[11px] text-muted-foreground space-y-1">
@@ -3034,9 +3023,7 @@ function QuizzesContent() {
                       {q.maxMarks} Marks
                     </span>
                   </div>
-                  <p className="text-xs sm:text-sm text-foreground leading-relaxed whitespace-pre-wrap">
-                    {q.prompt}
-                  </p>
+                  <FormattedQuizPrompt prompt={q.prompt} />
                 </div>
               ))}
             </div>
@@ -3231,12 +3218,15 @@ function QuizzesContent() {
 
                   return (
                     <div key={q.id} className="p-4 bg-muted/50 border border-border rounded-[12px] space-y-3">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-foreground">
-                          Question {q.questionNumber}: {q.prompt}
-                        </span>
+                      <div className="flex items-start justify-between gap-3 text-xs">
+                        <div className="flex-1 space-y-2">
+                          <span className="font-bold text-foreground block">
+                            Question {q.questionNumber}
+                          </span>
+                          <FormattedQuizPrompt prompt={q.prompt} compact />
+                        </div>
                         {qEval && (
-                          <span className="font-mono font-bold text-accent bg-accent-soft px-2.5 py-0.5 rounded-full border border-accent-border">
+                          <span className="font-mono font-bold text-accent bg-accent-soft px-2.5 py-0.5 rounded-full border border-accent-border shrink-0">
                             {qEval.awardedMarks} / {qEval.maxMarks} Marks
                           </span>
                         )}
