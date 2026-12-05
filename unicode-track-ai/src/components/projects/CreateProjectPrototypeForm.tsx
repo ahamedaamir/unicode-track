@@ -6,7 +6,7 @@ import { useAdminData } from "@/context/AdminDataContext";
 import { Project, Student } from "@/types/admin";
 import { ProjectGroup, ProjectStudentAssignment } from "@/types/project";
 import { DEFAULT_ER_DIAGRAM_RUBRIC } from "@/types/er-diagram";
-import { Upload, FileText, Trash2, CheckCircle2, Mic, Sparkles } from "lucide-react";
+import { Upload, FileText, Trash2, CheckCircle2, Mic } from "lucide-react";
 import { VoiceProjectAssistantModal } from "@/components/projects/VoiceProjectAssistantModal";
 import { VoiceAssistantFieldUpdates } from "@/services/ai/voice-project-assistant";
 
@@ -594,32 +594,6 @@ export function CreateProjectPrototypeForm({
   // 2. Step 1: Details
   const renderStep0 = () => (
     <>
-      {/* AI Voice Assistant Callout Banner */}
-      <div className="mb-4 p-4 rounded-[16px] bg-gradient-to-r from-accent/15 via-emerald-500/10 to-transparent border border-accent/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-accent/20 border border-accent/40 text-accent flex items-center justify-center shrink-0">
-            <Sparkles className="w-5 h-5 text-accent animate-pulse" />
-          </div>
-          <div>
-            <h4 className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-1.5">
-              <span>Create this project using AI Voice Assistant</span>
-              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-accent/20 text-accent font-semibold">Gemini</span>
-            </h4>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              The assistant speaks aloud, asks for required fields, and fills the form in real-time as you speak.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setIsVoiceAssistantOpen(true)}
-          className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-accent text-background hover:bg-accent/90 transition-all shrink-0 shadow-sm cursor-pointer"
-        >
-          <Mic className="w-3.5 h-3.5" />
-          Talk to Assistant
-        </button>
-      </div>
-
       <div className="proj-sec">Project title</div>
       <input
         className="proj-in text-base py-3 px-3.5 bg-muted border border-border text-foreground rounded-[10px] focus:outline-none focus:border-accent"
@@ -1119,20 +1093,6 @@ export function CreateProjectPrototypeForm({
           </button>
         )}
       </div>
-
-      {/* Floating AI Voice Assistant Quick Button (hidden while assistant is active) */}
-      {!isVoiceAssistantOpen && (
-        <button
-          type="button"
-          onClick={() => setIsVoiceAssistantOpen(true)}
-          className="fixed bottom-6 right-6 z-40 flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-accent text-background font-bold text-xs sm:text-sm shadow-2xl hover:scale-105 active:scale-95 transition-all group ring-4 ring-accent/20 cursor-pointer"
-          title="Open AI Voice Assistant"
-        >
-          <span className="w-2 h-2 rounded-full bg-background animate-ping" />
-          <Mic className="w-4 h-4 text-background group-hover:scale-110 transition-transform" />
-          <span>Voice Assistant</span>
-        </button>
-      )}
 
       {/* Voice Assistant Modal */}
       <VoiceProjectAssistantModal
