@@ -85,7 +85,7 @@ EVALUATION & EXTRACTION RULES:
    - Extract every distinct coding problem and align them in exact sequential order: Question 1, Question 2, Question 3, etc.
    - For each question:
      * "questionNumber": integer (1, 2, 3...)
-     * "prompt": Full description of the problem with all specifications and requirements from the document
+     * "prompt": Cleanly formatted, easy-to-read problem description using "\\n" line breaks between introduction, numbered steps ("1. ...", "2. ..."), bullet sub-requirements ("- ..."), and properly indented multi-line fenced code blocks instead of collapsing everything onto one long line.
      * "maxMarks": Allocated marks as an integer (e.g., 10, 15, 20)
      * "language": "${targetLanguage}"
      * "starterCode": Clean starter code template appropriate for "${targetLanguage}"
@@ -125,8 +125,10 @@ Do NOT include markdown fences outside the JSON object.`;
         const result = await callLiveGemini({
           contents: prompt,
           config: {
+            temperature: 0.1,
             responseMimeType: "application/json",
           },
+          timeoutMs: 30_000,
         });
 
         const rawJson = result?.text?.trim() || "";
