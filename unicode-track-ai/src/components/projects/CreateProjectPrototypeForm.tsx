@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useAdminData } from "@/context/AdminDataContext";
 import { Project, Student } from "@/types/admin";
@@ -165,6 +165,101 @@ export function CreateProjectPrototypeForm({
 
   const [isVoiceAssistantOpen, setIsVoiceAssistantOpen] = useState(false);
 
+  // Draggable Floating Mic Button
+  const [btnPos, setBtnPos] = useState<{ x: number; y: number } | null>(null);
+  const isDraggingRef = useRef(false);
+  const dragStartRef = useRef<{ x: number; y: number; mouseX: number; mouseY: number }>({
+    x: 0,
+    y: 0,
+    mouseX: 0,
+    mouseY: 0,
+  });
+  const hasMovedRef = useRef(false);
+
+  // Set initial position on client mount and keep clamped on window resize
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const clampX = (x: number) => Math.max(16, Math.min(window.innerWidth - 72, x));
+    const clampY = (y: number) => Math.max(16, Math.min(window.innerHeight - 72, y));
+
+    setBtnPos((prev) => {
+      if (prev) {
+        return { x: clampX(prev.x), y: clampY(prev.y) };
+      }
+      return {
+        x: Math.max(20, window.innerWidth - 84),
+        y: Math.max(20, window.innerHeight - 130),
+      };
+    });
+
+    const handleResize = () => {
+      setBtnPos((prev) => {
+        if (!prev) return null;
+        return { x: clampX(prev.x), y: clampY(prev.y) };
+      });
+    };
+
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  // Global mouse & touch listeners for dragging
+  useEffect(() => {
+    const handleMove = (e: MouseEvent | TouchEvent) => {
+      if (!isDraggingRef.current) return;
+      const clientX = "touches" in e ? e.touches[0].clientX : (e as MouseEvent).clientX;
+      const clientY = "touches" in e ? e.touches[0].clientY : (e as MouseEvent).clientY;
+
+      const deltaX = clientX - dragStartRef.current.mouseX;
+      const deltaY = clientY - dragStartRef.current.mouseY;
+
+      if (Math.hypot(deltaX, deltaY) > 5) {
+        hasMovedRef.current = true;
+      }
+
+      const nextX = Math.max(16, Math.min(window.innerWidth - 72, dragStartRef.current.x + deltaX));
+      const nextY = Math.max(16, Math.min(window.innerHeight - 72, dragStartRef.current.y + deltaY));
+
+      setBtnPos({ x: nextX, y: nextY });
+    };
+
+    const handleEnd = () => {
+      isDraggingRef.current = false;
+    };
+
+    window.addEventListener("mousemove", handleMove);
+    window.addEventListener("mouseup", handleEnd);
+    window.addEventListener("touchmove", handleMove, { passive: false });
+    window.addEventListener("touchend", handleEnd);
+
+    return () => {
+      window.removeEventListener("mousemove", handleMove);
+      window.removeEventListener("mouseup", handleEnd);
+      window.removeEventListener("touchmove", handleMove);
+      window.removeEventListener("touchend", handleEnd);
+    };
+  }, []);
+
+  const handlePointerDown = (clientX: number, clientY: number) => {
+    if (!btnPos) return;
+    isDraggingRef.current = true;
+    hasMovedRef.current = false;
+    dragStartRef.current = {
+      x: btnPos.x,
+      y: btnPos.y,
+      mouseX: clientX,
+      mouseY: clientY,
+    };
+  };
+
+  const handleFloatingButtonClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!hasMovedRef.current) {
+      setIsVoiceAssistantOpen(true);
+    }
+  };
+
   const handleApplyVoiceFields = (
     updates: VoiceAssistantFieldUpdates,
     suggestedStep?: number
@@ -181,31 +276,31 @@ export function CreateProjectPrototypeForm({
       setD((prev) => ({
         proposal: updates.deliverables?.proposal
           ? {
-              on: updates.deliverables.proposal.on,
-              f: updates.deliverables.proposal.f ?? prev.proposal.f,
-              t: updates.deliverables.proposal.t ?? prev.proposal.t,
-            }
+            on: updates.deliverables.proposal.on,
+            f: updates.deliverables.proposal.f ?? prev.proposal.f,
+            t: updates.deliverables.proposal.t ?? prev.proposal.t,
+          }
           : prev.proposal,
         repo: updates.deliverables?.repo
           ? {
-              on: updates.deliverables.repo.on,
-              f: updates.deliverables.repo.f ?? prev.repo.f,
-              t: updates.deliverables.repo.t ?? prev.repo.t,
-            }
+            on: updates.deliverables.repo.on,
+            f: updates.deliverables.repo.f ?? prev.repo.f,
+            t: updates.deliverables.repo.t ?? prev.repo.t,
+          }
           : prev.repo,
         er: updates.deliverables?.er
           ? {
-              on: updates.deliverables.er.on,
-              f: updates.deliverables.er.f ?? prev.er.f,
-              t: updates.deliverables.er.t ?? prev.er.t,
-            }
+            on: updates.deliverables.er.on,
+            f: updates.deliverables.er.f ?? prev.er.f,
+            t: updates.deliverables.er.t ?? prev.er.t,
+          }
           : prev.er,
         report: updates.deliverables?.report
           ? {
-              on: updates.deliverables.report.on,
-              f: updates.deliverables.report.f ?? prev.report.f,
-              t: updates.deliverables.report.t ?? prev.report.t,
-            }
+            on: updates.deliverables.report.on,
+            f: updates.deliverables.report.f ?? prev.report.f,
+            t: updates.deliverables.report.t ?? prev.report.t,
+          }
           : prev.report,
       }));
     }
@@ -395,14 +490,14 @@ export function CreateProjectPrototypeForm({
         assignmentSourceType: pdfName ? (/\.(png|jpe?g|webp|bmp)$/i.test(pdfName) ? "image" : "pdf") : (descPdfName ? "pdf" : "text"),
         databaseDesignConfig: d.er.on
           ? {
-              enabled: true,
-              isRequired: true,
-              deadline: d.er.t ? new Date(d.er.t).toISOString() : to,
-              expectedDesignDescription: "System relational entities, cardinalities, and constraints.",
-              expectedEntities: ["Entities", "Attributes", "Keys"],
-              expectedRelationships: ["1:N relationships", "Foreign keys"],
-              rubricCriteria: DEFAULT_ER_DIAGRAM_RUBRIC,
-            }
+            enabled: true,
+            isRequired: true,
+            deadline: d.er.t ? new Date(d.er.t).toISOString() : to,
+            expectedDesignDescription: "System relational entities, cardinalities, and constraints.",
+            expectedEntities: ["Entities", "Attributes", "Keys"],
+            expectedRelationships: ["1:N relationships", "Foreign keys"],
+            rubricCriteria: DEFAULT_ER_DIAGRAM_RUBRIC,
+          }
           : undefined,
       };
 
@@ -615,9 +710,8 @@ export function CreateProjectPrototypeForm({
           contextDepartments.map((dItem) => (
             <div
               key={dItem.id}
-              className={`proj-card proj-tile bg-card border border-border text-foreground hover:border-accent rounded-[16px] transition-all cursor-pointer ${
-                dept.toLowerCase() === dItem.name.toLowerCase() ? "on border-accent bg-accent/10" : ""
-              }`}
+              className={`proj-card proj-tile bg-card border border-border text-foreground hover:border-accent rounded-[16px] transition-all cursor-pointer ${dept.toLowerCase() === dItem.name.toLowerCase() ? "on border-accent bg-accent/10" : ""
+                }`}
               onClick={() => {
                 setDept(dItem.name);
                 setCourse("");
@@ -635,9 +729,8 @@ export function CreateProjectPrototypeForm({
         {BATCHES.map((b) => (
           <div
             key={b}
-            className={`chip bg-muted border border-border text-muted-foreground hover:border-accent cursor-pointer ${
-              batch === b ? "on bg-accent text-background border-accent font-bold" : ""
-            }`}
+            className={`chip bg-muted border border-border text-muted-foreground hover:border-accent cursor-pointer ${batch === b ? "on bg-accent text-background border-accent font-bold" : ""
+              }`}
             onClick={() => {
               setBatch(b);
               setCourse("");
@@ -669,9 +762,8 @@ export function CreateProjectPrototypeForm({
           courses.map((cItem) => (
             <div
               key={cItem.c}
-              className={`proj-card proj-tile bg-card border border-border text-foreground hover:border-accent rounded-[16px] transition-all cursor-pointer ${
-                course === cItem.c ? "on border-accent bg-accent/10" : ""
-              }`}
+              className={`proj-card proj-tile bg-card border border-border text-foreground hover:border-accent rounded-[16px] transition-all cursor-pointer ${course === cItem.c ? "on border-accent bg-accent/10" : ""
+                }`}
               onClick={() => setCourse(cItem.c)}
             >
               <b className="text-foreground block text-base font-semibold font-mono">{cItem.c}</b>
@@ -737,18 +829,16 @@ export function CreateProjectPrototypeForm({
       <div className="proj-sec">Project type</div>
       <div className="proj-grid">
         <div
-          className={`proj-card proj-tile bg-card border border-border text-foreground hover:border-accent rounded-[16px] transition-all cursor-pointer ${
-            type === "group" ? "on border-accent bg-accent/10" : ""
-          }`}
+          className={`proj-card proj-tile bg-card border border-border text-foreground hover:border-accent rounded-[16px] transition-all cursor-pointer ${type === "group" ? "on border-accent bg-accent/10" : ""
+            }`}
           onClick={() => setType("group")}
         >
           <b className="text-foreground block text-base font-semibold">Group project</b>
           <span className="text-muted-foreground text-xs block mt-0.5">Students work in groups, one repo per group</span>
         </div>
         <div
-          className={`proj-card proj-tile bg-card border border-border text-foreground hover:border-accent rounded-[16px] transition-all cursor-pointer ${
-            type === "individual" ? "on border-accent bg-accent/10" : ""
-          }`}
+          className={`proj-card proj-tile bg-card border border-border text-foreground hover:border-accent rounded-[16px] transition-all cursor-pointer ${type === "individual" ? "on border-accent bg-accent/10" : ""
+            }`}
           onClick={() => setType("individual")}
         >
           <b className="text-foreground block text-base font-semibold">Individual project</b>
@@ -777,8 +867,8 @@ export function CreateProjectPrototypeForm({
               {isExtractingPdf
                 ? "Scanning and extracting groups with AI..."
                 : pdfName
-                ? "Click to replace PDF or Image"
-                : "Click to choose a PDF or Image file (PNG, JPG, WEBP)"}
+                  ? "Click to replace PDF or Image"
+                  : "Click to choose a PDF or Image file (PNG, JPG, WEBP)"}
             </span>
           </label>
 
@@ -1029,20 +1119,6 @@ export function CreateProjectPrototypeForm({
           </h1>
           <p className="text-muted-foreground text-sm">Step {step + 1} of 4</p>
         </div>
-
-        {/* AI Voice Assistant Trigger Button */}
-        <button
-          type="button"
-          onClick={() => setIsVoiceAssistantOpen(true)}
-          className="inline-flex items-center gap-2.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-accent text-background hover:bg-accent/90 shadow-lg shadow-accent/20 transition-all cursor-pointer group shrink-0"
-        >
-          <span className="w-2 h-2 rounded-full bg-background animate-ping" />
-          <Mic className="w-4 h-4 text-background group-hover:scale-110 transition-transform" />
-          <span>AI Voice Assistant</span>
-          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-background/20 font-bold">
-            Gemini
-          </span>
-        </button>
       </div>
 
       {/* Step Chips matching prototype */}
@@ -1050,9 +1126,8 @@ export function CreateProjectPrototypeForm({
         {["Details", "Schedule", "Requirements", "Deliverables"].map((n, i) => (
           <div
             key={n}
-            className={`chip bg-muted border border-border text-muted-foreground ${
-              i === step ? "on bg-accent text-background border-accent font-bold" : ""
-            }`}
+            className={`chip bg-muted border border-border text-muted-foreground ${i === step ? "on bg-accent text-background border-accent font-bold" : ""
+              }`}
             style={{ cursor: "default" }}
           >
             {i + 1}. {n}
@@ -1093,6 +1168,38 @@ export function CreateProjectPrototypeForm({
           </button>
         )}
       </div>
+
+      {/* Draggable Rounded Floating AI Voice Assistant Button */}
+      {!isVoiceAssistantOpen && btnPos && (
+        <div
+          style={{
+            position: "fixed",
+            left: `${btnPos.x}px`,
+            top: `${btnPos.y}px`,
+            zIndex: 40,
+            touchAction: "none",
+          }}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            handlePointerDown(e.clientX, e.clientY);
+          }}
+          onTouchStart={(e) => {
+            handlePointerDown(e.touches[0].clientX, e.touches[0].clientY);
+          }}
+          onClick={handleFloatingButtonClick}
+          className="group"
+        >
+          <button
+            type="button"
+            className="relative w-14 h-14 rounded-full bg-accent text-background shadow-2xl shadow-accent/40 flex items-center justify-center cursor-grab active:cursor-grabbing hover:scale-110 active:scale-95 transition-all ring-4 ring-accent/30 select-none"
+            title="AI Voice Assistant (click to open, drag anywhere on page)"
+            aria-label="Open AI Voice Assistant"
+          >
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-background animate-pulse absolute top-2 right-2 pointer-events-none" />
+            <Mic className="w-6 h-6 text-background pointer-events-none group-hover:scale-110 transition-transform" />
+          </button>
+        </div>
+      )}
 
       {/* Voice Assistant Modal */}
       <VoiceProjectAssistantModal
