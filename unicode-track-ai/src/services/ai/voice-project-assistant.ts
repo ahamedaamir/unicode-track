@@ -187,10 +187,22 @@ function sanitizeFieldUpdates(
     for (const k of keys) {
       const item = updates.deliverables[k];
       if (item && typeof item === "object") {
+        const isOn = Boolean(item.on);
+        let f = fixDate(item.f) || currentFormData.deliverables[k]?.f || result.from || currentFormData.from;
+        let t = fixDate(item.t) || currentFormData.deliverables[k]?.t || result.to || currentFormData.to;
+
+        // Ensure deadline t is strictly after opening f
+        if (f && t && new Date(t).getTime() <= new Date(f).getTime()) {
+          const startDate = new Date(f);
+          const endDate = new Date(startDate.getTime() + 14 * 24 * 60 * 60 * 1000);
+          const pad = (n: number) => String(n).padStart(2, "0");
+          t = `${endDate.getFullYear()}-${pad(endDate.getMonth() + 1)}-${pad(endDate.getDate())}T${pad(endDate.getHours())}:${pad(endDate.getMinutes())}`;
+        }
+
         delivs[k] = {
-          on: Boolean(item.on),
-          f: fixDate(item.f) || currentFormData.deliverables[k]?.f || result.from || currentFormData.from,
-          t: fixDate(item.t) || currentFormData.deliverables[k]?.t || result.to || currentFormData.to,
+          on: isOn,
+          f,
+          t,
         };
       }
     }
@@ -262,12 +274,35 @@ Recent Chat:
 ${input.conversationHistory.slice(-4).map((m) => `${m.role.toUpperCase()}: ${m.content}`).join("\n")}
 LECTURER: "${input.message}"
 
-TASK:
-1. Extract any mentioned fields: title, dept, batch, course, type ("group"|"individual"), from, to, reqs, deliverables.
-2. Department rules: Available departments are: [${deptsList || "None configured"}]. If the lecturer mentions an unavailable department or asks about departments, explicitly inform them in "spokenResponse" that it is not available and state the available departments (${deptsList}). Only set "dept" if it genuinely matches one of the available departments.
-3. If dates are mentioned (e.g. "next Monday for 4 weeks"), calculate YYYY-MM-DDTHH:mm from ${formattedToday}.
-4. If asked to suggest requirements, produce 3-4 criteria whose marks strictly sum to 100.
-5. "spokenResponse": 1 to 2 short conversational sentences to speak aloud to lecturer. No emojis/markdown.
+TASK & STEP-BY-STEP GUIDING PROCESS:
+Follow the wizard flow page-by-page based on the current step:
+
+1. STEP 0 (Details):
+   - Inquire/extract: Project Title, Academic Department, Batch, and Course.
+   - Department Rule: Available departments are: [${deptsList || "None configured"}]. If the lecturer mentions an unavailable department or asks about departments, explicitly inform them in "spokenResponse" that it is not available and state the available departments (${deptsList}). Only set "dept" if it genuinely matches one of the available departments.
+   - Materials note: Explicitly inform the lecturer that they can select and upload their project specification or materials document directly on this page.
+   - Progression: Once title, department, batch, and course are set, confirm them and ask if the lecturer is ready to proceed to the Schedule step ("suggestedStep": 1).
+
+2. STEP 1 (Schedule):
+   - Inquire/extract: Project Type ("group" or "individual"), Start date & time, End date & time (or duration like "4 weeks").
+   - Date calculations: Convert relative phrases like "next Monday for 4 weeks" to ISO YYYY-MM-DDTHH:mm based on ${formattedToday}.
+   - Group list note: If it is a group project, remind the lecturer that they can select and upload the student group allocation list PDF directly on this page.
+   - Progression: Once schedule dates and type are set, confirm them and ask if the lecturer is ready to proceed to the Requirements step ("suggestedStep": 2).
+
+3. STEP 2 (Requirements):
+   - Inquire/extract: Evaluation criteria marks strictly totaling 100.
+   - If asked or if requirements are empty, offer or suggest 3-4 balanced criteria totaling exactly 100 marks.
+   - Progression: Once requirements totaling 100 marks are set, confirm them and ask if the lecturer is ready to proceed to the Deliverables step ("suggestedStep": 3).
+
+4. STEP 3 (Deliverables & Final Confirmation):
+   - Inquire/extract: Ask specifically: "Which deliverables are required for this project? (Proposal, GitHub Repository, ER Diagram, Final Report) and what are the starting date & time and submission deadlines for each?"
+   - Set "on": true, "f": "YYYY-MM-DDTHH:mm", "t": "YYYY-MM-DDTHH:mm" for selected deliverables.
+   - Confirmation: Once deliverables are configured, provide a complete concise summary of all project details (title, department, batch, type, dates, 100-mark requirements, and deliverables) and ask the lecturer to confirm before publishing.
+   - If the lecturer confirms (e.g. "yes", "confirm", "publish", "looks good"), reply that the project is verified and ready to be published.
+
+RULES:
+- "spokenResponse": 1 to 2 short conversational sentences to speak aloud to lecturer. No markdown, asterisks, or bullet points. Speak naturally and politely like an academic assistant.
+- If the lecturer asks to jump to a specific step (e.g. "go to schedule", "next step", "back to details"), set "suggestedStep" accordingly.
 
 RETURN STRICT JSON:
 {
@@ -288,7 +323,7 @@ RETURN STRICT JSON:
       "report": { "on": true, "f": "YYYY-MM-DDTHH:mm", "t": "YYYY-MM-DDTHH:mm" }
     }
   },
-  "suggestedStep": 0 | 1 | 2 | 3 | 4
+  "suggestedStep": 0 | 1 | 2 | 3
 }`;
 
   try {

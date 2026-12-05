@@ -1042,7 +1042,7 @@ export function CreateProjectPrototypeForm({
   );
 
   return (
-    <div className="max-w-[1100px] mx-auto py-2 px-2.5 sm:px-4 relative">
+    <div className="max-w-[1100px] mx-auto py-2 px-2.5 sm:px-4 relative pb-48">
       {/* Breadcrumb matching prototype */}
       <div className="crumb">
         <a onClick={handleBackNavigation}>Projects</a> / <span>Create project</span>
@@ -1158,6 +1158,10 @@ export function CreateProjectPrototypeForm({
         }))}
         currentStep={step}
         onApplyFields={handleApplyVoiceFields}
+        onNextStep={nextS}
+        onPrevStep={backS}
+        onPublishProject={publishP}
+        isPublishing={isPublishing}
       />
     </div>
   );

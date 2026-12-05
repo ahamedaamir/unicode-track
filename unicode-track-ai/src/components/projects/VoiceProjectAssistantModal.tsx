@@ -20,6 +20,10 @@ import {
   Radio,
   Minimize2,
   Maximize2,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ChevronDown,
 } from "lucide-react";
 import {
   VoiceAssistantConversationMessage,
@@ -50,6 +54,10 @@ interface VoiceProjectAssistantModalProps {
   availableCourses: Array<{ code: string; name: string; departmentName?: string }>;
   currentStep: number;
   onApplyFields: (updates: VoiceAssistantFieldUpdates, suggestedStep?: number) => void;
+  onNextStep?: () => void;
+  onPrevStep?: () => void;
+  onPublishProject?: () => void;
+  isPublishing?: boolean;
 }
 
 export function VoiceProjectAssistantModal({
@@ -61,6 +69,10 @@ export function VoiceProjectAssistantModal({
   availableCourses,
   currentStep,
   onApplyFields,
+  onNextStep,
+  onPrevStep,
+  onPublishProject,
+  isPublishing = false,
 }: VoiceProjectAssistantModalProps) {
   const [isListening, setIsListening] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -68,6 +80,7 @@ export function VoiceProjectAssistantModal({
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [autoListenAfterSpeak, setAutoListenAfterSpeak] = useState(true);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [dockPosition, setDockPosition] = useState<"bottom" | "top">("bottom");
 
   const [transcript, setTranscript] = useState("");
   const [interimText, setInterimText] = useState("");
@@ -380,11 +393,27 @@ export function VoiceProjectAssistantModal({
     setIsListening(false);
   }, []);
 
-  // Initial welcome greeting when modal opens
+  // Initial welcome greeting when modal opens - tailored to current wizard step
   useEffect(() => {
     if (isOpen && messages.length === 0) {
-      const initialGreeting =
-        "Hello Professor! I am your AI project assistant powered by Gemini. What is the title or topic of this project?";
+      let initialGreeting = "";
+      if (currentStep === 0) {
+        initialGreeting =
+          "Hello Professor! I am your AI project assistant powered by Gemini. What is the title or topic of this project? (Note: you can also upload your project specification or materials document directly on this page).";
+      } else if (currentStep === 1) {
+        initialGreeting =
+          "We are on the Schedule step. Is this a group or individual project, and what are the start and end dates? (You can also upload student group lists directly on this page).";
+      } else if (currentStep === 2) {
+        initialGreeting =
+          "We are on Requirements. Would you like me to suggest balanced evaluation criteria totaling 100 marks, or do you have specific criteria in mind?";
+      } else if (currentStep === 3) {
+        initialGreeting =
+          "We are on Deliverables. Which deliverables are required: Proposal, GitHub Repository, ER Diagram, or Final Report, and what are their opening and due dates?";
+      } else {
+        initialGreeting =
+          "Hello Professor! I am your AI project assistant. How can I help you complete this project?";
+      }
+
       setMessages([{ role: "assistant", content: initialGreeting }]);
       setLastSpokenText(initialGreeting);
       speakText(initialGreeting, () => {
@@ -393,7 +422,7 @@ export function VoiceProjectAssistantModal({
         }
       });
     }
-  }, [isOpen, messages.length, speakText, autoListenAfterSpeak, voiceMuted, startListening]);
+  }, [isOpen, messages.length, currentStep, speakText, autoListenAfterSpeak, voiceMuted, startListening]);
 
   // Stop speech when closing modal
   const handleClose = () => {
@@ -402,14 +431,40 @@ export function VoiceProjectAssistantModal({
     onClose();
   };
 
-  // Quick Action Prompts
-  const quickActions = [
-    { label: "Suggest 100-mark requirements", prompt: "Suggest balanced academic requirements totaling 100 marks for this project." },
-    { label: "Available departments?", prompt: "Which academic departments are available for this project?" },
-    { label: "Group project (4 weeks)", prompt: "Make this a group project starting next Monday and running for 4 weeks." },
-    { label: "Enable GitHub & Report", prompt: "Require GitHub repository link and final report deliverables." },
-    { label: "What is missing?", prompt: "What required fields are still missing?" },
-  ];
+  // Quick Action Prompts tailored per step
+  const getQuickActionsForStep = (stepIdx: number) => {
+    if (stepIdx === 0) {
+      return [
+        { label: "Available departments?", prompt: "Which academic departments are available for this project?" },
+        { label: "Dept: Computer Science, Batch 2.1", prompt: "Set department to Computer Science, batch 2.1" },
+        { label: "Materials upload note", prompt: "Tell me how to upload the project specification document." },
+        { label: "Go to Schedule", prompt: "Move to the schedule step" },
+      ];
+    }
+    if (stepIdx === 1) {
+      return [
+        { label: "Group project (4 weeks)", prompt: "Make this a group project starting next Monday for 4 weeks." },
+        { label: "Individual project (2 weeks)", prompt: "Make this an individual project starting tomorrow for 2 weeks." },
+        { label: "Group list note", prompt: "Tell me about uploading the student group list." },
+        { label: "Go to Requirements", prompt: "Move to the requirements step" },
+      ];
+    }
+    if (stepIdx === 2) {
+      return [
+        { label: "Suggest 100-mark requirements", prompt: "Suggest balanced academic requirements totaling 100 marks for this project." },
+        { label: "Software Eng Rubric (100 marks)", prompt: "Set requirements: Architecture 25%, Implementation 35%, Testing 20%, Documentation 20%." },
+        { label: "Go to Deliverables", prompt: "Move to the deliverables step" },
+      ];
+    }
+    return [
+      { label: "Which deliverables?", prompt: "Which deliverables are required and what are their dates and deadlines?" },
+      { label: "Enable GitHub & Report", prompt: "Require GitHub repository link and final report deliverables with standard dates." },
+      { label: "Enable all deliverables", prompt: "Enable proposal, github repository, ER diagram, and final report with full schedules." },
+      { label: "Confirm and publish", prompt: "Confirm all project details and publish the project." },
+    ];
+  };
+
+  const quickActions = getQuickActionsForStep(currentStep);
 
   if (!isOpen) return null;
 
@@ -417,7 +472,9 @@ export function VoiceProjectAssistantModal({
     <div
       className={`fixed z-50 transition-all duration-300 ease-out ${
         isMinimized
-          ? "bottom-6 right-6 w-[390px] max-w-[calc(100vw-2rem)] shadow-2xl pointer-events-auto"
+          ? dockPosition === "top"
+            ? "top-20 right-6 w-[410px] max-w-[calc(100vw-2rem)] shadow-2xl pointer-events-auto"
+            : "bottom-6 right-6 w-[410px] max-w-[calc(100vw-2rem)] shadow-2xl pointer-events-auto"
           : "inset-0 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-md"
       }`}
       onClick={(e) => {
@@ -475,6 +532,20 @@ export function VoiceProjectAssistantModal({
               </div>
 
               <div className="flex items-center gap-1">
+                {/* Dock Position Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setDockPosition((prev) => (prev === "bottom" ? "top" : "bottom"))}
+                  className="p-1.5 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-muted border border-border/50 transition-colors"
+                  title={dockPosition === "bottom" ? "Dock to Top-Right" : "Dock to Bottom-Right"}
+                >
+                  {dockPosition === "bottom" ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+
                 {/* Voice Mute Toggle */}
                 <button
                   type="button"
@@ -585,8 +656,103 @@ export function VoiceProjectAssistantModal({
                     : "bg-muted text-muted-foreground border-border"
                 }`}
               >
-                {currentFormData.from ? "✓ Dates" : "○ Dates"}
+                {currentFormData.from && currentFormData.to
+                  ? `✓ ${currentFormData.type === "group" ? "Group" : "Ind"}`
+                  : "○ Schedule"}
               </span>
+
+              {(() => {
+                const reqSum = currentFormData.reqs.reduce((a, r) => a + (Number(r.m) || 0), 0);
+                const reqOk = reqSum === 100 && currentFormData.reqs.length > 0;
+                return (
+                  <span
+                    className={`px-1.5 py-0.5 rounded border shrink-0 ${
+                      reqOk
+                        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                        : "bg-muted text-muted-foreground border-border"
+                    }`}
+                  >
+                    {reqOk ? "✓ Reqs 100%" : `○ Reqs (${reqSum}%)`}
+                  </span>
+                );
+              })()}
+
+              {(() => {
+                const count = Object.values(currentFormData.deliverables).filter((d) => d.on).length;
+                return (
+                  <span
+                    className={`px-1.5 py-0.5 rounded border shrink-0 ${
+                      count > 0
+                        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                        : "bg-muted text-muted-foreground border-border"
+                    }`}
+                  >
+                    {count > 0 ? `✓ ${count} Deliv` : "○ Deliv"}
+                  </span>
+                );
+              })()}
+            </div>
+
+            {/* Embedded Wizard Step Navigation inside Minimized Bar */}
+            <div className="flex items-center justify-between gap-2 px-1 py-1.5 rounded-xl bg-muted/40 border border-border/40">
+              <button
+                type="button"
+                onClick={onPrevStep}
+                disabled={currentStep === 0 || isThinking}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-muted hover:bg-muted/80 text-foreground disabled:opacity-30 disabled:pointer-events-none transition-colors flex items-center gap-1 shrink-0"
+                title="Previous step"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" /> Back
+              </button>
+
+              <div className="flex items-center gap-1.5 text-[11px] font-mono font-medium text-muted-foreground truncate">
+                <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse shrink-0" />
+                <span>Step {currentStep + 1}/4:</span>
+                <span className="font-bold text-foreground">
+                  {currentStep === 0 && "Details"}
+                  {currentStep === 1 && "Schedule"}
+                  {currentStep === 2 && "Requirements"}
+                  {currentStep === 3 && "Deliverables"}
+                </span>
+              </div>
+
+              {currentStep < 3 ? (
+                <button
+                  type="button"
+                  onClick={onNextStep}
+                  disabled={isThinking}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-accent text-background hover:bg-accent/90 transition-colors flex items-center gap-1 shadow-sm shrink-0"
+                  title="Next step"
+                >
+                  Next <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onPublishProject}
+                  disabled={isPublishing || isThinking}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500 text-white hover:bg-emerald-600 transition-colors flex items-center gap-1 shadow-sm shrink-0"
+                  title="Publish Project"
+                >
+                  {isPublishing ? "Publishing..." : "Publish ✓"}
+                </button>
+              )}
+            </div>
+
+            {/* Quick Action Pills in Minimized Bar */}
+            <div className="flex items-center gap-1.5 overflow-x-auto text-[10px] scrollbar-none py-0.5">
+              {quickActions.slice(0, 3).map((qa, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => sendToAssistant(qa.prompt)}
+                  disabled={isThinking}
+                  className="px-2 py-0.5 rounded-md bg-muted hover:bg-accent hover:text-background border border-border/70 text-muted-foreground hover:border-accent shrink-0 transition-colors truncate max-w-[180px]"
+                  title={qa.prompt}
+                >
+                  {qa.label}
+                </button>
+              ))}
             </div>
 
             {/* Minimized Controls */}
