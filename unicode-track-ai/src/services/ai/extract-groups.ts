@@ -236,8 +236,10 @@ Return ONLY valid JSON.`;
   const result = await callLiveGemini({
     contents: prompt,
     config: {
+      temperature: 0.1,
       responseMimeType: "application/json",
     },
+    timeoutMs: 35_000,
   });
 
   if (!result || !result.text) {
@@ -357,6 +359,7 @@ Return ONLY valid JSON.`;
   const result = await callLiveGemini({
     contents,
     config: {
+      temperature: 0.1,
       responseMimeType: "application/json",
     },
     timeoutMs: 35_000,
@@ -731,16 +734,16 @@ export function matchExtractedGroupsToDatabase(
         matchType: matchResult.matchType,
         matchedStudent: matchResult.matchedStudent
           ? {
-              id: matchResult.matchedStudent.id,
-              studentId: matchResult.matchedStudent.studentId,
-              fullName: matchResult.matchedStudent.fullName,
-              email: matchResult.matchedStudent.email,
-              department: matchResult.matchedStudent.departmentId,
-              departmentId: matchResult.matchedStudent.departmentId,
-              academicYear: matchResult.matchedStudent.academicYear,
-              semester: matchResult.matchedStudent.semester,
-              profilePhotoUrl: matchResult.matchedStudent.profilePhotoUrl,
-            }
+            id: matchResult.matchedStudent.id,
+            studentId: matchResult.matchedStudent.studentId,
+            fullName: matchResult.matchedStudent.fullName,
+            email: matchResult.matchedStudent.email,
+            department: matchResult.matchedStudent.departmentId,
+            departmentId: matchResult.matchedStudent.departmentId,
+            academicYear: matchResult.matchedStudent.academicYear,
+            semester: matchResult.matchedStudent.semester,
+            profilePhotoUrl: matchResult.matchedStudent.profilePhotoUrl,
+          }
           : undefined,
         ambiguousMatches: matchResult.ambiguousMatches?.map((s) => ({
           id: s.id,
