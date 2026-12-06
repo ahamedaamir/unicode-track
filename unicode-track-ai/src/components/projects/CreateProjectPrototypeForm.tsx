@@ -264,6 +264,7 @@ export function CreateProjectPrototypeForm({
     updates: VoiceAssistantFieldUpdates,
     suggestedStep?: number
   ) => {
+    setErr("");
     if (updates.title !== undefined) setTitle(updates.title);
     if (updates.dept !== undefined) setDept(updates.dept);
     if (updates.batch !== undefined) setBatch(updates.batch);
@@ -271,7 +272,9 @@ export function CreateProjectPrototypeForm({
     if (updates.type !== undefined) setType(updates.type);
     if (updates.from !== undefined) setFrom(updates.from);
     if (updates.to !== undefined) setTo(updates.to);
-    if (updates.reqs !== undefined && updates.reqs.length > 0) setReqs(updates.reqs);
+    if (updates.reqs !== undefined) {
+      setReqs(updates.reqs.length > 0 ? updates.reqs : [{ t: "", m: "" }]);
+    }
     if (updates.deliverables !== undefined) {
       setD((prev) => ({
         proposal: updates.deliverables?.proposal
@@ -399,13 +402,14 @@ export function CreateProjectPrototypeForm({
     setStep((prev) => prev - 1);
   };
 
-  const publishP = async () => {
+  const publishP = async (): Promise<{ ok: boolean; error?: string }> => {
     for (let i = 0; i < 4; i++) {
       const e = stepErr(i);
       if (e.length) {
+        const msg = "Please add " + e.join(", ") + ".";
         setStep(i);
-        setErr("Please add " + e.join(", ") + ".");
-        return;
+        setErr(msg);
+        return { ok: false, error: msg };
       }
     }
     setErr("");
@@ -646,9 +650,11 @@ export function CreateProjectPrototypeForm({
 
       showToast("Project successfully published to cohort!", "success");
       setDone(true);
+      return { ok: true };
     } catch (publishErr) {
       const msg = publishErr instanceof Error ? publishErr.message : "Failed to publish project";
       setErr(msg);
+      return { ok: false, error: msg };
     } finally {
       setIsPublishing(false);
     }
@@ -1215,6 +1221,7 @@ export function CreateProjectPrototypeForm({
           to,
           reqs,
           deliverables: d,
+          hasGroupPdf: Boolean(pdfName),
         }}
         availableDepartments={contextDepartments.map((dp) => dp.name)}
         availableBatches={Array.from(BATCHES)}
@@ -1222,6 +1229,8 @@ export function CreateProjectPrototypeForm({
           code: c.code,
           name: c.name,
           departmentName: contextDepartments.find((dp) => dp.id === c.departmentId)?.name,
+          academicYear: c.academicYear,
+          semester: c.semester,
         }))}
         currentStep={step}
         onApplyFields={handleApplyVoiceFields}

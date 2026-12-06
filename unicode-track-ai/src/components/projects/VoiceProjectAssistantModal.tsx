@@ -29,6 +29,11 @@ import {
   VoiceAssistantConversationMessage,
   VoiceAssistantFieldUpdates,
 } from "@/services/ai/voice-project-assistant";
+import {
+  buildStepGreeting,
+  matchInstantVoiceCommand,
+  VoiceAssistantActionType,
+} from "@/lib/voice-assistant-commands";
 
 interface VoiceProjectAssistantModalProps {
   isOpen: boolean;
@@ -48,15 +53,22 @@ interface VoiceProjectAssistantModalProps {
       er: { on: boolean; f: string; t: string };
       report: { on: boolean; f: string; t: string };
     };
+    hasGroupPdf?: boolean;
   };
   availableDepartments: string[];
   availableBatches: string[];
-  availableCourses: Array<{ code: string; name: string; departmentName?: string }>;
+  availableCourses: Array<{
+    code: string;
+    name: string;
+    departmentName?: string;
+    academicYear?: number;
+    semester?: number;
+  }>;
   currentStep: number;
   onApplyFields: (updates: VoiceAssistantFieldUpdates, suggestedStep?: number) => void;
   onNextStep?: () => void;
   onPrevStep?: () => void;
-  onPublishProject?: () => void;
+  onPublishProject?: () => Promise<{ ok: boolean; error?: string } | void> | void;
   isPublishing?: boolean;
 }
 
@@ -95,6 +107,60 @@ export function VoiceProjectAssistantModal({
   const chatContainerRef = useRef<HTMLDivElement | null>(null);
   const isMountedRef = useRef(true);
 
+  // Latest state/props refs to eliminate stale closures across speech callbacks
+  const formDataRef = useRef(currentFormData);
+  const messagesRef = useRef(messages);
+  const currentStepRef = useRef(currentStep);
+  const availableDepartmentsRef = useRef(availableDepartments);
+  const availableBatchesRef = useRef(availableBatches);
+  const availableCoursesRef = useRef(availableCourses);
+  const autoListenRef = useRef(autoListenAfterSpeak);
+  const voiceMutedRef = useRef(voiceMuted);
+  const isOpenRef = useRef(isOpen);
+  const lastSpokenTextRef = useRef(lastSpokenText);
+  const isThinkingRef = useRef(false);
+  const onApplyFieldsRef = useRef(onApplyFields);
+  const onPublishProjectRef = useRef(onPublishProject);
+  const onCloseRef = useRef(onClose);
+  const startListeningRef = useRef<() => void>(() => {});
+  const sendToAssistantRef = useRef<(text: string) => void>(() => {});
+
+  useEffect(() => {
+    formDataRef.current = currentFormData;
+    messagesRef.current = messages;
+    currentStepRef.current = currentStep;
+    availableDepartmentsRef.current = availableDepartments;
+    availableBatchesRef.current = availableBatches;
+    availableCoursesRef.current = availableCourses;
+    autoListenRef.current = autoListenAfterSpeak;
+    voiceMutedRef.current = voiceMuted;
+    isOpenRef.current = isOpen;
+    lastSpokenTextRef.current = lastSpokenText;
+    onApplyFieldsRef.current = onApplyFields;
+    onPublishProjectRef.current = onPublishProject;
+    onCloseRef.current = onClose;
+  });
+
+  const stopSpeech = useCallback(() => {
+    if (synthRef.current) {
+      synthRef.current.cancel();
+    }
+    setIsSpeaking(false);
+  }, []);
+
+  const stopListening = useCallback(() => {
+    if (recognitionRef.current) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    }
+    setIsListening(false);
+  }, []);
+
   // Scroll strictly inside chat container without scrolling the modal or window
   useEffect(() => {
     if (chatContainerRef.current) {
@@ -109,12 +175,14 @@ export function VoiceProjectAssistantModal({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) {
-        handleClose();
+        stopSpeech();
+        stopListening();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen]);
+  }, [isOpen, stopSpeech, stopListening]);
 
   // Check browser SpeechRecognition & SpeechSynthesis support
   useEffect(() => {
@@ -132,12 +200,13 @@ export function VoiceProjectAssistantModal({
       stopSpeech();
       stopListening();
     };
-  }, []);
+  }, [stopSpeech, stopListening]);
 
   // Text to Speech
   const speakText = useCallback(
-    (text: string, onEndCallback?: () => void) => {
-      if (typeof window === "undefined" || !synthRef.current || voiceMuted) {
+    (text: string, onEndCallback?: () => void, forceMute?: boolean) => {
+      const muted = forceMute ?? voiceMutedRef.current;
+      if (typeof window === "undefined" || !synthRef.current || muted) {
         if (onEndCallback) onEndCallback();
         return;
       }
@@ -154,6 +223,20 @@ export function VoiceProjectAssistantModal({
         if (onEndCallback) onEndCallback();
         return;
       }
+
+      let settled = false;
+      let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (fallbackTimer) clearTimeout(fallbackTimer);
+        if (isMountedRef.current) {
+          setIsSpeaking(false);
+          if (onEndCallback) {
+            onEndCallback();
+          }
+        }
+      };
 
       const utterance = new SpeechSynthesisUtterance(clean);
       utterance.rate = 1.05; // natural pacing
@@ -179,50 +262,163 @@ export function VoiceProjectAssistantModal({
         if (isMountedRef.current) setIsSpeaking(true);
       };
 
-      utterance.onend = () => {
-        if (isMountedRef.current) {
-          setIsSpeaking(false);
-          if (onEndCallback) {
-            onEndCallback();
-          }
-        }
-      };
+      utterance.onend = finish;
 
       utterance.onerror = (e) => {
         console.warn("Speech synthesis error:", e);
-        if (isMountedRef.current) {
-          setIsSpeaking(false);
-          if (onEndCallback) onEndCallback();
-        }
+        finish();
       };
 
+      // Guard against browser speechSynthesis stalling without firing onend
+      fallbackTimer = setTimeout(finish, Math.max(5000, clean.length * 95 + 2500));
+
+      try {
+        synthRef.current.resume();
+      } catch {
+        // ignore
+      }
       synthRef.current.speak(utterance);
     },
-    [voiceMuted]
+    []
   );
 
-  const stopSpeech = useCallback(() => {
-    if (synthRef.current) {
-      synthRef.current.cancel();
+  const triggerAutoListen = useCallback(() => {
+    if (autoListenRef.current && !voiceMutedRef.current && isMountedRef.current && isOpenRef.current) {
+      startListeningRef.current();
     }
-    setIsSpeaking(false);
   }, []);
 
-  // Send message to Gemini Voice Assistant API
+  const executeAssistantAction = useCallback(
+    async (
+      action: VoiceAssistantActionType | undefined,
+      suggestedStep?: number
+    ): Promise<{ overrideSpoken?: string; skipSpeak?: boolean; skipAutoListen?: boolean }> => {
+      if (typeof suggestedStep === "number" && suggestedStep >= 0 && suggestedStep <= 3) {
+        onApplyFieldsRef.current({}, suggestedStep);
+      }
+
+      if (!action || action === "none") {
+        return {};
+      }
+
+      if (action === "minimize") {
+        setIsMinimized(true);
+        return {};
+      }
+      if (action === "expand") {
+        setIsMinimized(false);
+        return {};
+      }
+      if (action === "mute") {
+        stopSpeech();
+        setVoiceMuted(true);
+        voiceMutedRef.current = true;
+        return { skipSpeak: true, skipAutoListen: true };
+      }
+      if (action === "unmute") {
+        setVoiceMuted(false);
+        voiceMutedRef.current = false;
+        return {};
+      }
+      if (action === "stop_listening") {
+        stopListening();
+        return { skipAutoListen: true };
+      }
+      if (action === "close") {
+        stopListening();
+        stopSpeech();
+        onCloseRef.current();
+        return { skipSpeak: true, skipAutoListen: true };
+      }
+      if (action === "repeat") {
+        const prev = lastSpokenTextRef.current || buildStepGreeting(currentStepRef.current, formDataRef.current, false);
+        return { overrideSpoken: prev };
+      }
+      if (action === "reset_chat") {
+        const fresh = buildStepGreeting(currentStepRef.current, formDataRef.current, false);
+        setMessages([{ role: "assistant", content: fresh }]);
+        setLastSpokenText(fresh);
+        return { overrideSpoken: fresh };
+      }
+      if (action === "publish") {
+        if (!onPublishProjectRef.current) {
+          return { overrideSpoken: "Publish is not available right now." };
+        }
+        const res = await onPublishProjectRef.current();
+        if (res && typeof res === "object" && "ok" in res) {
+          if (!res.ok) {
+            return {
+              overrideSpoken: res.error
+                ? `I could not publish yet: ${res.error}`
+                : "Some required project details are still missing before publishing.",
+            };
+          }
+          return {
+            overrideSpoken: "Project published successfully!",
+            skipAutoListen: true,
+          };
+        }
+        return {};
+      }
+
+      return {};
+    },
+    [stopListening, stopSpeech]
+  );
+
+  // Send message to Gemini Voice Assistant API (or instant local command handler)
   const sendToAssistant = useCallback(
     async (userText: string) => {
       const trimmed = userText.trim();
-      if (!trimmed || isThinking) return;
+      if (!trimmed || isThinkingRef.current) return;
 
       stopSpeech();
       stopListening();
-      setIsThinking(true);
       setErrorMessage(null);
       setTranscript("");
       setInterimText("");
       setManualText("");
 
+      const latestForm = formDataRef.current;
+      const latestStep = currentStepRef.current;
       const userMsg: VoiceAssistantConversationMessage = { role: "user", content: trimmed };
+
+      // Fast-path: execute standalone voice/UI/navigation commands instantaneously
+      const instantCmd = matchInstantVoiceCommand(trimmed, latestStep, latestForm);
+      if (instantCmd) {
+        if (instantCmd.action === "reset_chat") {
+          const outcome = await executeAssistantAction("reset_chat");
+          const reply = outcome.overrideSpoken || instantCmd.spokenResponse;
+          speakText(reply, triggerAutoListen);
+          return;
+        }
+
+        const outcome = await executeAssistantAction(instantCmd.action, instantCmd.suggestedStep);
+        const reply = outcome.overrideSpoken ?? instantCmd.spokenResponse;
+
+        if (instantCmd.action !== "close") {
+          setMessages((prev) => [
+            ...prev,
+            userMsg,
+            ...(reply ? [{ role: "assistant" as const, content: reply }] : []),
+          ]);
+          if (reply) setLastSpokenText(reply);
+        }
+
+        if (!outcome.skipSpeak && reply) {
+          speakText(
+            reply,
+            outcome.skipAutoListen ? undefined : triggerAutoListen,
+            instantCmd.action === "unmute" ? false : undefined
+          );
+        }
+        return;
+      }
+
+      isThinkingRef.current = true;
+      setIsThinking(true);
+
+      const priorHistory = messagesRef.current;
       setMessages((prev) => [...prev, userMsg]);
 
       try {
@@ -231,12 +427,12 @@ export function VoiceProjectAssistantModal({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             message: trimmed,
-            conversationHistory: [...messages, userMsg],
-            currentFormData,
-            availableDepartments,
-            availableBatches,
-            availableCourses,
-            currentStep,
+            conversationHistory: priorHistory,
+            currentFormData: latestForm,
+            availableDepartments: availableDepartmentsRef.current,
+            availableBatches: availableBatchesRef.current,
+            availableCourses: availableCoursesRef.current,
+            currentStep: latestStep,
             currentDateIso: new Date().toISOString(),
           }),
         });
@@ -247,56 +443,54 @@ export function VoiceProjectAssistantModal({
           throw new Error(data.error || "Failed to process voice command.");
         }
 
-        const spoken = data.spokenResponse || "Project details updated.";
-        const assistantMsg: VoiceAssistantConversationMessage = {
-          role: "assistant",
-          content: spoken,
-        };
-
-        setMessages((prev) => [...prev, assistantMsg]);
-        setLastSpokenText(spoken);
-
-        // Apply extracted fields to parent form
-        if (data.fieldUpdates && Object.keys(data.fieldUpdates).length > 0) {
-          onApplyFields(data.fieldUpdates, data.suggestedStep);
+        // Apply extracted fields AND/OR step navigation even when fieldUpdates is empty
+        const hasFieldUpdates = Boolean(data.fieldUpdates && Object.keys(data.fieldUpdates).length > 0);
+        const hasSuggestedStep = typeof data.suggestedStep === "number";
+        if (hasFieldUpdates || hasSuggestedStep) {
+          onApplyFieldsRef.current(data.fieldUpdates || {}, data.suggestedStep);
         }
 
-        // Speak response out loud
-        speakText(spoken, () => {
-          if (autoListenAfterSpeak && !voiceMuted && isMountedRef.current) {
-            startListening();
-          }
-        });
+        const outcome = await executeAssistantAction(data.action, undefined);
+        const spoken = outcome.overrideSpoken ?? (data.spokenResponse || "Project details updated.");
+
+        if (data.action !== "reset_chat" && data.action !== "close") {
+          const assistantMsg: VoiceAssistantConversationMessage = {
+            role: "assistant",
+            content: spoken,
+          };
+          setMessages((prev) => [...prev, assistantMsg]);
+          setLastSpokenText(spoken);
+        }
+
+        if (!outcome.skipSpeak && spoken) {
+          speakText(
+            spoken,
+            outcome.skipAutoListen ? undefined : triggerAutoListen,
+            data.action === "unmute" ? false : undefined
+          );
+        }
       } catch (err: any) {
         console.error("Voice assistant error:", err);
         const fallbackErr = err.message || "An error occurred with Gemini AI.";
         setErrorMessage(fallbackErr);
         const errReply = "Sorry, I encountered an issue. Could you please repeat that?";
         setMessages((prev) => [...prev, { role: "assistant", content: errReply }]);
-        speakText(errReply);
+        speakText(errReply, triggerAutoListen);
       } finally {
+        isThinkingRef.current = false;
         setIsThinking(false);
       }
     },
-    [
-      isThinking,
-      stopSpeech,
-      messages,
-      currentFormData,
-      availableDepartments,
-      availableBatches,
-      availableCourses,
-      currentStep,
-      onApplyFields,
-      speakText,
-      autoListenAfterSpeak,
-      voiceMuted,
-    ]
+    [stopSpeech, stopListening, executeAssistantAction, speakText, triggerAutoListen]
   );
+
+  useEffect(() => {
+    sendToAssistantRef.current = sendToAssistant;
+  }, [sendToAssistant]);
 
   // Start Speech Recognition
   const startListening = useCallback(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || isThinkingRef.current) return;
 
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -315,6 +509,7 @@ export function VoiceProjectAssistantModal({
       } catch {
         // ignore
       }
+      recognitionRef.current = null;
     }
 
     try {
@@ -346,10 +541,11 @@ export function VoiceProjectAssistantModal({
 
         if (isMountedRef.current) {
           if (interim) setInterimText(interim);
-          if (final) {
+          if (final.trim()) {
             setTranscript(final);
             setInterimText("");
-            sendToAssistant(final);
+            stopListening();
+            sendToAssistantRef.current(final);
           }
         }
       };
@@ -362,7 +558,7 @@ export function VoiceProjectAssistantModal({
             setErrorMessage(
               "Microphone access was denied. Please allow microphone permissions in your browser or type below."
             );
-          } else if (event.error !== "no-speech") {
+          } else if (event.error !== "no-speech" && event.error !== "aborted") {
             setErrorMessage(`Voice recognition notice: ${event.error}`);
           }
         }
@@ -380,49 +576,22 @@ export function VoiceProjectAssistantModal({
       console.warn("Failed to start speech recognition:", e);
       setIsListening(false);
     }
-  }, [stopSpeech, sendToAssistant]);
+  }, [stopSpeech, stopListening]);
 
-  const stopListening = useCallback(() => {
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
-    }
-    setIsListening(false);
-  }, []);
+  useEffect(() => {
+    startListeningRef.current = startListening;
+  }, [startListening]);
 
-  // Initial welcome greeting when modal opens - tailored to current wizard step
+  // Initial welcome greeting when modal opens - tailored to current wizard step and existing form data
   useEffect(() => {
     if (isOpen && messages.length === 0) {
-      let initialGreeting = "";
-      if (currentStep === 0) {
-        initialGreeting =
-          "Hello Professor! I am your AI project assistant powered by Gemini. What is the title or topic of this project? (Note: you can also upload your project specification or materials document directly on this page).";
-      } else if (currentStep === 1) {
-        initialGreeting =
-          "We are on the Schedule step. Is this a group or individual project, and what are the start and end dates? (You can also upload student group lists directly on this page).";
-      } else if (currentStep === 2) {
-        initialGreeting =
-          "We are on Requirements. Would you like me to suggest balanced evaluation criteria totaling 100 marks, or do you have specific criteria in mind?";
-      } else if (currentStep === 3) {
-        initialGreeting =
-          "We are on Deliverables. Which deliverables are required: Proposal, GitHub Repository, ER Diagram, or Final Report, and what are their opening and due dates?";
-      } else {
-        initialGreeting =
-          "Hello Professor! I am your AI project assistant. How can I help you complete this project?";
-      }
+      const initialGreeting = buildStepGreeting(currentStepRef.current, formDataRef.current, false);
 
       setMessages([{ role: "assistant", content: initialGreeting }]);
       setLastSpokenText(initialGreeting);
-      speakText(initialGreeting, () => {
-        if (autoListenAfterSpeak && !voiceMuted && isMountedRef.current) {
-          startListening();
-        }
-      });
+      speakText(initialGreeting, triggerAutoListen);
     }
-  }, [isOpen, messages.length, currentStep, speakText, autoListenAfterSpeak, voiceMuted, startListening]);
+  }, [isOpen, messages.length, speakText, triggerAutoListen]);
 
   // Stop speech when closing modal
   const handleClose = () => {
@@ -1146,11 +1315,16 @@ export function VoiceProjectAssistantModal({
                   <button
                     type="button"
                     onClick={() => {
-                      setMessages([]);
-                      const initialGreeting =
-                        "Let's start fresh. What is the title or topic of this project?";
+                      stopSpeech();
+                      stopListening();
+                      const initialGreeting = buildStepGreeting(
+                        currentStepRef.current,
+                        formDataRef.current,
+                        false
+                      );
                       setMessages([{ role: "assistant", content: initialGreeting }]);
-                      speakText(initialGreeting);
+                      setLastSpokenText(initialGreeting);
+                      speakText(initialGreeting, triggerAutoListen);
                     }}
                     className="flex items-center gap-1 hover:text-foreground"
                     title="Restart Conversation"
