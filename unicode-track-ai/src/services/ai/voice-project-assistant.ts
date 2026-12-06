@@ -10,6 +10,9 @@ export interface VoiceAssistantConversationMessage {
 
 export interface VoiceAssistantInput {
   message: string;
+  audioBase64?: string;
+  audioMimeType?: string;
+  draftTranscript?: string;
   conversationHistory: VoiceAssistantConversationMessage[];
   currentFormData: {
     title: string;
@@ -27,6 +30,7 @@ export interface VoiceAssistantInput {
       report: { on: boolean; f: string; t: string };
     };
     hasGroupPdf?: boolean;
+    hasMaterialsPdf?: boolean;
   };
   availableDepartments: string[];
   availableBatches: string[];
@@ -60,6 +64,8 @@ export interface VoiceAssistantFieldUpdates {
 
 export interface VoiceAssistantOutput {
   spokenResponse: string;
+  heardTranscript?: string;
+  autoMinimize?: boolean;
   fieldUpdates: VoiceAssistantFieldUpdates;
   suggestedStep?: number;
   action?: VoiceAssistantActionType;
@@ -281,6 +287,8 @@ const VALID_ACTIONS = new Set<VoiceAssistantActionType>([
   "stop_listening",
   "reset_chat",
   "repeat",
+  "upload_materials",
+  "upload_group_pdf",
 ]);
 
 /**
@@ -352,10 +360,20 @@ export async function processVoiceProjectAssistant(
   if (
     lastMsg &&
     lastMsg.role === "user" &&
+    input.message.trim() &&
     lastMsg.content.trim().toLowerCase() === input.message.trim().toLowerCase()
   ) {
     priorHistory.pop();
   }
+
+  const hasAudio = Boolean(input.audioBase64 && input.audioBase64.trim().length > 0);
+  const lecturerTurnLine = hasAudio
+    ? `LECTURER AUDIO: Listen carefully to the attached audio recording and transcribe every word accurately into "heardTranscript".${
+        input.draftTranscript?.trim()
+          ? ` (Browser draft hint, may contain mishearings: "${input.draftTranscript.trim()}")`
+          : ""
+      }`
+    : `LECTURER: "${input.message}"`;
 
   const prompt = `Academic Project Creation Voice & Command Assistant for "UniCodeTrack".
 Current Date: ${formattedToday} (${currentDateStr}).
@@ -369,6 +387,8 @@ Current Form State (AUTHORITATIVE LIVE STATE):
 - Type: [SET: "${form.type || "group"}"]
 - Start Date: ${form.from?.trim() ? `[SET: "${form.from.trim()}"]` : "[MISSING]"}
 - End Date: ${form.to?.trim() ? `[SET: "${form.to.trim()}"]` : "[MISSING]"}
+- Group List PDF Uploaded: ${form.hasGroupPdf ? "[YES]" : "[NO]"}
+- Materials/Specification PDF Uploaded: ${form.hasMaterialsPdf ? "[YES]" : "[NO]"}
 - Requirements: ${reqsDone ? `[SET (100%): ${JSON.stringify(validReqs)}]` : validReqs.length > 0 ? `[INCOMPLETE (${reqSum}%): ${JSON.stringify(validReqs)}]` : "[MISSING]"}
 - Deliverables: ${enabledDelivNames.length > 0 ? `[ENABLED: ${enabledDelivNames.join(", ")}]` : "[NONE ENABLED]"} (Proposal=${form.deliverables.proposal?.on ? "On" : "Off"}, Repo=${form.deliverables.repo?.on ? "On" : "Off"}, ER=${form.deliverables.er?.on ? "On" : "Off"}, Report=${form.deliverables.report?.on ? "On" : "Off"})
 - Missing for Step 0: ${missingStep0.length ? missingStep0.join(", ") : "NONE (Step 0 complete)"}
@@ -382,21 +402,28 @@ Available Options:
 
 Recent Chat:
 ${priorHistory.slice(-8).map((m) => `${m.role.toUpperCase()}: ${m.content}`).join("\n")}
-LECTURER: "${input.message}"
+${lecturerTurnLine}
+
+HIGH-ACCURACY HEARING & TRANSCRIPTION RULES:
+- If audio is attached, transcribe the lecturer's actual speech accurately into "heardTranscript" using the domain vocabulary above (Departments, Batches like 1.1..4.2, Course codes like ICT2182/OOPP-2.2, dates, and wizard commands).
+- Do NOT blindly copy browser draft mishearings (e.g., "best 2.2" -> "batch 2.2", "double" -> "OOP", "SP 125" -> listen to actual letters/numbers spoken, "step to/too" -> "step 2").
+- If the audio contains only silence or unintelligible noise with no words, set "heardTranscript": "" and ask them to repeat clearly without guessing fields.
 
 CRITICAL MEMORY RULES (NEVER VIOLATE):
 1. NEVER ask again for any field marked [SET: ...] or already given in Recent Chat unless the lecturer asks to change or clear it.
 2. NEVER re-ask for Title, Department, Batch, Course, Dates, or Requirements if they are already marked [SET: ...].
 3. Only ask for fields that are STILL [MISSING] in the active step (or target step).
-4. Once all fields for Step 0 (Title, Department, Batch, Course) are set (including values extracted from THIS message), confirm the new updates and suggest moving to Schedule ("suggestedStep": 1) or ask for Schedule details if moving there.
+4. Once all fields for Step 0 (Title, Department, Batch, Course) are set (including values extracted from THIS turn), confirm the new updates and suggest moving to Schedule ("suggestedStep": 1).
 
-COMMANDS & ACTIONS:
+COMMANDS, AUTO-MINIMIZE & ACTIONS:
 Always execute explicit commands using "action" (and "suggestedStep" when navigating):
 - "go to details/schedule/requirements/deliverables", "step 1/2/3/4", "move to ..." -> "action": "navigate", "suggestedStep": 0|1|2|3
 - "next step", "continue", "proceed" -> "action": "next_step", "suggestedStep": ${Math.min(3, input.currentStep + 1)}
 - "previous step", "go back", "back" -> "action": "prev_step", "suggestedStep": ${Math.max(0, input.currentStep - 1)}
 - "publish", "confirm and publish", "submit project" -> "action": "publish"
-- "minimize", "collapse" -> "action": "minimize"
+- "upload materials", "upload specification", "materials upload note" -> "action": "upload_materials", "suggestedStep": 0, "autoMinimize": true
+- "upload pdf", "upload group list", "group list note" -> "action": "upload_group_pdf", "suggestedStep": 1, "autoMinimize": true
+- "minimize", "collapse" -> "action": "minimize", "autoMinimize": true
 - "expand", "maximize", "full view" -> "action": "expand"
 - "close", "exit" -> "action": "close"
 - "mute", "be quiet", "stop talking" -> "action": "mute"
@@ -404,21 +431,24 @@ Always execute explicit commands using "action" (and "suggestedStep" when naviga
 - "stop listening", "pause listening" -> "action": "stop_listening"
 - "reset chat", "restart chat" -> "action": "reset_chat"
 - "clear title/department/batch/course/dates/requirements" -> put field key in "clearFields"
+- IMPORTANT: Set "autoMinimize": true whenever you ask or remind the lecturer to upload a PDF, student group list, or project specification/materials document on the page (so the upload dropzone behind the modal becomes immediately accessible).
 
 STEP GUIDANCE:
 - STEP 0 (Details): Extract Title, Department (must match [${deptsList || "None"}], otherwise tell available departments), Batch, Course. Note that project specification PDF can be uploaded on this page.
-- STEP 1 (Schedule): Extract Type ("group"|"individual"), Start & End dates (convert relative phrases like "next Monday for 4 weeks" to YYYY-MM-DDTHH:mm from ${formattedToday}). If group project and group PDF missing, remind they can upload it on the page.
+- STEP 1 (Schedule): Extract Type ("group"|"individual"), Start & End dates (convert relative phrases like "next Monday for 4 weeks" to YYYY-MM-DDTHH:mm from ${formattedToday}). If group project and Group List PDF is [NO], remind them to upload it and set "autoMinimize": true.
 - STEP 2 (Requirements): Evaluation criteria strictly totaling 100 marks. Suggest 3-4 balanced criteria totaling 100 if asked or empty.
 - STEP 3 (Deliverables): Toggle Proposal, GitHub Repo, ER Diagram, Final Report with opening ("f") and due ("t") dates. Once ready, summarize concisely and ask to confirm/publish.
 
 RULES:
 - "spokenResponse": 1 to 2 concise conversational sentences (no markdown/asterisks/bullets).
-- Only include keys in "fieldUpdates" that are newly extracted or changed by THIS message.
+- Only include keys in "fieldUpdates" that are newly extracted or changed by THIS turn.
 
 RETURN STRICT JSON:
 {
+  "heardTranscript": "Accurate verbatim transcript of what the lecturer said",
   "spokenResponse": "Concise natural voice response (1-2 sentences max)",
-  "action": "none | navigate | next_step | prev_step | publish | minimize | expand | close | mute | unmute | stop_listening | reset_chat | repeat",
+  "action": "none | navigate | next_step | prev_step | publish | minimize | expand | close | mute | unmute | stop_listening | reset_chat | repeat | upload_materials | upload_group_pdf",
+  "autoMinimize": false,
   "suggestedStep": 0 | 1 | 2 | 3,
   "clearFields": ["title" | "dept" | "batch" | "course" | "dates" | "reqs"],
   "fieldUpdates": {
@@ -440,15 +470,29 @@ RETURN STRICT JSON:
 }`;
 
   try {
+    const contentsPayload = hasAudio
+      ? [
+          {
+            inlineData: {
+              data: input.audioBase64!,
+              mimeType: input.audioMimeType || "audio/webm",
+            },
+          },
+          { text: prompt },
+        ]
+      : prompt;
+
     const result = await callLiveGemini({
-      contents: prompt,
-      models: ["gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash-lite"],
+      contents: contentsPayload,
+      models: hasAudio
+        ? ["gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash"]
+        : ["gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash-lite"],
       config: {
         temperature: 0.1,
         responseMimeType: "application/json",
-        maxOutputTokens: 450,
+        maxOutputTokens: 550,
       },
-      timeoutMs: 4500,
+      timeoutMs: hasAudio ? 8500 : 4500,
     });
 
     const rawJson = result?.text?.trim() || "";
@@ -459,6 +503,22 @@ RETURN STRICT JSON:
       .trim();
 
     const parsed = JSON.parse(cleanJson);
+    const heardTranscript =
+      typeof parsed.heardTranscript === "string"
+        ? parsed.heardTranscript.trim()
+        : input.message.trim();
+
+    if (hasAudio && !heardTranscript) {
+      return {
+        heardTranscript: "",
+        spokenResponse: "I did not hear anything clearly. Please tap Speak and try again.",
+        fieldUpdates: {},
+        action: "none",
+        autoMinimize: false,
+        missingFields: [],
+        isReadyToPublish: false,
+      };
+    }
 
     const sanitizedUpdates = sanitizeFieldUpdates(
       parsed.fieldUpdates || {},
@@ -507,6 +567,10 @@ RETURN STRICT JSON:
       suggestedStep = Math.min(3, input.currentStep + 1);
     } else if (action === "prev_step" && suggestedStep === undefined) {
       suggestedStep = Math.max(0, input.currentStep - 1);
+    } else if (action === "upload_materials" && suggestedStep === undefined) {
+      suggestedStep = 0;
+    } else if (action === "upload_group_pdf" && suggestedStep === undefined) {
+      suggestedStep = 1;
     }
 
     // Verify department availability and clarify in spoken response if unavailable
@@ -514,12 +578,13 @@ RETURN STRICT JSON:
       parsed.spokenResponse ||
       "I have updated the project fields. What would you like to do next?";
 
+    const effectiveText = (heardTranscript || input.message).toLowerCase();
     const attemptedDept = parsed.fieldUpdates?.dept;
     if (attemptedDept && !sanitizedUpdates.dept && input.availableDepartments.length > 0) {
       const avail = input.availableDepartments.join(", ");
       spokenReply = `The department "${attemptedDept}" is not available in the system. Available departments are: ${avail}. Which one would you like to select?`;
     } else if (
-      input.message.toLowerCase().includes("department") &&
+      effectiveText.includes("department") &&
       !sanitizedUpdates.dept &&
       !input.currentFormData.dept &&
       input.availableDepartments.length > 0 &&
@@ -529,8 +594,30 @@ RETURN STRICT JSON:
       spokenReply = `${spokenReply} Available departments are: ${avail}.`;
     }
 
+    const effectiveStep = suggestedStep ?? input.currentStep;
+    const effectiveType = sanitizedUpdates.type ?? form.type;
+    const mentionsUploadPrompt =
+      /\b(upload|attach|select)\b.*\b(pdf|group\s*list|materials?|specification|document)\b/i.test(
+        spokenReply
+      ) ||
+      /\b(pdf|group\s*list|materials?|specification)\b.*\bupload(ed)?\b/i.test(spokenReply);
+
+    const needsPdfUpload =
+      (effectiveStep === 1 && effectiveType === "group" && !form.hasGroupPdf) ||
+      (effectiveStep === 0 && !form.hasMaterialsPdf && effectiveText.includes("material")) ||
+      (effectiveStep === 0 && !form.hasMaterialsPdf && effectiveText.includes("spec"));
+
+    const autoMinimize =
+      Boolean(parsed.autoMinimize) ||
+      action === "minimize" ||
+      action === "upload_materials" ||
+      action === "upload_group_pdf" ||
+      (mentionsUploadPrompt && needsPdfUpload);
+
     return {
       spokenResponse: spokenReply,
+      heardTranscript,
+      autoMinimize,
       fieldUpdates: sanitizedUpdates,
       suggestedStep,
       action,

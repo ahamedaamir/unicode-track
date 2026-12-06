@@ -11,7 +11,9 @@ export type VoiceAssistantActionType =
   | "unmute"
   | "stop_listening"
   | "reset_chat"
-  | "repeat";
+  | "repeat"
+  | "upload_materials"
+  | "upload_group_pdf";
 
 export interface VoiceFormSnapshot {
   title: string;
@@ -29,11 +31,13 @@ export interface VoiceFormSnapshot {
     report: { on: boolean; f: string; t: string };
   };
   hasGroupPdf?: boolean;
+  hasMaterialsPdf?: boolean;
 }
 
 export interface InstantCommandMatch {
   action: VoiceAssistantActionType;
   suggestedStep?: 0 | 1 | 2 | 3;
+  autoMinimize?: boolean;
   spokenResponse: string;
 }
 
@@ -178,6 +182,52 @@ export function matchInstantVoiceCommand(
   const cmd = normalizeCommandText(rawText);
   if (!cmd) return null;
 
+  // Upload PDF / Materials commands -> automatically minimize so the upload field is accessible
+  if (
+    /^(upload|attach|select|add|open)\s+(the\s+)?(project\s+)?(spec|specification|description|materials?|document|brief)(\s+pdf|\s+document|\s+file)?$/.test(
+      cmd
+    ) ||
+    cmd === "tell me how to upload the project specification document" ||
+    cmd === "materials upload note"
+  ) {
+    return {
+      action: "upload_materials",
+      suggestedStep: 0,
+      autoMinimize: true,
+      spokenResponse:
+        "I have minimized the assistant so you can upload your project specification or materials file directly on the Details page.",
+    };
+  }
+
+  if (
+    /^(upload|attach|select|add|open)\s+(the\s+)?(student\s+)?(group\s+list|groups?|group\s+pdf|roster)(\s+pdf|\s+image|\s+file)?$/.test(
+      cmd
+    ) ||
+    cmd === "tell me about uploading the student group list" ||
+    cmd === "group list note"
+  ) {
+    return {
+      action: "upload_group_pdf",
+      suggestedStep: 1,
+      autoMinimize: true,
+      spokenResponse:
+        "I have minimized the assistant so you can upload the student group list PDF or image on the Schedule page.",
+    };
+  }
+
+  if (/^(upload|attach|select|add)\s+(a\s+|the\s+)?(pdf|file|document)$/.test(cmd)) {
+    const targetStep = currentStep === 1 && form.type === "group" ? 1 : 0;
+    return {
+      action: targetStep === 1 ? "upload_group_pdf" : "upload_materials",
+      suggestedStep: targetStep as 0 | 1,
+      autoMinimize: true,
+      spokenResponse:
+        targetStep === 1
+          ? "I have minimized the assistant so you can upload the student group list PDF."
+          : "I have minimized the assistant so you can upload the project specification PDF.",
+    };
+  }
+
   // Step navigation
   if (
     /^(go to|move to|open|switch to|show|jump to|back to)?\s*(the\s+)?(project\s+)?details(\s+step|\s+page|\s+tab)?$/.test(cmd) ||
@@ -192,7 +242,7 @@ export function matchInstantVoiceCommand(
 
   if (
     /^(go to|move to|open|switch to|show|jump to|back to)?\s*(the\s+)?schedule(\s+step|\s+page|\s+tab)?$/.test(cmd) ||
-    /^(go to\s+)?step\s*(2|two)$/.test(cmd)
+    /^(go to\s+)?step\s*(2|two|to|too)$/.test(cmd)
   ) {
     return {
       action: "navigate",
@@ -214,7 +264,7 @@ export function matchInstantVoiceCommand(
 
   if (
     /^(go to|move to|open|switch to|show|jump to|back to)?\s*(the\s+)?deliverables?(\s+step|\s+page|\s+tab)?$/.test(cmd) ||
-    /^(go to\s+)?step\s*(4|four)$/.test(cmd)
+    /^(go to\s+)?step\s*(4|four|for)$/.test(cmd)
   ) {
     return {
       action: "navigate",
@@ -223,7 +273,7 @@ export function matchInstantVoiceCommand(
     };
   }
 
-  if (/^(next|next step|go next|move next|continue|proceed|forward|move forward)$/.test(cmd)) {
+  if (/^(next|next step|next page|next tab|go next|move next|continue|proceed|forward|move forward)$/.test(cmd)) {
     if (currentStep >= 3) {
       return {
         action: "none",

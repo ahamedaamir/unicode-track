@@ -164,6 +164,21 @@ export function CreateProjectPrototypeForm({
   });
 
   const [isVoiceAssistantOpen, setIsVoiceAssistantOpen] = useState(false);
+  const [highlightedUpload, setHighlightedUpload] = useState<"materials" | "group_pdf" | null>(null);
+  const materialsUploadRef = useRef<HTMLDivElement | null>(null);
+  const groupUploadRef = useRef<HTMLDivElement | null>(null);
+
+  const handleHighlightUpload = (target: "materials" | "group_pdf") => {
+    setStep(target === "materials" ? 0 : 1);
+    setHighlightedUpload(target);
+    setTimeout(() => {
+      const el = target === "materials" ? materialsUploadRef.current : groupUploadRef.current;
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 120);
+    setTimeout(() => {
+      setHighlightedUpload((prev) => (prev === target ? null : prev));
+    }, 3200);
+  };
 
   // Draggable Floating Mic Button
   const [btnPos, setBtnPos] = useState<{ x: number; y: number } | null>(null);
@@ -780,7 +795,14 @@ export function CreateProjectPrototypeForm({
       </div>
 
       <div className="proj-sec">Project Description & Specification PDF (Optional)</div>
-      <div className="p-4 rounded-xl border border-border bg-card/60 space-y-3">
+      <div
+        ref={materialsUploadRef}
+        className={`p-4 rounded-xl border bg-card/60 space-y-3 transition-all ${
+          highlightedUpload === "materials"
+            ? "border-accent ring-2 ring-accent/50 shadow-lg shadow-accent/15"
+            : "border-border"
+        }`}
+      >
 
         {descPdfName ? (
           <div className="p-3 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-between gap-3">
@@ -853,7 +875,14 @@ export function CreateProjectPrototypeForm({
       </div>
 
       {type === "group" && (
-        <>
+        <div
+          ref={groupUploadRef}
+          className={`rounded-2xl transition-all ${
+            highlightedUpload === "group_pdf"
+              ? "p-2 ring-2 ring-accent/60 bg-accent/5 shadow-lg shadow-accent/15"
+              : ""
+          }`}
+        >
           <div className="proj-sec">Groups</div>
           <label className="proj-card proj-tile block border-dashed text-center p-6 cursor-pointer hover:border-accent rounded-[16px]">
             <input
@@ -924,7 +953,7 @@ export function CreateProjectPrototypeForm({
               </div>
             </div>
           )}
-        </>
+        </div>
       )}
 
       <div className="proj-sec">Project duration</div>
@@ -1222,7 +1251,12 @@ export function CreateProjectPrototypeForm({
           reqs,
           deliverables: d,
           hasGroupPdf: Boolean(pdfName),
+          hasMaterialsPdf: Boolean(descPdfName),
         }}
+        groupPdfName={pdfName}
+        materialsPdfName={descPdfName}
+        isExtractingGroupPdf={isExtractingPdf}
+        onHighlightUpload={handleHighlightUpload}
         availableDepartments={contextDepartments.map((dp) => dp.name)}
         availableBatches={Array.from(BATCHES)}
         availableCourses={contextCourses.map((c) => ({

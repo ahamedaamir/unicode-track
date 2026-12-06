@@ -7,7 +7,6 @@ import {
   Volume2,
   VolumeX,
   Sparkles,
-  CheckCircle2,
   AlertCircle,
   X,
   Send,
@@ -35,6 +34,47 @@ import {
   VoiceAssistantActionType,
 } from "@/lib/voice-assistant-commands";
 
+interface SpeechRecognitionResultAlternativeLike {
+  transcript?: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  [index: number]: SpeechRecognitionResultAlternativeLike | undefined;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionInstance {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onstart: (() => void) | null;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+
+interface SpeechWindow extends Window {
+  SpeechRecognition?: SpeechRecognitionCtor;
+  webkitSpeechRecognition?: SpeechRecognitionCtor;
+  webkitAudioContext?: typeof AudioContext;
+}
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const w = window as SpeechWindow;
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+
 interface VoiceProjectAssistantModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -54,7 +94,12 @@ interface VoiceProjectAssistantModalProps {
       report: { on: boolean; f: string; t: string };
     };
     hasGroupPdf?: boolean;
+    hasMaterialsPdf?: boolean;
   };
+  groupPdfName?: string;
+  materialsPdfName?: string;
+  isExtractingGroupPdf?: boolean;
+  onHighlightUpload?: (target: "materials" | "group_pdf") => void;
   availableDepartments: string[];
   availableBatches: string[];
   availableCourses: Array<{
@@ -76,6 +121,10 @@ export function VoiceProjectAssistantModal({
   isOpen,
   onClose,
   currentFormData,
+  groupPdfName,
+  materialsPdfName,
+  isExtractingGroupPdf = false,
+  onHighlightUpload,
   availableDepartments,
   availableBatches,
   availableCourses,
@@ -93,6 +142,8 @@ export function VoiceProjectAssistantModal({
   const [autoListenAfterSpeak, setAutoListenAfterSpeak] = useState(true);
   const [isMinimized, setIsMinimized] = useState(false);
   const [dockPosition, setDockPosition] = useState<"bottom" | "top">("bottom");
+  const [hearingMode, setHearingMode] = useState<"hd-audio" | "browser-speech">("hd-audio");
+  const [audioLevel, setAudioLevel] = useState(0);
 
   const [transcript, setTranscript] = useState("");
   const [interimText, setInterimText] = useState("");
@@ -100,9 +151,18 @@ export function VoiceProjectAssistantModal({
   const [messages, setMessages] = useState<VoiceAssistantConversationMessage[]>([]);
   const [lastSpokenText, setLastSpokenText] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [speechSupported, setSpeechSupported] = useState(true);
 
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const vadIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const discardRecordingRef = useRef(false);
+  const manualStopRef = useRef(false);
+  const hasSpokenRef = useRef(false);
+  const draftTranscriptRef = useRef("");
+  const isListeningRef = useRef(false);
   const synthRef = useRef<SpeechSynthesis | null>(null);
   const chatContainerRef = useRef<HTMLDivElement | null>(null);
   const isMountedRef = useRef(true);
@@ -122,8 +182,12 @@ export function VoiceProjectAssistantModal({
   const onApplyFieldsRef = useRef(onApplyFields);
   const onPublishProjectRef = useRef(onPublishProject);
   const onCloseRef = useRef(onClose);
+  const onHighlightUploadRef = useRef(onHighlightUpload);
   const startListeningRef = useRef<() => void>(() => {});
   const sendToAssistantRef = useRef<(text: string) => void>(() => {});
+  const sendAudioToAssistantRef = useRef<
+    (audioBase64: string, audioMimeType: string, draftTranscript: string) => void
+  >(() => {});
 
   useEffect(() => {
     formDataRef.current = currentFormData;
@@ -139,6 +203,7 @@ export function VoiceProjectAssistantModal({
     onApplyFieldsRef.current = onApplyFields;
     onPublishProjectRef.current = onPublishProject;
     onCloseRef.current = onClose;
+    onHighlightUploadRef.current = onHighlightUpload;
   });
 
   const stopSpeech = useCallback(() => {
@@ -148,18 +213,61 @@ export function VoiceProjectAssistantModal({
     setIsSpeaking(false);
   }, []);
 
-  const stopListening = useCallback(() => {
-    if (recognitionRef.current) {
-      const rec = recognitionRef.current;
-      recognitionRef.current = null;
+  const cleanupAudioResources = useCallback(() => {
+    if (vadIntervalRef.current) {
+      clearInterval(vadIntervalRef.current);
+      vadIntervalRef.current = null;
+    }
+    if (audioContextRef.current) {
       try {
-        rec.stop();
+        void audioContextRef.current.close();
       } catch {
         // ignore
       }
+      audioContextRef.current = null;
     }
-    setIsListening(false);
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          // ignore
+        }
+      });
+      mediaStreamRef.current = null;
+    }
+    setAudioLevel(0);
   }, []);
+
+  const stopListening = useCallback(
+    (submitCaptured = false) => {
+      if (recognitionRef.current) {
+        const rec = recognitionRef.current;
+        recognitionRef.current = null;
+        try {
+          rec.stop();
+        } catch {
+          // ignore
+        }
+      }
+
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        manualStopRef.current = submitCaptured;
+        discardRecordingRef.current = !submitCaptured;
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          cleanupAudioResources();
+        }
+      } else {
+        cleanupAudioResources();
+      }
+
+      isListeningRef.current = false;
+      setIsListening(false);
+    },
+    [cleanupAudioResources]
+  );
 
   // Scroll strictly inside chat container without scrolling the modal or window
   useEffect(() => {
@@ -184,21 +292,16 @@ export function VoiceProjectAssistantModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, stopSpeech, stopListening]);
 
-  // Check browser SpeechRecognition & SpeechSynthesis support
+  // Check browser SpeechSynthesis & Audio support
   useEffect(() => {
     isMountedRef.current = true;
     if (typeof window !== "undefined") {
       synthRef.current = window.speechSynthesis || null;
-      const SpeechRecognition =
-        (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (!SpeechRecognition) {
-        setSpeechSupported(false);
-      }
     }
     return () => {
       isMountedRef.current = false;
       stopSpeech();
-      stopListening();
+      stopListening(false);
     };
   }, [stopSpeech, stopListening]);
 
@@ -288,20 +391,50 @@ export function VoiceProjectAssistantModal({
     }
   }, []);
 
+  const applyAutoMinimizeIfNeeded = useCallback(
+    (autoMinimize?: boolean, action?: VoiceAssistantActionType, stepHint?: number) => {
+      const shouldMinimize =
+        Boolean(autoMinimize) ||
+        action === "minimize" ||
+        action === "upload_materials" ||
+        action === "upload_group_pdf";
+
+      if (!shouldMinimize) return;
+
+      setIsMinimized(true);
+
+      if (action === "upload_materials") {
+        onHighlightUploadRef.current?.("materials");
+      } else if (action === "upload_group_pdf") {
+        onHighlightUploadRef.current?.("group_pdf");
+      } else if (action !== "minimize") {
+        if (stepHint === 1 && formDataRef.current.type === "group" && !formDataRef.current.hasGroupPdf) {
+          onHighlightUploadRef.current?.("group_pdf");
+        } else if (stepHint === 0 && !formDataRef.current.hasMaterialsPdf) {
+          onHighlightUploadRef.current?.("materials");
+        }
+      }
+    },
+    []
+  );
+
   const executeAssistantAction = useCallback(
     async (
       action: VoiceAssistantActionType | undefined,
-      suggestedStep?: number
+      suggestedStep?: number,
+      autoMinimize?: boolean
     ): Promise<{ overrideSpoken?: string; skipSpeak?: boolean; skipAutoListen?: boolean }> => {
       if (typeof suggestedStep === "number" && suggestedStep >= 0 && suggestedStep <= 3) {
         onApplyFieldsRef.current({}, suggestedStep);
       }
 
+      applyAutoMinimizeIfNeeded(autoMinimize, action, suggestedStep ?? currentStepRef.current);
+
       if (!action || action === "none") {
         return {};
       }
 
-      if (action === "minimize") {
+      if (action === "minimize" || action === "upload_materials" || action === "upload_group_pdf") {
         setIsMinimized(true);
         return {};
       }
@@ -321,11 +454,11 @@ export function VoiceProjectAssistantModal({
         return {};
       }
       if (action === "stop_listening") {
-        stopListening();
+        stopListening(false);
         return { skipAutoListen: true };
       }
       if (action === "close") {
-        stopListening();
+        stopListening(false);
         stopSpeech();
         onCloseRef.current();
         return { skipSpeak: true, skipAutoListen: true };
@@ -347,6 +480,10 @@ export function VoiceProjectAssistantModal({
         const res = await onPublishProjectRef.current();
         if (res && typeof res === "object" && "ok" in res) {
           if (!res.ok) {
+            if (res.error && /pdf|group/i.test(res.error)) {
+              setIsMinimized(true);
+              onHighlightUploadRef.current?.("group_pdf");
+            }
             return {
               overrideSpoken: res.error
                 ? `I could not publish yet: ${res.error}`
@@ -363,7 +500,7 @@ export function VoiceProjectAssistantModal({
 
       return {};
     },
-    [stopListening, stopSpeech]
+    [applyAutoMinimizeIfNeeded, stopListening, stopSpeech]
   );
 
   // Send message to Gemini Voice Assistant API (or instant local command handler)
@@ -373,7 +510,7 @@ export function VoiceProjectAssistantModal({
       if (!trimmed || isThinkingRef.current) return;
 
       stopSpeech();
-      stopListening();
+      stopListening(false);
       setErrorMessage(null);
       setTranscript("");
       setInterimText("");
@@ -393,7 +530,11 @@ export function VoiceProjectAssistantModal({
           return;
         }
 
-        const outcome = await executeAssistantAction(instantCmd.action, instantCmd.suggestedStep);
+        const outcome = await executeAssistantAction(
+          instantCmd.action,
+          instantCmd.suggestedStep,
+          instantCmd.autoMinimize
+        );
         const reply = outcome.overrideSpoken ?? instantCmd.spokenResponse;
 
         if (instantCmd.action !== "close") {
@@ -450,7 +591,11 @@ export function VoiceProjectAssistantModal({
           onApplyFieldsRef.current(data.fieldUpdates || {}, data.suggestedStep);
         }
 
-        const outcome = await executeAssistantAction(data.action, undefined);
+        const outcome = await executeAssistantAction(
+          data.action,
+          data.suggestedStep,
+          data.autoMinimize
+        );
         const spoken = outcome.overrideSpoken ?? (data.spokenResponse || "Project details updated.");
 
         if (data.action !== "reset_chat" && data.action !== "close") {
@@ -469,9 +614,9 @@ export function VoiceProjectAssistantModal({
             data.action === "unmute" ? false : undefined
           );
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error("Voice assistant error:", err);
-        const fallbackErr = err.message || "An error occurred with Gemini AI.";
+        const fallbackErr = err instanceof Error ? err.message : "An error occurred with Gemini AI.";
         setErrorMessage(fallbackErr);
         const errReply = "Sorry, I encountered an issue. Could you please repeat that?";
         setMessages((prev) => [...prev, { role: "assistant", content: errReply }]);
@@ -484,20 +629,148 @@ export function VoiceProjectAssistantModal({
     [stopSpeech, stopListening, executeAssistantAction, speakText, triggerAutoListen]
   );
 
+  // Send recorded audio directly to Gemini Multimodal Audio Hearing
+  const sendAudioToAssistant = useCallback(
+    async (audioBase64: string, audioMimeType: string, draftTranscript: string) => {
+      if (!audioBase64 || isThinkingRef.current) return;
+
+      stopSpeech();
+      setErrorMessage(null);
+      setTranscript("");
+      setInterimText("");
+
+      const latestForm = formDataRef.current;
+      const latestStep = currentStepRef.current;
+      const priorHistory = messagesRef.current;
+      const placeholderText = draftTranscript.trim() || "🎤 Hearing voice...";
+
+      isThinkingRef.current = true;
+      setIsThinking(true);
+      setMessages((prev) => [...prev, { role: "user", content: placeholderText }]);
+
+      try {
+        const res = await fetch("/api/ai/voice-project-assistant", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: draftTranscript.trim(),
+            audioBase64,
+            audioMimeType,
+            draftTranscript: draftTranscript.trim(),
+            conversationHistory: priorHistory,
+            currentFormData: latestForm,
+            availableDepartments: availableDepartmentsRef.current,
+            availableBatches: availableBatchesRef.current,
+            availableCourses: availableCoursesRef.current,
+            currentStep: latestStep,
+            currentDateIso: new Date().toISOString(),
+          }),
+        });
+
+        const data = await res.json();
+        if (!data.success) {
+          throw new Error(data.error || "Failed to process voice audio.");
+        }
+
+        const accurateTranscript =
+          typeof data.heardTranscript === "string" && data.heardTranscript.trim()
+            ? data.heardTranscript.trim()
+            : draftTranscript.trim();
+
+        if (!accurateTranscript) {
+          const retryMsg = data.spokenResponse || "I did not catch that clearly. Please speak again.";
+          setMessages((prev) => [
+            ...prev.slice(0, -1),
+            { role: "assistant", content: retryMsg },
+          ]);
+          setLastSpokenText(retryMsg);
+          speakText(retryMsg, triggerAutoListen);
+          return;
+        }
+
+        setTranscript(accurateTranscript);
+
+        // Apply extracted fields AND/OR step navigation
+        const hasFieldUpdates = Boolean(data.fieldUpdates && Object.keys(data.fieldUpdates).length > 0);
+        const hasSuggestedStep = typeof data.suggestedStep === "number";
+        if (hasFieldUpdates || hasSuggestedStep) {
+          onApplyFieldsRef.current(data.fieldUpdates || {}, data.suggestedStep);
+        }
+
+        // Check instant command fallback if Gemini returned no explicit action/updates
+        let effectiveAction: VoiceAssistantActionType | undefined = data.action;
+        let effectiveStep: number | undefined = data.suggestedStep;
+        let effectiveAutoMinimize: boolean | undefined = data.autoMinimize;
+        let defaultSpoken: string = data.spokenResponse || "Project details updated.";
+
+        if ((!effectiveAction || effectiveAction === "none") && !hasFieldUpdates && !hasSuggestedStep) {
+          const fallbackCmd = matchInstantVoiceCommand(accurateTranscript, latestStep, latestForm);
+          if (fallbackCmd) {
+            effectiveAction = fallbackCmd.action;
+            effectiveStep = fallbackCmd.suggestedStep;
+            effectiveAutoMinimize = fallbackCmd.autoMinimize;
+            if (fallbackCmd.spokenResponse) defaultSpoken = fallbackCmd.spokenResponse;
+          }
+        }
+
+        const outcome = await executeAssistantAction(
+          effectiveAction,
+          effectiveStep,
+          effectiveAutoMinimize
+        );
+        const spoken = outcome.overrideSpoken ?? defaultSpoken;
+
+        if (effectiveAction === "reset_chat" || effectiveAction === "close") {
+          return;
+        }
+
+        setMessages((prev) => [
+          ...prev.slice(0, -1),
+          { role: "user", content: accurateTranscript },
+          ...(spoken ? [{ role: "assistant" as const, content: spoken }] : []),
+        ]);
+        if (spoken) setLastSpokenText(spoken);
+
+        if (!outcome.skipSpeak && spoken) {
+          speakText(
+            spoken,
+            outcome.skipAutoListen ? undefined : triggerAutoListen,
+            effectiveAction === "unmute" ? false : undefined
+          );
+        }
+      } catch (err: unknown) {
+        console.error("Voice audio assistant error:", err);
+        const fallbackErr =
+          err instanceof Error ? err.message : "An error occurred while hearing voice audio.";
+        setErrorMessage(fallbackErr);
+        const errReply = "Sorry, I had trouble hearing that clearly. Could you please repeat?";
+        setMessages((prev) => [
+          ...prev.slice(0, -1),
+          ...(draftTranscript.trim() ? [{ role: "user" as const, content: draftTranscript.trim() }] : []),
+          { role: "assistant", content: errReply },
+        ]);
+        speakText(errReply, triggerAutoListen);
+      } finally {
+        isThinkingRef.current = false;
+        setIsThinking(false);
+      }
+    },
+    [stopSpeech, executeAssistantAction, speakText, triggerAutoListen]
+  );
+
   useEffect(() => {
     sendToAssistantRef.current = sendToAssistant;
-  }, [sendToAssistant]);
+    sendAudioToAssistantRef.current = sendAudioToAssistant;
+  }, [sendToAssistant, sendAudioToAssistant]);
 
-  // Start Speech Recognition
-  const startListening = useCallback(() => {
+  // Fallback Browser SpeechRecognition if MediaRecorder is unavailable
+  const startBrowserSpeechRecognition = useCallback(() => {
     if (typeof window === "undefined" || isThinkingRef.current) return;
 
-    const SpeechRecognition =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const SpeechRecognition = getSpeechRecognitionCtor();
 
     if (!SpeechRecognition) {
-      setSpeechSupported(false);
-      setErrorMessage("Speech recognition is not supported in this browser. You can type instead.");
+      setErrorMessage("Microphone voice recognition is not supported in this browser. You can type below.");
       return;
     }
 
@@ -513,6 +786,7 @@ export function VoiceProjectAssistantModal({
     }
 
     try {
+      setHearingMode("browser-speech");
       const recognition = new SpeechRecognition();
       recognition.continuous = false;
       recognition.interimResults = true;
@@ -520,12 +794,13 @@ export function VoiceProjectAssistantModal({
 
       recognition.onstart = () => {
         if (isMountedRef.current) {
+          isListeningRef.current = true;
           setIsListening(true);
           setErrorMessage(null);
         }
       };
 
-      recognition.onresult = (event: any) => {
+      recognition.onresult = (event: SpeechRecognitionEventLike) => {
         let interim = "";
         let final = "";
 
@@ -544,43 +819,290 @@ export function VoiceProjectAssistantModal({
           if (final.trim()) {
             setTranscript(final);
             setInterimText("");
-            stopListening();
+            stopListening(false);
             sendToAssistantRef.current(final);
           }
         }
       };
 
-      recognition.onerror = (event: any) => {
+      recognition.onerror = (event: { error?: string }) => {
         console.warn("Speech recognition error:", event.error);
         if (isMountedRef.current) {
+          isListeningRef.current = false;
           setIsListening(false);
           if (event.error === "not-allowed") {
             setErrorMessage(
               "Microphone access was denied. Please allow microphone permissions in your browser or type below."
             );
           } else if (event.error !== "no-speech" && event.error !== "aborted") {
-            setErrorMessage(`Voice recognition notice: ${event.error}`);
+            setErrorMessage(`Voice recognition notice: ${event.error || "unknown"}`);
           }
         }
       };
 
       recognition.onend = () => {
         if (isMountedRef.current) {
+          isListeningRef.current = false;
           setIsListening(false);
         }
       };
 
       recognitionRef.current = recognition;
       recognition.start();
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.warn("Failed to start speech recognition:", e);
+      isListeningRef.current = false;
       setIsListening(false);
     }
   }, [stopSpeech, stopListening]);
 
+  // Primary High-Accuracy Hearing: HD Gemini Audio Capture + VAD Silence Detection (+ live interim preview)
+  const startListening = useCallback(async () => {
+    if (typeof window === "undefined" || isThinkingRef.current || isListeningRef.current) return;
+
+    stopSpeech();
+    setErrorMessage(null);
+    setInterimText("");
+    draftTranscriptRef.current = "";
+
+    const canRecordAudio =
+      Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== "undefined";
+
+    if (!canRecordAudio) {
+      startBrowserSpeechRecognition();
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+
+      if (!isMountedRef.current || !isOpenRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      mediaStreamRef.current = stream;
+      setHearingMode("hd-audio");
+
+      const preferredTypes = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+      ];
+      const mimeType = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || "";
+
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 32000 })
+        : new MediaRecorder(stream);
+
+      audioChunksRef.current = [];
+      discardRecordingRef.current = false;
+      manualStopRef.current = false;
+      hasSpokenRef.current = false;
+
+      recorder.ondataavailable = (event: BlobEvent) => {
+        if (event.data && event.data.size > 0) {
+          audioChunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const chunks = [...audioChunksRef.current];
+        const recordedMime = (recorder.mimeType || mimeType || "audio/webm").split(";")[0];
+        const shouldDiscard = discardRecordingRef.current;
+        const wasManualStop = manualStopRef.current;
+        const didSpeak = hasSpokenRef.current;
+        const draftHint = draftTranscriptRef.current;
+
+        if (recognitionRef.current) {
+          const rec = recognitionRef.current;
+          recognitionRef.current = null;
+          try {
+            rec.stop();
+          } catch {
+            // ignore
+          }
+        }
+        cleanupAudioResources();
+        mediaRecorderRef.current = null;
+        isListeningRef.current = false;
+        if (isMountedRef.current) {
+          setIsListening(false);
+          setInterimText("");
+        }
+
+        if (shouldDiscard || !isMountedRef.current || !isOpenRef.current) return;
+        if (!didSpeak && !wasManualStop) return;
+
+        const blob = new Blob(chunks, { type: recordedMime });
+        if (blob.size < 600) {
+          if (draftHint.trim()) {
+            sendToAssistantRef.current(draftHint.trim());
+          }
+          return;
+        }
+
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const dataUrl = typeof reader.result === "string" ? reader.result : "";
+          const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
+          if (base64 && isMountedRef.current) {
+            sendAudioToAssistantRef.current(base64, recordedMime, draftHint);
+          }
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      // Setup Web Audio VAD (auto-stops 1.4s after lecturer finishes speaking)
+      const AudioCtx = window.AudioContext || (window as SpeechWindow).webkitAudioContext;
+      if (AudioCtx) {
+        const audioCtx = new AudioCtx();
+        audioContextRef.current = audioCtx;
+        const source = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        source.connect(analyser);
+
+        const dataArray = new Uint8Array(analyser.fftSize);
+        const startedAt = Date.now();
+        let speechStartedAt: number | null = null;
+        let lastVoiceAt: number | null = null;
+
+        vadIntervalRef.current = setInterval(() => {
+          if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== "recording") return;
+
+          analyser.getByteTimeDomainData(dataArray);
+          let sumSq = 0;
+          for (let i = 0; i < dataArray.length; i++) {
+            const norm = (dataArray[i] - 128) / 128;
+            sumSq += norm * norm;
+          }
+          const rms = Math.sqrt(sumSq / dataArray.length);
+          if (isMountedRef.current) {
+            setAudioLevel(Math.min(1, rms * 6));
+          }
+
+          const now = Date.now();
+          if (rms > 0.016) {
+            hasSpokenRef.current = true;
+            if (!speechStartedAt) speechStartedAt = now;
+            lastVoiceAt = now;
+          }
+
+          // Auto-stop after 1.4s pause following speech (or 7.5s total silence, or 25s max cap)
+          if (
+            (hasSpokenRef.current &&
+              lastVoiceAt &&
+              speechStartedAt &&
+              now - speechStartedAt >= 350 &&
+              now - lastVoiceAt >= 1400) ||
+            (!hasSpokenRef.current && now - startedAt >= 7500) ||
+            now - startedAt >= 25000
+          ) {
+            try {
+              mediaRecorderRef.current.stop();
+            } catch {
+              // ignore
+            }
+          }
+        }, 60);
+      }
+
+      // Optional live caption preview via Web Speech API while HD audio records
+      const SpeechRecognition = getSpeechRecognitionCtor();
+      if (SpeechRecognition) {
+        try {
+          const previewRec = new SpeechRecognition();
+          previewRec.continuous = true;
+          previewRec.interimResults = true;
+          previewRec.lang = "en-US";
+          previewRec.onresult = (event: SpeechRecognitionEventLike) => {
+            let fullPreview = "";
+            for (let i = 0; i < event.results.length; ++i) {
+              fullPreview += event.results[i]?.[0]?.transcript || "";
+            }
+            const cleaned = fullPreview.trim();
+            if (cleaned) {
+              draftTranscriptRef.current = cleaned;
+              if (isMountedRef.current) setInterimText(cleaned);
+            }
+          };
+          previewRec.onerror = () => {
+            // Silent ignore — MediaRecorder HD audio is authoritative
+          };
+          recognitionRef.current = previewRec;
+          previewRec.start();
+        } catch {
+          // ignore if browser disallows parallel SpeechRecognition
+        }
+      }
+
+      mediaRecorderRef.current = recorder;
+      isListeningRef.current = true;
+      setIsListening(true);
+      recorder.start(250);
+    } catch (err: unknown) {
+      cleanupAudioResources();
+      isListeningRef.current = false;
+      setIsListening(false);
+      const errName = err instanceof Error ? err.name : "";
+      if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+        setErrorMessage(
+          "Microphone access was denied. Please allow microphone permissions in your browser or type below."
+        );
+      } else {
+        startBrowserSpeechRecognition();
+      }
+    }
+  }, [stopSpeech, cleanupAudioResources, startBrowserSpeechRecognition]);
+
   useEffect(() => {
     startListeningRef.current = startListening;
   }, [startListening]);
+
+  // Acknowledge PDF/Materials upload when completed while assistant is open/minimized
+  const prevGroupPdfReadyRef = useRef(Boolean(currentFormData.hasGroupPdf && !isExtractingGroupPdf));
+  const prevMaterialsPdfReadyRef = useRef(Boolean(currentFormData.hasMaterialsPdf));
+
+  useEffect(() => {
+    const groupReady = Boolean(currentFormData.hasGroupPdf && !isExtractingGroupPdf);
+    if (isOpen && groupReady && !prevGroupPdfReadyRef.current) {
+      const msg = groupPdfName
+        ? `Student group list "${groupPdfName}" is uploaded and ready.`
+        : "Student group list PDF is uploaded and ready.";
+      setMessages((prev) => [...prev, { role: "assistant", content: msg }]);
+      setLastSpokenText(msg);
+      speakText(msg, triggerAutoListen);
+    }
+    prevGroupPdfReadyRef.current = groupReady;
+  }, [
+    isOpen,
+    currentFormData.hasGroupPdf,
+    isExtractingGroupPdf,
+    groupPdfName,
+    speakText,
+    triggerAutoListen,
+  ]);
+
+  useEffect(() => {
+    const matReady = Boolean(currentFormData.hasMaterialsPdf);
+    if (isOpen && matReady && !prevMaterialsPdfReadyRef.current) {
+      const msg = materialsPdfName
+        ? `Project specification "${materialsPdfName}" has been uploaded.`
+        : "Project specification document has been uploaded.";
+      setMessages((prev) => [...prev, { role: "assistant", content: msg }]);
+      setLastSpokenText(msg);
+      speakText(msg, triggerAutoListen);
+    }
+    prevMaterialsPdfReadyRef.current = matReady;
+  }, [isOpen, currentFormData.hasMaterialsPdf, materialsPdfName, speakText, triggerAutoListen]);
 
   // Initial welcome greeting when modal opens - tailored to current wizard step and existing form data
   useEffect(() => {
@@ -860,6 +1382,28 @@ export function VoiceProjectAssistantModal({
                   </span>
                 );
               })()}
+
+              {currentFormData.type === "group" && (
+                <span
+                  className={`px-1.5 py-0.5 rounded border shrink-0 ${
+                    currentFormData.hasGroupPdf
+                      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                      : "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                  }`}
+                >
+                  {isExtractingGroupPdf
+                    ? "Scanning PDF..."
+                    : currentFormData.hasGroupPdf
+                    ? "✓ Group PDF"
+                    : "○ Group PDF"}
+                </span>
+              )}
+
+              {currentFormData.hasMaterialsPdf && (
+                <span className="px-1.5 py-0.5 rounded border shrink-0 bg-emerald-500/15 text-emerald-300 border-emerald-500/30">
+                  ✓ Spec PDF
+                </span>
+              )}
             </div>
 
             {/* Embedded Wizard Step Navigation inside Minimized Bar */}
@@ -928,7 +1472,7 @@ export function VoiceProjectAssistantModal({
             <div className="flex items-center justify-between gap-2 pt-1">
               <button
                 type="button"
-                onClick={isListening ? stopListening : startListening}
+                onClick={() => (isListening ? stopListening(true) : void startListening())}
                 disabled={isThinking}
                 className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-md ${
                   isListening
@@ -938,7 +1482,7 @@ export function VoiceProjectAssistantModal({
               >
                 {isListening ? (
                   <>
-                    <MicOff className="w-3.5 h-3.5" /> Stop Listening
+                    <MicOff className="w-3.5 h-3.5" /> Stop & Send
                   </>
                 ) : (
                   <>
@@ -1044,23 +1588,34 @@ export function VoiceProjectAssistantModal({
                 />
                 <span className="text-xs font-mono font-semibold text-foreground">
                   {isListening
-                    ? "Listening to Lecturer..."
+                    ? hearingMode === "hd-audio"
+                      ? "HD Gemini Audio Hearing..."
+                      : "Listening to Lecturer..."
                     : isSpeaking
                     ? "Gemini Speaking..."
                     : isThinking
-                    ? "Gemini Processing..."
+                    ? "Gemini Hearing & Processing..."
                     : "Ready for your voice command"}
+                </span>
+                <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                  {hearingMode === "hd-audio" ? "HD Voice" : "Speech API"}
                 </span>
               </div>
 
               {/* Sound Wave Animation Visualizer */}
               {(isSpeaking || isListening) && (
                 <div className="flex items-center gap-1 h-4">
-                  <span className="w-1 bg-accent rounded-full animate-bounce h-3" />
-                  <span className="w-1 bg-accent rounded-full animate-bounce h-4 [animation-delay:0.15s]" />
-                  <span className="w-1 bg-accent rounded-full animate-bounce h-2 [animation-delay:0.3s]" />
-                  <span className="w-1 bg-accent rounded-full animate-bounce h-4 [animation-delay:0.45s]" />
-                  <span className="w-1 bg-accent rounded-full animate-bounce h-3 [animation-delay:0.2s]" />
+                  {[0.6, 1.0, 0.45, 0.9, 0.65].map((scale, idx) => (
+                    <span
+                      key={idx}
+                      className="w-1 bg-accent rounded-full transition-all duration-75"
+                      style={{
+                        height: isListening
+                          ? `${Math.max(4, Math.round((0.25 + audioLevel * 0.75) * scale * 16))}px`
+                          : `${Math.round(scale * 16)}px`,
+                      }}
+                    />
+                  ))}
                 </div>
               )}
             </div>
@@ -1250,7 +1805,7 @@ export function VoiceProjectAssistantModal({
                 {/* Big Mic Button */}
                 <button
                   type="button"
-                  onClick={isListening ? stopListening : startListening}
+                  onClick={() => (isListening ? stopListening(true) : void startListening())}
                   disabled={isThinking}
                   className={`py-3 px-5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-all shadow-md ${
                     isListening
@@ -1260,7 +1815,7 @@ export function VoiceProjectAssistantModal({
                 >
                   {isListening ? (
                     <>
-                      <MicOff className="w-4 h-4" /> Stop Talking
+                      <MicOff className="w-4 h-4" /> Stop & Send
                     </>
                   ) : (
                     <>

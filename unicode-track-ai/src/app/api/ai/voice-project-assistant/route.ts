@@ -9,15 +9,26 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
 
     const message = typeof body?.message === "string" ? body.message.trim() : "";
-    if (!message) {
+    const audioBase64 = typeof body?.audioBase64 === "string" ? body.audioBase64.trim() : "";
+    const audioMimeType =
+      typeof body?.audioMimeType === "string" && body.audioMimeType.trim()
+        ? body.audioMimeType.trim()
+        : "audio/webm";
+    const draftTranscript =
+      typeof body?.draftTranscript === "string" ? body.draftTranscript.trim() : undefined;
+
+    if (!message && !audioBase64) {
       return NextResponse.json(
-        { success: false, error: "Lecturer message or voice transcript is required." },
+        { success: false, error: "Lecturer message or voice audio is required." },
         { status: 400 }
       );
     }
 
     const input: VoiceAssistantInput = {
       message,
+      audioBase64: audioBase64 || undefined,
+      audioMimeType: audioBase64 ? audioMimeType : undefined,
+      draftTranscript,
       conversationHistory: Array.isArray(body?.conversationHistory)
         ? body.conversationHistory
         : [],
@@ -56,12 +67,13 @@ export async function POST(req: NextRequest) {
       success: true,
       ...result,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in voice-project-assistant API:", error);
     return NextResponse.json(
       {
         success: false,
-        error: error?.message || "Failed to process voice assistant command.",
+        error:
+          error instanceof Error ? error.message : "Failed to process voice assistant command.",
       },
       { status: 500 }
     );
