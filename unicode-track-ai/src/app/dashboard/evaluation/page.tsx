@@ -1655,14 +1655,41 @@ export default function EvaluationsAndMarksPage() {
     const activeSimReport = similarityReports[project.id];
     const targetNames = singleTargetName ? [singleTargetName] : project.tg;
 
-    const targets: MarksPdfTargetInput[] = targetNames.map((tName) => {
+    const targets: MarksPdfTargetInput[] = targetNames.map((tName, tIdx) => {
       const result = project.res[tName];
       const meta = project.targetsData[tName];
-      const cachedRepo = meta ? liveRepoCache[meta.groupId] : undefined;
-      const members =
-        cachedRepo && cachedRepo.members.length > 0
-          ? cachedRepo.members
-          : meta?.members || [];
+      const matchingGroup = adminGroups.find(
+        (g) => g.projectId === project.sourceProjectId && g.id === meta?.groupId
+      );
+      const matchingAssignment = !project.g
+        ? studentAssignments.find(
+            (a) =>
+              a.projectId === project.sourceProjectId &&
+              (a.id === meta?.groupId || `${a.studentName} (${a.studentId})` === tName)
+          )
+        : undefined;
+
+      // Always prefer official registered member names + index numbers (studentId)
+      const structuredMembers =
+        project.g && matchingGroup?.members && matchingGroup.members.length > 0
+          ? matchingGroup.members.map((m) => ({
+              name: m.fullName,
+              studentId: m.studentId,
+              commitsCount: m.commitsCount || 0,
+            }))
+          : !project.g && matchingAssignment
+          ? [
+              {
+                name: matchingAssignment.studentName,
+                studentId: matchingAssignment.studentId,
+                commitsCount: matchingAssignment.totalCommits || 0,
+              },
+            ]
+          : (meta?.members || []).map(([name, commitsCount]) => ({
+              name,
+              commitsCount: Number(commitsCount) || 0,
+            }));
+
       const totalScore = calculateTotalMarks(result);
       const percentage = totalMax > 0 ? Math.round((totalScore / totalMax) * 100) : 0;
 
@@ -1676,6 +1703,7 @@ export default function EvaluationsAndMarksPage() {
       );
 
       return {
+        groupNumber: project.g ? matchingGroup?.groupNumber ?? tIdx + 1 : tIdx + 1,
         targetName: tName,
         repoUrl: meta?.repoUrl || "",
         totalScore,
@@ -1689,10 +1717,7 @@ export default function EvaluationsAndMarksPage() {
           awardedMarks: result?.m?.[idx] ?? 0,
           evidence: result?.ev?.[idx] || "",
         })),
-        members: members.map(([name, commitsCount]) => ({
-          name,
-          commitsCount: Number(commitsCount) || 0,
-        })),
+        members: structuredMembers,
         deliverables: (meta?.docs || []).map(([title, kind, submitted]) => ({
           title,
           kind,

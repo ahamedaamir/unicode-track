@@ -9,6 +9,7 @@ export interface MarksPdfCriterionInput {
 
 export interface MarksPdfMemberInput {
   name: string;
+  studentId?: string;
   commitsCount: number;
 }
 
@@ -19,6 +20,7 @@ export interface MarksPdfDeliverableInput {
 }
 
 export interface MarksPdfTargetInput {
+  groupNumber?: number | string;
   targetName: string;
   repoUrl?: string;
   totalScore: number;
@@ -244,44 +246,37 @@ export async function generateStructuredMarksReport(
     integrityRisk: t.integrityRiskLevel,
   }));
 
-  const prompt = `You are an academic quality-assurance assistant preparing an official university marks report PDF for "${input.projectTitle}" (${input.courseCode}${input.courseName ? ` - ${input.courseName}` : ""}, Batch ${input.batch}).
+  const prompt = `You are an academic evaluator preparing a concise, well-structured official marks sheet PDF for "${input.projectTitle}" (${input.courseCode}${input.courseName ? ` - ${input.courseName}` : ""}, Batch ${input.batch}).
 Project Type: ${input.projectType === "group" ? "Group Project" : "Individual Student Project"}
-Report Scope: ${input.scope === "single" ? "Individual Group/Person Sheet" : "Full Cohort Marks Report"}
-Finalization Status: ${input.isFinalized ? "Finalized" : "In Review"}
+Report Scope: ${input.scope === "single" ? "Single Group/Person Marks Sheet" : "Cohort Marks Sheet"}
 
-EVALUATED DATA (DO NOT ALTER ANY NUMERIC MARKS OR GRADES):
+EVALUATED DATA (DO NOT ALTER ANY NUMERIC MARKS):
 ${JSON.stringify(targetsForPrompt)}
 
 TASK:
-Produce concise, formal, well-structured university academic commentary for the PDF marks report:
-1. "executiveOverview": 2-3 clear formal sentences summarizing overall performance and assessment outcomes.
-2. "cohortInsights": 3 concise bullet takeaways (no bullet symbols) covering strengths, common technical gaps, and deliverable/integrity trends.
-3. "moderationNote": 1 concise academic sign-off / moderation statement.
-4. "targets": An array with one entry per target in the EXACT order given above, each containing:
+For each group or student in the exact order provided, generate clean, formal remarks suitable for a concise university marks sheet containing ONLY Group/Student, Index Numbers, Total Marks, Remarks, and Evaluated Criteria:
+1. "targets": Array with one entry per target:
    - "targetName": exact matching targetName
-   - "academicNarrative": 2-3 polished formal sentences synthesizing the target's technical performance and grading rationale
-   - "strengths": 2 concise specific strengths
-   - "improvements": 2 concise actionable recommendations
-   - "memberContributionNote": 1 concise observation on individual/team commit distribution (or individual effort)
-   - "criterionRemarks": array of concise polished 1-sentence remarks matching the EXACT order and length of that target's criteria array.
+   - "academicNarrative": 1-2 crisp formal sentences summarizing the group/student's overall evaluation remark based strictly on their criterion marks and summary (no fluff, no markdown)
+   - "criterionRemarks": array of concise 1-sentence remarks matching the EXACT order and length of that target's criteria array.
+2. "executiveOverview": 1-2 sentence brief note.
+3. "cohortInsights": []
+4. "moderationNote": "Evaluated criteria and marks verified."
 
 RULES:
 - Output ONLY strict valid JSON. No markdown, no code fences, no extra prose.
 - Use plain ASCII punctuation only (no emojis, no bullet characters).
-- Never invent code features or scores not supported by the input.
+- Never invent scores or details not present in the input.
 
 JSON SCHEMA:
 {
   "executiveOverview": "string",
-  "cohortInsights": ["string", "string", "string"],
+  "cohortInsights": [],
   "moderationNote": "string",
   "targets": [
     {
       "targetName": "string",
       "academicNarrative": "string",
-      "strengths": ["string", "string"],
-      "improvements": ["string", "string"],
-      "memberContributionNote": "string",
       "criterionRemarks": ["string"]
     }
   ]
