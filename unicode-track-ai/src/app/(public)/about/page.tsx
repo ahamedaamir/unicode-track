@@ -1,6 +1,7 @@
 import React from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { UniCodeTrackLogo } from "@/components/layout/UniCodeTrackLogo";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { 
@@ -46,10 +47,15 @@ export default function AboutPage() {
       <main className="flex-1">
         {/* Header Section */}
         <section className="py-16 sm:py-24 bg-card border-b border-border">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
-            <Badge variant="teal" size="md">
-              About UniCodeTrack AI
-            </Badge>
+          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5">
+            <div className="flex justify-center">
+              <UniCodeTrackLogo size="lg" showTagline />
+            </div>
+            <div>
+              <Badge variant="teal" size="md">
+                About UniCodeTrack AI
+              </Badge>
+            </div>
             <h1 className="text-3xl sm:text-5xl font-extrabold text-foreground tracking-tight">
               Bridging Classroom Projects and Hackathon Competitions
             </h1>

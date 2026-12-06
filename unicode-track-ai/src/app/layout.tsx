@@ -15,6 +15,11 @@ export const metadata: Metadata = {
     "milestone tracking",
   ],
   authors: [{ name: "UniCodeTrack Team" }],
+  icons: {
+    icon: "/icon.svg",
+    shortcut: "/icon.svg",
+    apple: "/unicodetrack-logo.png",
+  },
 };
 
 export const viewport: Viewport = {

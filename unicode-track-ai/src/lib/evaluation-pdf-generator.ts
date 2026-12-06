@@ -133,13 +133,44 @@ export function renderEvaluationMarksPdf(
   // ============================================================================
   // 1. CLEAN HEADER BANNER
   // ============================================================================
-  const titleLines = doc.splitTextToSize(pdfSafeText(input.projectTitle), contentW - 14);
+  const titleLines = doc.splitTextToSize(pdfSafeText(input.projectTitle), contentW - 52);
   const bannerHeight = 25 + Math.max(0, titleLines.length - 1) * 5.5;
 
-  doc.setFillColor(15, 23, 42);
+  doc.setFillColor(13, 20, 36);
   doc.roundedRect(margin, y, contentW, bannerHeight, 2.5, 2.5, "F");
   doc.setFillColor(20, 184, 166);
   doc.rect(margin, y, 3, bannerHeight, "F");
+
+  // Draw UniCodeTrack vector mark on top-right of banner
+  const iconBoxX = margin + contentW - 36;
+  const iconBoxY = y + 4.5;
+  const iconS = 9;
+  doc.setFillColor(20, 29, 49);
+  doc.setDrawColor(51, 65, 85);
+  doc.roundedRect(iconBoxX, iconBoxY, iconS, iconS, 2, 2, "FD");
+  doc.setDrawColor(255, 255, 255);
+  doc.setLineWidth(0.55);
+  doc.line(iconBoxX + 3.1, iconBoxY + 2.8, iconBoxX + 1.8, iconBoxY + 4.5);
+  doc.line(iconBoxX + 1.8, iconBoxY + 4.5, iconBoxX + 3.1, iconBoxY + 6.2);
+  doc.line(iconBoxX + 5.9, iconBoxY + 2.8, iconBoxX + 7.2, iconBoxY + 4.5);
+  doc.line(iconBoxX + 7.2, iconBoxY + 4.5, iconBoxX + 5.9, iconBoxY + 6.2);
+  doc.setDrawColor(115, 130, 246);
+  doc.line(iconBoxX + 3.7, iconBoxY + 6.1, iconBoxX + 5.3, iconBoxY + 2.9);
+  doc.setFillColor(115, 130, 246);
+  doc.circle(iconBoxX + 3.7, iconBoxY + 6.1, 0.45, "F");
+  doc.circle(iconBoxX + 4.5, iconBoxY + 4.5, 0.45, "F");
+  doc.setFillColor(255, 255, 255);
+  doc.circle(iconBoxX + 5.3, iconBoxY + 2.9, 0.5, "F");
+  doc.setLineWidth(0.2);
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.2);
+  doc.setTextColor(255, 255, 255);
+  doc.text("UniCodeTrack", iconBoxX + iconS + 2, iconBoxY + 4.2);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(5);
+  doc.setTextColor(148, 163, 184);
+  doc.text("BUILD . TRACK . EVALUATE", iconBoxX + iconS + 2, iconBoxY + 7.2);
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.5);
