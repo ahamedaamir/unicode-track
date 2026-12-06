@@ -143,6 +143,7 @@ interface AdminDataContextType {
   ) => { success: boolean };
   approveEvaluation: (evaluationId: string, lecturerComments?: string) => { success: boolean };
   publishEvaluation: (evaluationId: string) => { success: boolean };
+  finalizeProjectEvaluations: (projectId: string, finalizedEvaluations: ProjectEvaluation[]) => void;
 
   // ER Diagram & Database Evaluation
   erSubmissions: ERDiagramSubmission[];
@@ -542,6 +543,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
               finishAt: p.finish_at || p.deadline,
               deadline: p.deadline,
               status: p.status || "Draft",
+              isPast: Boolean(p.is_past),
               lecturerId: p.lecturer_id,
               lecturerName: p.lecturer_name,
               requirements: p.requirements,
@@ -627,6 +629,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
                   totalCommits: g.total_commits || existing?.totalCommits || savedRepoBackup?.totalCommits || 0,
                   progress: g.progress || existing?.progress || 0,
                   status: g.status || existing?.status || "active",
+                  evaluationStatus: g.lecturer_evaluation_status || existing?.evaluationStatus,
                   evaluationScore: g.evaluation_score ?? existing?.evaluationScore,
                   members: mergedMembers,
                   branches: existing?.branches,
@@ -690,6 +693,10 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
                 status: a.status || existing?.status || "active",
                 progress: a.progress || existing?.progress || 0,
                 proposalStatus: a.proposal_status || existing?.proposalStatus || "not_submitted",
+                evaluationStatus:
+                  (a.status === "completed" && a.evaluation_score != null ? "published" : undefined) ||
+                  existing?.evaluationStatus,
+                evaluationScore: a.evaluation_score ?? existing?.evaluationScore,
                 createdAt: a.created_at || existing?.createdAt || new Date().toISOString(),
               } as any;
             });
@@ -773,6 +780,27 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
                 });
               }
               return Array.from(map.values());
+            });
+          }
+
+          if (data.success && Array.isArray(data.evaluations) && data.evaluations.length > 0) {
+            setEvaluations((prev) => {
+              const map = new Map<string, ProjectEvaluation>();
+              for (const ev of prev) {
+                map.set(`${ev.projectId}::${ev.groupId}::${ev.version || 1}`, ev);
+              }
+              for (const dbEv of data.evaluations as ProjectEvaluation[]) {
+                const key = `${dbEv.projectId}::${dbEv.groupId}::${dbEv.version || 1}`;
+                const existing = map.get(key);
+                if (!existing || dbEv.status === "published" || (dbEv.updatedAt && (!existing.updatedAt || dbEv.updatedAt >= existing.updatedAt))) {
+                  map.set(key, dbEv);
+                }
+              }
+              const merged = Array.from(map.values());
+              try {
+                localStorage.setItem("unicodetrack_evaluations_store", JSON.stringify(merged));
+              } catch { }
+              return merged;
             });
           }
         })
@@ -2909,6 +2937,20 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
     } catch { }
 
     if (evaluation.groupId) {
+      const updatedAssignments = studentAssignments.map((a) => {
+        if (a.projectId === evaluation.projectId && (a.id === evaluation.groupId || groups.some((g) => g.id === evaluation.groupId && g.workspaceId === a.workspaceId))) {
+          return {
+            ...a,
+            evaluationStatus: evaluation.status,
+            latestEvaluationId: evaluation.id,
+            evaluationScore: evaluation.totalScore,
+            progress: evaluation.status === "published" ? 100 : a.progress,
+          };
+        }
+        return a;
+      });
+      setStudentAssignments(updatedAssignments);
+
       fetch("/api/projects", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -2917,6 +2959,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
           groupId: evaluation.groupId,
           evaluationScore: evaluation.totalScore,
           evaluationStatus: evaluation.status,
+          evaluation,
         }),
       }).catch(() => {});
     }
@@ -3017,6 +3060,93 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
 
     showToast(`Official marks published! Group members can now view feedback in workspace.`, "success");
     return { success: true };
+  };
+
+  const finalizeProjectEvaluations = (projectId: string, finalizedEvaluations: ProjectEvaluation[]) => {
+    const evalMap = new Map<string, ProjectEvaluation>();
+    for (const ev of evaluations) {
+      evalMap.set(`${ev.projectId}::${ev.groupId}::${ev.version || 1}`, ev);
+    }
+    for (const ev of finalizedEvaluations) {
+      evalMap.set(`${ev.projectId}::${ev.groupId}::${ev.version || 1}`, {
+        ...ev,
+        status: "published",
+      });
+    }
+    const nextEvaluations = Array.from(evalMap.values());
+    setEvaluations(nextEvaluations);
+    try {
+      localStorage.setItem("unicodetrack_evaluations_store", JSON.stringify(nextEvaluations));
+    } catch { }
+
+    const scoreByGroupId = new Map<string, ProjectEvaluation>(
+      finalizedEvaluations.map((ev) => [ev.groupId, ev])
+    );
+
+    const updatedGroups = groups.map((g) => {
+      const matched = scoreByGroupId.get(g.id);
+      if (g.projectId === projectId && matched) {
+        return {
+          ...g,
+          evaluationStatus: "published" as const,
+          latestEvaluationId: matched.id,
+          evaluationScore: matched.totalScore,
+          status: "completed" as const,
+          progress: 100,
+        };
+      }
+      return g;
+    });
+    setGroups(updatedGroups);
+
+    const updatedAssignments = studentAssignments.map((a) => {
+      if (a.projectId !== projectId) return a;
+      const mirrorGroup = updatedGroups.find((g) => g.projectId === projectId && g.workspaceId === a.workspaceId);
+      const matched = scoreByGroupId.get(a.id) || (mirrorGroup ? scoreByGroupId.get(mirrorGroup.id) : undefined);
+      if (matched) {
+        return {
+          ...a,
+          evaluationStatus: "published" as const,
+          latestEvaluationId: matched.id,
+          evaluationScore: matched.totalScore,
+          status: "completed" as const,
+          progress: 100,
+        };
+      }
+      return a;
+    });
+    setStudentAssignments(updatedAssignments);
+    try {
+      localStorage.setItem("unicodetrack_student_assignments_v1", JSON.stringify(updatedAssignments));
+    } catch { }
+
+    const updatedProjects: Project[] = masterProjects.map((p) =>
+      p.id === projectId ? { ...p, status: "Archived", isPast: true } : p
+    );
+    setMasterProjects(updatedProjects);
+    const finalizedProj = masterProjects.find((p) => p.id === projectId);
+    const updatedActs = addActivity(
+      "finalized project marks and moved to Past projects",
+      finalizedProj?.title || projectId,
+      "project"
+    );
+    persist(
+      masterDepartments,
+      masterCourses,
+      masterLecturers,
+      masterStudents,
+      updatedActs,
+      updatedProjects,
+      updatedGroups
+    );
+
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        const bc = new BroadcastChannel("unicodetrack_projects_channel");
+        bc.postMessage({ type: "projects_updated", projectId });
+        bc.close();
+      } catch { }
+    }
   };
 
   // ER Diagram & Database Methods
@@ -3217,6 +3347,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
         updateEvaluationCriterionScore,
         approveEvaluation,
         publishEvaluation,
+        finalizeProjectEvaluations,
         erSubmissions,
         getERSubmissionForGroup,
         submitERDiagram,

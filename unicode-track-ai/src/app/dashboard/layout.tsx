@@ -10,7 +10,8 @@ import {
   StudentNotificationBell,
   StudentLiveNotificationToast,
 } from "@/components/dashboard/StudentNotificationCenter";
-import { CheckCircle2, AlertCircle, Info, X, Menu, Code2 } from "lucide-react";
+import { UniCodeTrackLogo } from "@/components/layout/UniCodeTrackLogo";
+import { CheckCircle2, AlertCircle, Info, X, Menu } from "lucide-react";
 
 // Client-only dynamic imports to eliminate SSR hydration mismatch across differing user roles
 const AdminSidebar = dynamic(
@@ -181,14 +182,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <Link href="/dashboard" className="flex items-center gap-2">
-              <div className="flex items-center justify-center w-7 h-7 rounded-[8px] bg-accent-soft border border-accent-border text-accent">
-                <Code2 className="w-4 h-4 text-accent" />
-              </div>
-              <span className="text-sm font-bold text-foreground tracking-tight">UniCodeTrack</span>
-              <span className="text-[9px] font-semibold px-1 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border">
-                AI
-              </span>
+            <Link href="/dashboard" className="flex items-center">
+              <UniCodeTrackLogo size="sm" showTagline={false} />
             </Link>
           </div>
 

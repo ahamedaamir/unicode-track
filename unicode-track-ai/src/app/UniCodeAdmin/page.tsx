@@ -39,6 +39,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { ModeToggle } from "@/components/layout/ModeToggle";
+import { UniCodeTrackIcon } from "@/components/layout/UniCodeTrackLogo";
 
 interface UniversitySummary {
   id: string;
@@ -482,8 +483,8 @@ export default function UniCodeAdminPage() {
 
           {/* Header */}
           <div className="text-center space-y-2">
-            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-accent-soft border border-accent-border text-accent mb-2 shadow-inner">
-              <ShieldAlert className="w-7 h-7 text-accent" />
+            <div className="inline-flex items-center justify-center mb-2">
+              <UniCodeTrackIcon className="w-14 h-14" />
             </div>
             <div className="flex items-center justify-center gap-2">
               <h1 className="text-xl font-bold tracking-tight text-foreground">
@@ -589,12 +590,7 @@ export default function UniCodeAdminPage() {
       <header className="sticky top-0 z-40 bg-card/95 backdrop-blur-md border-b border-border px-4 sm:px-8 py-3.5">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="relative flex items-center justify-center w-10 h-10 rounded-[12px] bg-accent-soft border border-accent-border text-accent shrink-0">
-              <ShieldAlert className="w-5 h-5 text-accent" />
-              <div className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-500 flex items-center justify-center ring-2 ring-background">
-                <Sparkles className="w-2 h-2 text-background" />
-              </div>
-            </div>
+            <UniCodeTrackIcon className="w-10 h-10" />
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-base font-bold text-foreground tracking-tight">

@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Code2, Sparkles, ArrowRight, Mail } from "lucide-react";
+import { UniCodeTrackLogo } from "@/components/layout/UniCodeTrackLogo";
+import { ArrowRight, Mail } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
 export default function ResetPasswordPage() {
@@ -17,21 +18,8 @@ export default function ResetPasswordPage() {
   return (
     <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8 text-foreground font-sans">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <Link href="/" className="inline-flex items-center gap-2.5">
-          <div className="relative flex items-center justify-center w-10 h-10 rounded-[10px] bg-card border border-border text-foreground">
-            <Code2 className="w-5 h-5 text-accent" />
-            <div className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-accent flex items-center justify-center ring-2 ring-background">
-              <Sparkles className="w-2 h-2 text-background" />
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-xl font-bold tracking-tight text-foreground">
-              UniCodeTrack
-            </span>
-            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-accent/10 text-accent border border-accent/20">
-              AI
-            </span>
-          </div>
+        <Link href="/" className="inline-flex items-center">
+          <UniCodeTrackLogo size="lg" showTagline />
         </Link>
         <h2 className="mt-4 text-2xl font-bold text-foreground tracking-tight">
           Reset Your Password

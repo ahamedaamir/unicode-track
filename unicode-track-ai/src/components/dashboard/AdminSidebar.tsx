@@ -3,9 +3,8 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { UniCodeTrackLogo } from "@/components/layout/UniCodeTrackLogo";
 import {
-  Code2,
-  Sparkles,
   LayoutDashboard,
   Building2,
   BookOpen,
@@ -254,31 +253,21 @@ export function AdminSidebar({
       <div className="flex items-center justify-between h-16 px-4 border-b border-border">
         <Link
           href="/dashboard"
-          className="flex items-center gap-2.5 overflow-hidden focus:outline-none"
+          className="flex items-center overflow-hidden focus:outline-none"
         >
-          <div className="relative flex items-center justify-center w-9 h-9 rounded-[10px] bg-accent-soft border border-accent-border text-accent shrink-0">
-            <Code2 className="w-5 h-5 text-accent" />
-            <div className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-accent flex items-center justify-center ring-2 ring-background">
-              <Sparkles className="w-1.5 h-1.5 text-background" />
-            </div>
-          </div>
-          {(!collapsed || mobileOpen) && (
-            <div className="flex flex-col leading-tight">
-              <div className="flex items-center gap-1.5">
-                <span className="text-base font-bold text-foreground tracking-tight">
-                  UniCodeTrack
-                </span>
-                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border">
-                  AI
-                </span>
-              </div>
-              <span suppressHydrationWarning className="text-[10px] text-muted-foreground tracking-wide font-medium">
-                {mounted
-                  ? (isStudent ? "Student Workspace" : isLecturer ? "Lecturer Dashboard" : "Admin Workspace")
-                  : "Workspace"}
-              </span>
-            </div>
-          )}
+          <UniCodeTrackLogo
+            size="sm"
+            collapsed={collapsed && !mobileOpen}
+            subtitle={
+              mounted
+                ? isStudent
+                  ? "Student Workspace"
+                  : isLecturer
+                  ? "Lecturer Dashboard"
+                  : "Admin Workspace"
+                : "Workspace"
+            }
+          />
         </Link>
 
         {/* Mobile close button */}

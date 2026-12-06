@@ -106,6 +106,7 @@ export interface Project {
   summarySinhala?: string;
   summaryTamil?: string;
   status: "Draft" | "Published" | "Archived";
+  isPast?: boolean;
   lecturerId?: string;
   lecturerName?: string;
   groupCount?: number;

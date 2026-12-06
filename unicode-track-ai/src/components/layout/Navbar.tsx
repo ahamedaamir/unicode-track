@@ -4,12 +4,11 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { ModeToggle } from "@/components/layout/ModeToggle";
+import { UniCodeTrackLogo } from "@/components/layout/UniCodeTrackLogo";
 import { 
-  Sparkles, 
   Menu, 
   X, 
-  ArrowRight,
-  Code2
+  ArrowRight
 } from "lucide-react";
 
 export function Navbar() {
@@ -48,27 +47,13 @@ export function Navbar() {
           {/* Left: Brand Logo & Name */}
           <Link
             href="/"
-            className="flex items-center gap-2.5 group focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg p-1"
+            className="flex items-center group focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg p-1"
           >
-            <div className="relative flex items-center justify-center w-10 h-10 rounded-[10px] bg-card border border-border text-foreground shadow-sm group-hover:scale-105 transition-transform">
-              <Code2 className="w-5 h-5 text-accent" />
-              <div className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-accent flex items-center justify-center ring-2 ring-background">
-                <Sparkles className="w-2 h-2 text-background" />
-              </div>
-            </div>
-            <div className="flex flex-col">
-              <div className="flex items-center gap-1.5">
-                <span className="text-lg font-bold tracking-tight text-foreground">
-                  UniCodeTrack
-                </span>
-                <span className="text-xs font-semibold px-1.5 py-0.5 rounded-full bg-accent/10 text-accent border border-accent/20">
-                  AI
-                </span>
-              </div>
-              <span className="text-[10px] tracking-wide text-muted-foreground font-medium hidden sm:block">
-                Academic & Hackathon Platform
-              </span>
-            </div>
+            <UniCodeTrackLogo
+              size="md"
+              showTagline
+              className="group-hover:opacity-95 transition-opacity"
+            />
           </Link>
 
           {/* Center: Navigation Links (Desktop) */}

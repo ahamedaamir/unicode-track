@@ -118,7 +118,7 @@ interface EvaluationProject {
   description?: string;
   g: number; // 1 = group project, 0 = personal/individual project
   tg: string[]; // targets: group names or student index numbers
-  fin: number; // 0 = not finalized (in New evaluation), 1 = finalized (in Finished)
+  fin: number; // 0 = not finalized (in New evaluation), 1 = finalized (in Past projects)
   targetsData: Record<string, GroupTargetData>;
   reqs: RequirementItem[];
   res: Record<string, TargetResult>;
@@ -267,6 +267,7 @@ export default function EvaluationsAndMarksPage() {
     evaluations: adminEvaluations,
     activeRole,
     saveEvaluation,
+    finalizeProjectEvaluations,
     showToast,
   } = useAdminData();
   const [mounted, setMounted] = useState(false);
@@ -282,6 +283,7 @@ export default function EvaluationsAndMarksPage() {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedTarget, setSelectedTarget] = useState<string | null>(null);
   const [isFinalizeView, setIsFinalizeView] = useState<boolean>(false);
+  const [isFinalizing, setIsFinalizing] = useState<boolean>(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState<boolean>(false);
   const [pdfGeneratingTarget, setPdfGeneratingTarget] = useState<string | null>(null);
 
@@ -585,13 +587,32 @@ export default function EvaluationsAndMarksPage() {
 
         // Hydrate saved evaluations if not yet in prevProj.res
         const mergedRes: Record<string, TargetResult> = { ...(prevProj?.res || {}) };
+        let publishedTargetsCount = 0;
+
         for (const tName of targetNames) {
+          const tMeta = targetsData[tName];
+          const savedEval = adminEvaluations?.find(
+            (ev) => ev.projectId === p.id && ev.groupId === tMeta.groupId
+          );
+          const matchingGroup = projGroups.find((g) => g.id === tMeta.groupId);
+          const matchingAssignment = !isGroupProj
+            ? projAssignments.find(
+                (a) => a.id === tMeta.groupId || a.workspaceId === matchingGroup?.workspaceId
+              )
+            : undefined;
+
+          const isTargetPublished =
+            savedEval?.status === "published" ||
+            matchingGroup?.evaluationStatus === "published" ||
+            matchingAssignment?.evaluationStatus === "published" ||
+            (matchingAssignment?.status === "completed" && matchingAssignment?.evaluationScore != null);
+
+          if (isTargetPublished) {
+            publishedTargetsCount += 1;
+          }
+
           if (!mergedRes[tName]) {
-            const tMeta = targetsData[tName];
-            const savedEval = adminEvaluations?.find(
-              (ev) => ev.projectId === p.id && ev.groupId === tMeta.groupId
-            );
-            if (savedEval) {
+            if (savedEval && savedEval.criterionScores && savedEval.criterionScores.length > 0) {
               mergedRes[tName] = {
                 m: activeReqs.map((r, i) => {
                   const crit =
@@ -608,10 +629,36 @@ export default function EvaluationsAndMarksPage() {
                   return crit?.explanation || "";
                 }),
                 sum: savedEval.lecturerComments || savedEval.summary || "",
+                modelUsed: savedEval.aiModel,
+              };
+            } else if (tMeta.evaluationScore != null && isTargetPublished) {
+              const totalMax = activeReqs.reduce((s, r) => s + (Number(r.m) || 0), 0) || 100;
+              const ratio = totalMax > 0 ? Number(tMeta.evaluationScore) / totalMax : 0;
+              let allocated = 0;
+              const distributed = activeReqs.map((r, idx) => {
+                if (idx === activeReqs.length - 1) {
+                  return Math.max(0, Math.min(r.m, Math.round(Number(tMeta.evaluationScore) - allocated)));
+                }
+                const part = Math.max(0, Math.min(r.m, Math.round(r.m * ratio)));
+                allocated += part;
+                return part;
+              });
+              mergedRes[tName] = {
+                m: distributed,
+                ev: activeReqs.map(() => "Finalized evaluation marks stored in database."),
+                sum: savedEval?.lecturerComments || savedEval?.summary || "Finalized evaluation.",
               };
             }
           }
         }
+
+        const allTargetsPublished = targetNames.length > 0 && publishedTargetsCount === targetNames.length;
+        const allTargetsEvaluated = targetNames.length > 0 && targetNames.every((t) => Boolean(mergedRes[t]));
+        const isDbFinalized =
+          allTargetsPublished ||
+          (p.status as string) === "Completed" ||
+          (p.status as string) === "Evaluated" ||
+          (Boolean(p.isPast) && (targetNames.length === 0 || allTargetsEvaluated));
 
         return {
           id: p.id,
@@ -622,13 +669,7 @@ export default function EvaluationsAndMarksPage() {
           description: p.description,
           g: isGroupProj ? 1 : 0,
           tg: targetNames.length > 0 ? targetNames : ["Group 1"],
-          fin:
-            prevProj?.fin ??
-            ((p.status as string) === "Completed" ||
-            (p.status as string) === "Evaluated" ||
-            (p.status as string) === "Archived"
-              ? 1
-              : 0),
+          fin: isDbFinalized ? 1 : prevProj?.fin ?? 0,
           targetsData,
           reqs: activeReqs,
           res: mergedRes,
@@ -1537,55 +1578,118 @@ export default function EvaluationsAndMarksPage() {
     }
   };
 
+  // Helper to sync current target evaluation marks/summary to AdminDataContext & DB
+  const syncTargetResultToStore = (
+    project: EvaluationProject,
+    targetName: string,
+    updatedRes: TargetResult
+  ) => {
+    const targetData = project.targetsData[targetName];
+    if (!targetData) return;
+    const totalScore = Math.round(
+      project.reqs.reduce((sum, req, idx) => {
+        const mark = Number(updatedRes.m?.[idx] ?? 0);
+        return sum + Math.max(0, Math.min(req.m, Number.isFinite(mark) ? mark : 0));
+      }, 0) * 10
+    ) / 10;
+    const totalMax = project.reqs.reduce((a, r) => a + (Number(r.m) || 0), 0) || 100;
+    const nowIso = new Date().toISOString();
+    const existingEval = adminEvaluations?.find(
+      (ev) => ev.projectId === project.sourceProjectId && ev.groupId === targetData.groupId
+    );
+
+    saveEvaluation({
+      id: existingEval?.id || `eval-${project.sourceProjectId}-${targetData.groupId}`,
+      projectId: project.sourceProjectId,
+      groupId: targetData.groupId,
+      groupName: targetName,
+      rubricId: existingEval?.rubricId || `rubric-${project.sourceProjectId}`,
+      version: existingEval?.version || 1,
+      commitSha: targetData.commits?.[0]?.shortHash || targetData.commits?.[0]?.hash || existingEval?.commitSha || "HEAD",
+      repoUrl: targetData.repoUrl || "",
+      status: "in_review",
+      totalScore,
+      maxScore: totalMax,
+      percentage: totalMax > 0 ? Math.round((totalScore / totalMax) * 100) : 0,
+      aiModel: updatedRes.modelUsed || existingEval?.aiModel || "gemini-3.5-flash-lite",
+      summary: updatedRes.sum || "",
+      lecturerComments: updatedRes.sum || "",
+      criterionScores: project.reqs.map((r, i) => {
+        const finalMark = Math.max(0, Math.min(r.m, Number(updatedRes.m?.[i] ?? 0) || 0));
+        const prevCrit = existingEval?.criterionScores?.[i];
+        return {
+          id: prevCrit?.id || `cs-${targetData.groupId}-${i}`,
+          criterionId: prevCrit?.criterionId || `req-${i}`,
+          criterionName: r.t,
+          maxMarks: r.m,
+          aiScore: prevCrit?.aiScore ?? finalMark,
+          lecturerScore: finalMark,
+          finalScore: finalMark,
+          percentage: r.m > 0 ? Math.round((finalMark / r.m) * 100) : 0,
+          explanation: updatedRes.ev?.[i] || prevCrit?.explanation || "",
+          evidence: prevCrit?.evidence || [],
+          suggestions: prevCrit?.suggestions || [],
+        };
+      }),
+      requirementsCoverage: existingEval?.requirementsCoverage || [],
+      generalSuggestions: existingEval?.generalSuggestions || [],
+      evaluatedAt: existingEval?.evaluatedAt || nowIso,
+      createdAt: existingEval?.createdAt || nowIso,
+      updatedAt: nowIso,
+    });
+  };
+
   // --------------------------------------------------------------------------
   // LIVE SCORE EDITING: LECTURER OVERRIDE OF SPECIFIC CRITERION MARK
   // --------------------------------------------------------------------------
   const handleUpdateTargetScore = (criterionIdx: number, val: number) => {
     if (!currentProject || !selectedTarget || currentProject.fin) return;
+    const maxAllowed = currentProject.reqs[criterionIdx]?.m ?? 100;
+    const bounded = Math.max(0, Math.min(maxAllowed, Number.isFinite(val) ? val : 0));
+    const existingRes = currentProject.res[selectedTarget];
+    if (!existingRes) return;
+    const updatedMarks = [...existingRes.m];
+    updatedMarks[criterionIdx] = bounded;
+    const nextRes: TargetResult = { ...existingRes, m: updatedMarks };
+
     setProjectsList((prev) =>
       prev.map((p) => {
         if (p.id === currentProject.id) {
-          const existingRes = p.res[selectedTarget];
-          if (!existingRes) return p;
-          const updatedMarks = [...existingRes.m];
-          updatedMarks[criterionIdx] = val;
           return {
             ...p,
             res: {
               ...p.res,
-              [selectedTarget]: {
-                ...existingRes,
-                m: updatedMarks,
-              },
+              [selectedTarget]: nextRes,
             },
           };
         }
         return p;
       })
     );
+    syncTargetResultToStore(currentProject, selectedTarget, nextRes);
   };
 
   const handleUpdateTargetSummary = (newSummary: string) => {
     if (!currentProject || !selectedTarget || currentProject.fin) return;
+    const existingRes = currentProject.res[selectedTarget];
+    if (!existingRes) return;
+    const nextRes: TargetResult = { ...existingRes, sum: newSummary };
+
     setProjectsList((prev) =>
       prev.map((p) => {
         if (p.id === currentProject.id) {
-          const existingRes = p.res[selectedTarget];
-          if (!existingRes) return p;
           return {
             ...p,
             res: {
               ...p.res,
-              [selectedTarget]: {
-                ...existingRes,
-                sum: newSummary,
-              },
+              [selectedTarget]: nextRes,
             },
           };
         }
         return p;
       })
     );
+    syncTargetResultToStore(currentProject, selectedTarget, nextRes);
   };
 
   // --------------------------------------------------------------------------
@@ -1790,29 +1894,119 @@ export default function EvaluationsAndMarksPage() {
   };
 
   // --------------------------------------------------------------------------
-  // FINALIZE PROJECT: DOWNLOAD PDF & MOVE TO FINISHED TAB
+  // FINALIZE PROJECT: SAVE ALL GROUP MARKS TO DB, DOWNLOAD PDF & MOVE TO PAST PROJECTS
   // --------------------------------------------------------------------------
   const handleFinalizeProject = async (project: EvaluationProject) => {
-    await generateAndDownloadPdf(project, undefined, true);
+    if (isFinalizing) return;
 
-    // Update project state to fin = 1 (Finished)
-    setProjectsList((prev) =>
-      prev.map((p) => {
-        if (p.id === project.id) {
-          return { ...p, fin: 1 };
+    const unevaluated = project.tg.filter((t) => !project.res[t]);
+    if (unevaluated.length > 0) {
+      showToast(
+        `Please evaluate all ${project.g ? "groups" : "students"} before finalizing (${unevaluated.length} remaining).`,
+        "error"
+      );
+      return;
+    }
+
+    setIsFinalizing(true);
+    try {
+      const evaluationsPayload = project.tg.map((targetName, idx) => {
+        const res = project.res[targetName];
+        const meta = project.targetsData[targetName];
+        const matchingGroup = adminGroups.find(
+          (g) => g.projectId === project.sourceProjectId && g.id === meta?.groupId
+        );
+        const existingEval = adminEvaluations?.find(
+          (ev) => ev.projectId === project.sourceProjectId && ev.groupId === meta?.groupId
+        );
+        const nowIso = new Date().toISOString();
+
+        return {
+          id: existingEval?.id,
+          groupId: meta?.groupId || targetName,
+          groupNumber: project.g ? matchingGroup?.groupNumber ?? idx + 1 : idx + 1,
+          groupName: targetName,
+          targetName,
+          rubricId: existingEval?.rubricId || `rubric-${project.sourceProjectId}`,
+          rubricTitle: existingEval?.rubricTitle || `${project.t} Rubric`,
+          version: existingEval?.version || 1,
+          commitSha:
+            meta?.commits?.[0]?.shortHash ||
+            meta?.commits?.[0]?.hash ||
+            existingEval?.commitSha ||
+            "HEAD",
+          repoUrl: meta?.repoUrl || "",
+          aiModel: res?.modelUsed || existingEval?.aiModel || "gemini-3.5-flash-lite",
+          summary: res?.sum || "",
+          lecturerComments: res?.sum || "",
+          requirementsCoverage: existingEval?.requirementsCoverage || [],
+          generalSuggestions: existingEval?.generalSuggestions || [],
+          evaluatedAt: existingEval?.evaluatedAt || nowIso,
+          criterionScores: project.reqs.map((r, i) => {
+            const mark = Math.max(0, Math.min(r.m, Number(res?.m?.[i] ?? 0) || 0));
+            const prevCrit = existingEval?.criterionScores?.[i];
+            return {
+              id: prevCrit?.id,
+              criterionId: prevCrit?.criterionId || `req-${i}`,
+              criterionName: r.t,
+              maxMarks: r.m,
+              aiScore: prevCrit?.aiScore ?? mark,
+              lecturerScore: mark,
+              finalScore: mark,
+              explanation: res?.ev?.[i] || prevCrit?.explanation || "",
+              evidence: prevCrit?.evidence || [],
+              suggestions: prevCrit?.suggestions || [],
+            };
+          }),
+        };
+      });
+
+      const response = await fetch(
+        `/api/projects/${encodeURIComponent(project.sourceProjectId)}/finalize`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            projectTitle: project.t,
+            isGroupProject: Boolean(project.g),
+            evaluations: evaluationsPayload,
+          }),
         }
-        return p;
-      })
-    );
+      );
 
-    navigateTo({
-      b: null,
-      c: null,
-      pid: null,
-      tgt: null,
-      fin: false,
-      toast: `Finalized "${project.t}". Structured marks PDF downloaded and project moved to Finished!`,
-    });
+      const json = await response.json();
+      if (!response.ok || !json?.success) {
+        throw new Error(json?.error || "Failed to store finalized marks in database.");
+      }
+
+      if (Array.isArray(json.evaluations)) {
+        finalizeProjectEvaluations(project.sourceProjectId, json.evaluations);
+      }
+
+      // Download official marks PDF
+      await generateAndDownloadPdf(project, undefined, true);
+
+      // Update local page state to fin = 1 (Past projects)
+      setProjectsList((prev) =>
+        prev.map((p) => (p.id === project.id ? { ...p, fin: 1 } : p))
+      );
+
+      const targetNoun = project.g ? "groups" : "students";
+      navigateTo({
+        tab: "fin",
+        b: null,
+        c: null,
+        pid: null,
+        tgt: null,
+        fin: false,
+        toast: `Finalized "${project.t}". All ${targetNoun} marks saved to database and moved to Past projects!`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to finalize project marks.";
+      showToast(msg, "error");
+    } finally {
+      setIsFinalizing(false);
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -1831,7 +2025,7 @@ export default function EvaluationsAndMarksPage() {
           Only batches with projects whose duration has ended are available.
         </p>
 
-        {/* Tab Selector: New evaluation vs Finished */}
+        {/* Tab Selector: New evaluation vs Past projects */}
         <div className="seg mb-4">
           <button
             className={tab === "new" ? "on" : ""}
@@ -1843,7 +2037,7 @@ export default function EvaluationsAndMarksPage() {
             className={tab === "fin" ? "on" : ""}
             onClick={() => navigateTo({ tab: "fin", b: null, c: null, pid: null, tgt: null })}
           >
-            Finished
+            Past projects
           </button>
         </div>
 
@@ -1866,8 +2060,10 @@ export default function EvaluationsAndMarksPage() {
                 <b>Batch {b}</b>
                 <span>
                   {isAvailable
-                    ? `${count} ${tab === "new" ? "to evaluate" : "finished"}`
-                    : "No ended projects"}
+                    ? `${count} ${tab === "new" ? "to evaluate" : count === 1 ? "past project" : "past projects"}`
+                    : tab === "new"
+                    ? "No ended projects"
+                    : "No past projects"}
                 </span>
               </div>
             );
@@ -1964,7 +2160,7 @@ export default function EvaluationsAndMarksPage() {
                 <br />
                 <span className={`proj-tag ${p.fin ? "ok" : isCompleted ? "ok" : "no"}`}>
                   {p.fin
-                    ? "Finished"
+                    ? "Past project"
                     : `${evaluatedCount} of ${p.tg.length} evaluated`}
                 </span>
               </div>
@@ -3140,11 +3336,13 @@ export default function EvaluationsAndMarksPage() {
             </button>
             <button
               className="proj-btn p text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
-              disabled={isGeneratingPdf}
+              disabled={isGeneratingPdf || isFinalizing}
               onClick={() => void handleFinalizeProject(currentProject)}
             >
-              <Download className={`w-3.5 h-3.5 ${isGeneratingPdf ? "animate-bounce" : ""}`} />
-              {isGeneratingPdf && pdfGeneratingTarget === "__ALL__"
+              <Download className={`w-3.5 h-3.5 ${isGeneratingPdf || isFinalizing ? "animate-bounce" : ""}`} />
+              {isFinalizing && !(isGeneratingPdf && pdfGeneratingTarget === "__ALL__")
+                ? "Saving Marks to Database…"
+                : isGeneratingPdf && pdfGeneratingTarget === "__ALL__"
                 ? "Generating AI Marks PDF…"
                 : "Finalize & download PDF"}
             </button>

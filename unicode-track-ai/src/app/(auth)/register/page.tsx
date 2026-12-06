@@ -2,9 +2,8 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
+import { UniCodeTrackLogo } from "@/components/layout/UniCodeTrackLogo";
 import {
-  Code2,
-  Sparkles,
   ArrowRight,
   ArrowLeft,
   Check,
@@ -301,21 +300,8 @@ export default function UniversityAdminRegisterPage() {
       {/* Top Navbar Header */}
       <header className="border-b border-border bg-background/90 backdrop-blur-sm sticky top-0 z-30">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <Link href="/" className="inline-flex items-center gap-2.5">
-            <div className="relative flex items-center justify-center w-9 h-9 rounded-[10px] bg-card border border-border text-foreground">
-              <Code2 className="w-4 h-4 text-accent" />
-              <div className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-accent flex items-center justify-center ring-2 ring-background">
-                <Sparkles className="w-1.5 h-1.5 text-background" />
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-lg font-bold tracking-tight text-foreground">
-                UniCodeTrack
-              </span>
-              <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-accent/10 text-accent border border-accent/20">
-                AI
-              </span>
-            </div>
+          <Link href="/" className="inline-flex items-center">
+            <UniCodeTrackLogo size="sm" showTagline />
           </Link>
 
           <div className="flex items-center gap-2.5 text-xs">

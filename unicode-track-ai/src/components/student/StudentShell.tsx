@@ -24,8 +24,8 @@ import {
   X,
   LogOut,
   KeyRound,
-  Code2,
 } from "lucide-react";
+import { UniCodeTrackLogo } from "@/components/layout/UniCodeTrackLogo";
 import { cn } from "@/lib/utils";
 import { ModeToggle } from "@/components/layout/ModeToggle";
 import { useTheme } from "@/context/ThemeContext";
@@ -83,21 +83,9 @@ export function StudentShell({ children }: { children: React.ReactNode }) {
         <div className="h-16 px-4 border-b border-[var(--neutral-border)] flex items-center justify-between gap-2">
           <Link
             href="/dashboard/student"
-            className="flex items-center gap-2.5 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] rounded-lg"
+            className="flex items-center min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] rounded-lg"
           >
-            <div className="w-8 h-8 rounded-xl bg-[var(--primary)] text-white flex items-center justify-center shrink-0">
-              <Code2 className="w-4 h-4" aria-hidden="true" />
-            </div>
-            {!collapsed && (
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-sm font-semibold tracking-tight text-[var(--neutral-text)] truncate">
-                  UniCodeTrack
-                </span>
-                <span className="inline-flex items-center rounded-full bg-[var(--accent-soft)] border border-[var(--accent-border)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-foreground)]">
-                  AI
-                </span>
-              </div>
-            )}
+            <UniCodeTrackLogo size="sm" showTagline={false} collapsed={collapsed} />
           </Link>
 
           <button

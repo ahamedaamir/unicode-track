@@ -4,8 +4,10 @@ import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { saveStudentNotification } from "@/lib/notifications";
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/auth/session";
 import { uploadProjectSpecificationDataUrl } from "@/lib/supabase/project-specification";
+import { randomUUID } from "crypto";
 import { Project } from "@/types/admin";
 import { ProjectGroup, ProjectStudentAssignment } from "@/types/project";
+import { ProjectEvaluation } from "@/types/evaluation";
 
 function fallbackMemberEmail(member: { email?: string; studentId?: string; fullName?: string }, idx: number): string {
   if (member.email && member.email.trim()) return member.email.trim().toLowerCase();
@@ -356,9 +358,10 @@ export async function GET(req: NextRequest) {
         const assignmentCountsMap: Record<string, number> = {};
         let formattedGroups: ProjectGroup[] = [];
         let formattedAssignments: ProjectStudentAssignment[] = [];
+        let formattedEvaluations: ProjectEvaluation[] = [];
 
         if (projectIds.length > 0) {
-          const [{ data: dbGroups }, { data: dbAssignments }] = await Promise.all([
+          const [{ data: dbGroups }, { data: dbAssignments }, { data: dbEvaluations }] = await Promise.all([
             supabase
               .from("project_groups")
               .select("*")
@@ -367,7 +370,68 @@ export async function GET(req: NextRequest) {
               .from("project_student_assignments")
               .select("*")
               .in("project_id", projectIds),
+            supabase
+              .from("project_evaluations")
+              .select("*")
+              .in("project_id", projectIds),
           ]);
+
+          const evalIds = (dbEvaluations || []).map((e: any) => e.id).filter(Boolean);
+          const criteriaByEval: Record<string, any[]> = {};
+          if (evalIds.length > 0) {
+            const { data: dbCriteria } = await supabase
+              .from("evaluation_criterion_scores")
+              .select("*")
+              .in("evaluation_id", evalIds);
+            for (const c of dbCriteria || []) {
+              if (!criteriaByEval[c.evaluation_id]) criteriaByEval[c.evaluation_id] = [];
+              criteriaByEval[c.evaluation_id].push({
+                id: c.id,
+                criterionId: c.criterion_id || c.id,
+                criterionName: c.criterion_name,
+                maxMarks: Number(c.max_marks) || 0,
+                aiScore: Number(c.ai_score) || 0,
+                lecturerScore: c.lecturer_score != null ? Number(c.lecturer_score) : Number(c.final_score) || 0,
+                finalScore: Number(c.final_score) || 0,
+                percentage: Number(c.percentage) || 0,
+                explanation: c.explanation || "",
+                evidence: Array.isArray(c.evidence) ? c.evidence : [],
+                suggestions: Array.isArray(c.suggestions) ? c.suggestions : [],
+              });
+            }
+          }
+
+          if (dbEvaluations && dbEvaluations.length > 0) {
+            formattedEvaluations = dbEvaluations.map((ev: any) => ({
+              id: ev.id,
+              projectId: ev.project_id,
+              groupId: ev.group_id,
+              groupNumber: ev.group_number ?? undefined,
+              groupName: ev.group_name ?? undefined,
+              lecturerId: ev.lecturer_id ?? undefined,
+              lecturerName: ev.lecturer_name ?? undefined,
+              rubricId: ev.rubric_id || `rubric-${ev.project_id}`,
+              rubricTitle: ev.rubric_title ?? undefined,
+              version: ev.version || 1,
+              commitSha: ev.commit_sha || "HEAD",
+              repoUrl: ev.repo_url || "",
+              status: ev.status || "not_evaluated",
+              totalScore: Number(ev.total_score) || 0,
+              maxScore: Number(ev.max_score) || 100,
+              percentage: Number(ev.percentage) || 0,
+              aiModel: ev.ai_model || "gemini-3.5-flash-lite",
+              summary: ev.summary || "",
+              gitTelemetryAnalysis: ev.git_telemetry_analysis ?? undefined,
+              criterionScores: criteriaByEval[ev.id] || [],
+              requirementsCoverage: Array.isArray(ev.requirements_coverage) ? ev.requirements_coverage : [],
+              generalSuggestions: Array.isArray(ev.general_suggestions) ? ev.general_suggestions : [],
+              lecturerComments: ev.lecturer_comments || ev.summary || "",
+              evaluatedAt: ev.evaluated_at || ev.created_at || new Date().toISOString(),
+              publishedAt: ev.published_at ?? undefined,
+              createdAt: ev.created_at || new Date().toISOString(),
+              updatedAt: ev.updated_at || new Date().toISOString(),
+            }));
+          }
 
           const groupIds = (dbGroups || []).map((g: any) => g.id);
           const membersByGroup: Record<string, any[]> = {};
@@ -408,6 +472,9 @@ export async function GET(req: NextRequest) {
                 status: g.status || "active",
                 progress: g.progress || 0,
                 proposalStatus: g.proposal_status || "not_submitted",
+                evaluationStatus:
+                  g.lecturer_evaluation_status ||
+                  (g.status === "completed" && g.evaluation_score != null ? "published" : undefined),
                 evaluationScore: g.evaluation_score ?? undefined,
                 members: membersByGroup[g.id] || [],
                 createdAt: g.created_at || new Date().toISOString(),
@@ -438,6 +505,8 @@ export async function GET(req: NextRequest) {
                 status: a.status || "active",
                 progress: a.progress || 0,
                 proposalStatus: a.proposal_status || "not_submitted",
+                evaluationStatus:
+                  a.status === "completed" && a.evaluation_score != null ? "published" : undefined,
                 evaluationScore: a.evaluation_score ?? undefined,
                 createdAt: a.created_at || new Date().toISOString(),
               };
@@ -485,6 +554,7 @@ export async function GET(req: NextRequest) {
             ? `/api/projects/specification-file?projectId=${encodeURIComponent(p.id)}`
             : undefined,
           status: p.status,
+          isPast: Boolean(p.is_past),
           lecturerId: p.lecturer_id,
           lecturerName: p.lecturer_name,
           adminEmail: p.admin_email || undefined,
@@ -500,6 +570,7 @@ export async function GET(req: NextRequest) {
           projects: formattedProjects,
           groups: formattedGroups,
           assignments: formattedAssignments,
+          evaluations: formattedEvaluations,
           source: "supabase",
         });
       }
@@ -746,6 +817,7 @@ export async function PATCH(req: NextRequest) {
       evaluationScore,
       evaluationStatus,
       groupId,
+      evaluation,
     } = body;
 
     if (!isSupabaseConfigured()) {
@@ -766,12 +838,95 @@ export async function PATCH(req: NextRequest) {
     if (group && group.id) {
       await upsertGroupsAndAssignments(supabase, group.projectId || projectId, [group], undefined);
     } else if (groupId && (evaluationScore !== undefined || evaluationStatus !== undefined)) {
+      const nowIso = new Date().toISOString();
       const evalUpdate: Record<string, unknown> = {
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       };
       if (evaluationScore !== undefined) evalUpdate.evaluation_score = Math.round(Number(evaluationScore));
       if (evaluationStatus !== undefined) evalUpdate.lecturer_evaluation_status = evaluationStatus;
-      await supabase.from("project_groups").update(evalUpdate).eq("id", groupId);
+      const { data: updatedGrp } = await supabase
+        .from("project_groups")
+        .update(evalUpdate)
+        .eq("id", groupId)
+        .select("workspace_id");
+
+      const asgnUpdate: Record<string, unknown> = { updated_at: nowIso };
+      if (evaluationScore !== undefined) asgnUpdate.evaluation_score = Math.round(Number(evaluationScore));
+      if (evaluationStatus === "published") asgnUpdate.status = "completed";
+      const wsId = Array.isArray(updatedGrp) && updatedGrp[0]?.workspace_id ? String(updatedGrp[0].workspace_id) : null;
+      if (projectId) {
+        const q = supabase.from("project_student_assignments").update(asgnUpdate).eq("project_id", projectId);
+        await (wsId ? q.or(`id.eq.${groupId},workspace_id.eq.${wsId}`) : q.eq("id", groupId));
+      } else {
+        await supabase.from("project_student_assignments").update(asgnUpdate).eq("id", groupId);
+      }
+    }
+
+    if (evaluation && evaluation.projectId && evaluation.groupId) {
+      const nowIso = new Date().toISOString();
+      const version = Number(evaluation.version) || 1;
+      const { data: existingEval } = await supabase
+        .from("project_evaluations")
+        .select("id")
+        .eq("project_id", evaluation.projectId)
+        .eq("group_id", evaluation.groupId)
+        .eq("version", version)
+        .maybeSingle();
+
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      const evalRowId = existingEval?.id || (uuidRe.test(String(evaluation.id || "")) ? evaluation.id : randomUUID());
+      const critScores = Array.isArray(evaluation.criterionScores) ? evaluation.criterionScores : [];
+      const aiScoreTotal = Math.round(critScores.reduce((s: number, c: any) => s + (Number(c.aiScore) || 0), 0) * 10) / 10;
+
+      const { error: evalErr } = await supabase.from("project_evaluations").upsert(
+        {
+          id: evalRowId,
+          project_id: evaluation.projectId,
+          group_id: evaluation.groupId,
+          group_number: evaluation.groupNumber ?? null,
+          group_name: evaluation.groupName ?? null,
+          lecturer_name: evaluation.lecturerName ?? null,
+          rubric_id: null,
+          rubric_title: evaluation.rubricTitle ?? null,
+          version,
+          commit_sha: evaluation.commitSha || "HEAD",
+          repo_url: evaluation.repoUrl || "",
+          status: evaluation.status || "ai_completed",
+          total_score: Number(evaluation.totalScore) || 0,
+          ai_score: aiScoreTotal,
+          max_score: Number(evaluation.maxScore) || 100,
+          percentage: Number(evaluation.percentage) || 0,
+          ai_model: evaluation.aiModel || "gemini-3.5-flash-lite",
+          summary: evaluation.summary || "",
+          requirements_coverage: evaluation.requirementsCoverage || [],
+          general_suggestions: evaluation.generalSuggestions || [],
+          lecturer_comments: evaluation.lecturerComments || evaluation.summary || "",
+          evaluated_at: evaluation.evaluatedAt || nowIso,
+          published_at: evaluation.publishedAt || null,
+          updated_at: nowIso,
+        },
+        { onConflict: "project_id,group_id,version" }
+      );
+
+      if (!evalErr && critScores.length > 0) {
+        await supabase.from("evaluation_criterion_scores").delete().eq("evaluation_id", evalRowId);
+        await supabase.from("evaluation_criterion_scores").insert(
+          critScores.map((c: any) => ({
+            id: uuidRe.test(String(c.id || "")) ? c.id : randomUUID(),
+            evaluation_id: evalRowId,
+            criterion_id: null,
+            criterion_name: c.criterionName || "Criterion",
+            max_marks: Number(c.maxMarks) || 0,
+            ai_score: Number(c.aiScore) || 0,
+            lecturer_score: c.lecturerScore != null ? Number(c.lecturerScore) : Number(c.finalScore) || 0,
+            final_score: Number(c.finalScore) || 0,
+            percentage: Number(c.percentage) || 0,
+            explanation: c.explanation || "",
+            suggestions: Array.isArray(c.suggestions) ? c.suggestions : [],
+            evidence: Array.isArray(c.evidence) ? c.evidence : [],
+          }))
+        );
+      }
     }
 
     if (assignment && assignment.id) {
