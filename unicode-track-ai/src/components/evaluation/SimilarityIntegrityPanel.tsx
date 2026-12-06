@@ -121,7 +121,7 @@ export function SimilarityIntegrityPanel({
             </span>
           </div>
           <p className="text-[11px] text-muted-foreground mt-1">
-            Uses structural token Winnowing fingerprinting + live commit/stylometry forensics + Gemini AI verification. Always confirm flagged items manually or via the generated Viva questions.
+            Uses structural token Winnowing fingerprinting + live commit/stylometry forensics + AI verification. Always confirm flagged items manually or via the generated Viva questions.
           </p>
         </div>
 

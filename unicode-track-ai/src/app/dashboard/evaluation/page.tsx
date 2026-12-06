@@ -1307,7 +1307,7 @@ export default function EvaluationsAndMarksPage() {
       }
     }
 
-    options?.onStep?.(`Evaluating ${targetName} requirements against submitted code & deliverables with Gemini AI…`);
+    options?.onStep?.(`Evaluating ${targetName} requirements against submitted code & deliverables with AI…`);
 
     const res = await fetch("/api/ai/evaluate", {
       method: "POST",
@@ -1344,7 +1344,7 @@ export default function EvaluationsAndMarksPage() {
 
     const json = await res.json();
     if (!res.ok || !json?.success || !json?.evaluation) {
-      throw new Error(json?.error || `Gemini AI evaluation failed for ${targetName}.`);
+      throw new Error(json?.error || `AI evaluation failed for ${targetName}.`);
     }
 
     const evalData = json.evaluation;
@@ -1362,7 +1362,7 @@ export default function EvaluationsAndMarksPage() {
         ) || evalData.criteriaScores?.[idx];
       return String(crit?.feedback || "").trim() || "Checked against submitted project artifacts.";
     });
-    const aiSummary = String(evalData.summary || "").trim() || "Evaluated by Gemini AI.";
+    const aiSummary = String(evalData.summary || "").trim() || "Evaluated by AI.";
     const totalScore = aiMarks.reduce((a, b) => a + b, 0);
     const totalMax = project.reqs.reduce((a, r) => a + (Number(r.m) || 0), 0) || 100;
 
@@ -1452,9 +1452,9 @@ export default function EvaluationsAndMarksPage() {
           executionOutput: terminalOutput !== "$ \n" ? terminalOutput : undefined,
         },
       });
-      showToast("Gemini AI evaluation completed and marks populated!", "success");
+      showToast("AI evaluation completed and marks populated!", "success");
     } catch (err: any) {
-      const msg = err?.message || "Failed to evaluate with Gemini AI.";
+      const msg = err?.message || "Failed to evaluate with AI.";
       setAiEvalError(msg);
       showToast(msg, "error");
     } finally {
@@ -1528,7 +1528,7 @@ export default function EvaluationsAndMarksPage() {
         "success"
       );
     } else if (failed === 0) {
-      showToast(`Evaluated all ${succeeded} ${targetNoun} with Gemini AI!`, "success");
+      showToast(`Evaluated all ${succeeded} ${targetNoun} with AI!`, "success");
     } else {
       showToast(
         `Evaluated ${succeeded} ${targetNoun} (${failed} failed — check individual items to retry).`,
@@ -1764,7 +1764,7 @@ export default function EvaluationsAndMarksPage() {
           report = data.report as StructuredMarksReport;
         }
       } catch (apiErr) {
-        console.warn("Gemini marks report API unavailable, using local structured layout:", apiErr);
+        console.warn("AI marks report API unavailable, using local structured layout:", apiErr);
       }
 
       if (!report) {
@@ -1774,7 +1774,7 @@ export default function EvaluationsAndMarksPage() {
       const { filename, pageCount } = renderEvaluationMarksPdf(pdfInput, report);
       showToast(
         `Downloaded ${filename} (${pageCount} page${pageCount === 1 ? "" : "s"}${
-          report.generatedBy === "gemini" ? ", structured by Gemini AI" : ""
+          report.generatedBy === "gemini" ? ", structured by AI" : ""
         }).`,
         "success"
       );
@@ -2116,7 +2116,7 @@ export default function EvaluationsAndMarksPage() {
                 className="proj-btn flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={evaluatedCount === 0 || isGeneratingPdf}
                 onClick={() => void generateAndDownloadPdf(currentProject)}
-                title="Generate structured Gemini AI marks report PDF for all evaluated submissions"
+                title="Generate structured AI marks report PDF for all evaluated submissions"
               >
                 <Download className={`w-3.5 h-3.5 ${isGeneratingPdf && pdfGeneratingTarget === "__ALL__" ? "animate-bounce" : ""}`} />
                 {isGeneratingPdf && pdfGeneratingTarget === "__ALL__"
@@ -2352,7 +2352,7 @@ export default function EvaluationsAndMarksPage() {
                       disabled={isGeneratingPdf}
                       onClick={() => void generateAndDownloadPdf(currentProject, targetName)}
                       className="px-2 py-0.5 rounded bg-accent/10 hover:bg-accent/20 border border-accent/30 text-[11px] text-accent flex items-center gap-1 disabled:opacity-50"
-                      title={`Download structured Gemini AI marks sheet PDF for ${targetName}`}
+                      title={`Download structured AI marks sheet PDF for ${targetName}`}
                     >
                       <Download className="w-2.5 h-2.5" />
                       {isGeneratingPdf && pdfGeneratingTarget === targetName
@@ -2396,11 +2396,11 @@ export default function EvaluationsAndMarksPage() {
     const currentTotalScore = calculateTotalMarks(targetResult);
     const isGroup = Boolean(currentProject.g);
 
-    // Full-Width Evaluation (Gemini AI) Card (Requirements managed in Projects section)
+    // Full-Width Evaluation (AI) Card (Requirements managed in Projects section)
     const rightColumn = (
       <div className="proj-card w-full">
         <div className="proj-row mb-4">
-          <b className="text-base text-foreground">Evaluation (Gemini AI)</b>
+          <b className="text-base text-foreground">Evaluation (AI)</b>
           <span className="proj-sp"></span>
           {targetResult && (
             <button
@@ -2408,7 +2408,7 @@ export default function EvaluationsAndMarksPage() {
               disabled={isGeneratingPdf}
               onClick={() => void generateAndDownloadPdf(currentProject, selectedTarget)}
               className="proj-btn text-xs flex items-center gap-1.5 mr-2 disabled:opacity-50"
-              title={`Generate structured Gemini AI marks PDF for ${selectedTarget}`}
+              title={`Generate structured AI marks PDF for ${selectedTarget}`}
             >
               <Download className={`w-3.5 h-3.5 ${isGeneratingPdf && pdfGeneratingTarget === selectedTarget ? "animate-bounce" : ""}`} />
               {isGeneratingPdf && pdfGeneratingTarget === selectedTarget
@@ -2437,7 +2437,7 @@ export default function EvaluationsAndMarksPage() {
             </p>
             <button className="proj-btn p text-xs font-semibold px-4 py-2 opacity-85 cursor-not-allowed">
               <span className="sp2"></span>
-              Evaluating with Gemini AI…
+              Evaluating with AI…
             </button>
           </div>
         ) : !targetResult ? (
@@ -2455,7 +2455,7 @@ export default function EvaluationsAndMarksPage() {
                   <tr className="border-b border-border text-muted-foreground">
                     <th className="py-2.5 px-3 w-[28%]">Requirement</th>
                     <th className="py-2.5 px-3 text-center w-36">Mark</th>
-                    <th className="py-2.5 px-3">Gemini AI Evidence</th>
+                    <th className="py-2.5 px-3">AI Evidence</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -2502,7 +2502,7 @@ export default function EvaluationsAndMarksPage() {
                   onClick={runAiEvaluation}
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  Re-evaluate with Gemini AI
+                  Re-evaluate with AI
                 </button>
               </div>
             )}
@@ -2835,8 +2835,8 @@ export default function EvaluationsAndMarksPage() {
           </div>
         </div>
 
-        {/* 5. Local Docker & Gemini AI Runtime Runner */}
-        <div className="proj-sec">Run Project (Local Docker + Gemini AI)</div>
+        {/* 5. Local Docker & AI Runtime Runner */}
+        <div className="proj-sec">Run Project (Local Docker + AI)</div>
         <div className="proj-card mb-6 space-y-3">
           <div className="proj-row flex-wrap gap-2">
             <div className="flex items-center gap-2">
@@ -3145,7 +3145,7 @@ export default function EvaluationsAndMarksPage() {
             >
               <Download className={`w-3.5 h-3.5 ${isGeneratingPdf ? "animate-bounce" : ""}`} />
               {isGeneratingPdf && pdfGeneratingTarget === "__ALL__"
-                ? "Generating Gemini AI Marks PDF…"
+                ? "Generating AI Marks PDF…"
                 : "Finalize & download PDF"}
             </button>
           </div>

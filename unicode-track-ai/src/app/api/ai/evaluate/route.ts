@@ -189,7 +189,7 @@ Return STRICTLY valid JSON (no markdown fences, no commentary):
       if (startIdx !== -1 && endIdx > startIdx) {
         parsed = JSON.parse(cleanJson.substring(startIdx, endIdx + 1));
       } else {
-        throw new Error("Gemini returned unparseable evaluation JSON.");
+        throw new Error("AI returned unparseable evaluation JSON.");
       }
     }
 
