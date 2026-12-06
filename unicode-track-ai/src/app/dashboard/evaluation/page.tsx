@@ -2,7 +2,15 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { jsPDF } from "jspdf";
+import {
+  renderEvaluationMarksPdf,
+} from "@/lib/evaluation-pdf-generator";
+import {
+  buildDeterministicMarksReport,
+  MarksPdfProjectInput,
+  MarksPdfTargetInput,
+  StructuredMarksReport,
+} from "@/services/ai/marks-report";
 import {
   CheckSquare,
   ChevronRight,
@@ -274,6 +282,8 @@ export default function EvaluationsAndMarksPage() {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedTarget, setSelectedTarget] = useState<string | null>(null);
   const [isFinalizeView, setIsFinalizeView] = useState<boolean>(false);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState<boolean>(false);
+  const [pdfGeneratingTarget, setPdfGeneratingTarget] = useState<string | null>(null);
 
   // File Code Inspector & Live GitHub Cache State
   const [activeFileIndex, setActiveFileIndex] = useState<number>(0);
@@ -1297,7 +1307,7 @@ export default function EvaluationsAndMarksPage() {
       }
     }
 
-    options?.onStep?.(`Evaluating ${targetName} requirements against submitted code & deliverables with Gemini AI…`);
+    options?.onStep?.(`Evaluating ${targetName} requirements against submitted code & deliverables with AI…`);
 
     const res = await fetch("/api/ai/evaluate", {
       method: "POST",
@@ -1334,7 +1344,7 @@ export default function EvaluationsAndMarksPage() {
 
     const json = await res.json();
     if (!res.ok || !json?.success || !json?.evaluation) {
-      throw new Error(json?.error || `Gemini AI evaluation failed for ${targetName}.`);
+      throw new Error(json?.error || `AI evaluation failed for ${targetName}.`);
     }
 
     const evalData = json.evaluation;
@@ -1352,7 +1362,7 @@ export default function EvaluationsAndMarksPage() {
         ) || evalData.criteriaScores?.[idx];
       return String(crit?.feedback || "").trim() || "Checked against submitted project artifacts.";
     });
-    const aiSummary = String(evalData.summary || "").trim() || "Evaluated by Gemini AI.";
+    const aiSummary = String(evalData.summary || "").trim() || "Evaluated by AI.";
     const totalScore = aiMarks.reduce((a, b) => a + b, 0);
     const totalMax = project.reqs.reduce((a, r) => a + (Number(r.m) || 0), 0) || 100;
 
@@ -1442,9 +1452,9 @@ export default function EvaluationsAndMarksPage() {
           executionOutput: terminalOutput !== "$ \n" ? terminalOutput : undefined,
         },
       });
-      showToast("Gemini AI evaluation completed and marks populated!", "success");
+      showToast("AI evaluation completed and marks populated!", "success");
     } catch (err: any) {
-      const msg = err?.message || "Failed to evaluate with Gemini AI.";
+      const msg = err?.message || "Failed to evaluate with AI.";
       setAiEvalError(msg);
       showToast(msg, "error");
     } finally {
@@ -1518,7 +1528,7 @@ export default function EvaluationsAndMarksPage() {
         "success"
       );
     } else if (failed === 0) {
-      showToast(`Evaluated all ${succeeded} ${targetNoun} with Gemini AI!`, "success");
+      showToast(`Evaluated all ${succeeded} ${targetNoun} with AI!`, "success");
     } else {
       showToast(
         `Evaluated ${succeeded} ${targetNoun} (${failed} failed — check individual items to retry).`,
@@ -1626,80 +1636,164 @@ export default function EvaluationsAndMarksPage() {
   };
 
   // --------------------------------------------------------------------------
-  // PDF GENERATION USING JSPDF
+  // GEMINI-STRUCTURED PDF GENERATION FOR GROUPS OR INDIVIDUAL PERSONS
   // --------------------------------------------------------------------------
-  const generateAndDownloadPdf = (project: EvaluationProject) => {
-    try {
-      const doc = new jsPDF();
-      let y = 20;
+  const buildMarksPdfInput = (
+    project: EvaluationProject,
+    singleTargetName?: string,
+    finalizeOverride?: boolean
+  ): MarksPdfProjectInput => {
+    const courseInfo =
+      adminCourses.find((x) => x.code === project.c) ||
+      COURSES.find((x) => x.c === project.c);
+    const courseName =
+      (courseInfo as { name?: string; n?: string } | undefined)?.name ||
+      (courseInfo as { name?: string; n?: string } | undefined)?.n;
 
-      // Header Banner
-      doc.setFontSize(18);
-      doc.text(`${project.t} — Final Academic Evaluation`, 14, y);
-      y += 8;
+    const totalMax =
+      project.reqs.reduce((sum, r) => sum + (Number(r.m) || 0), 0) || 100;
+    const activeSimReport = similarityReports[project.id];
+    const targetNames = singleTargetName ? [singleTargetName] : project.tg;
 
-      doc.setFontSize(11);
-      doc.text(
-        `Course: ${project.c}  |  Batch: ${project.b}  |  ${
-          project.g ? "Group Project" : "Individual Project"
-        }`,
-        14,
-        y
+    const targets: MarksPdfTargetInput[] = targetNames.map((tName, tIdx) => {
+      const result = project.res[tName];
+      const meta = project.targetsData[tName];
+      const matchingGroup = adminGroups.find(
+        (g) => g.projectId === project.sourceProjectId && g.id === meta?.groupId
       );
-      y += 6;
+      const matchingAssignment = !project.g
+        ? studentAssignments.find(
+            (a) =>
+              a.projectId === project.sourceProjectId &&
+              (a.id === meta?.groupId || `${a.studentName} (${a.studentId})` === tName)
+          )
+        : undefined;
 
-      doc.setFontSize(9);
-      doc.text(`Generated: ${new Date().toLocaleDateString()}`, 14, y);
-      y += 12;
+      // Always prefer official registered member names + index numbers (studentId)
+      const structuredMembers =
+        project.g && matchingGroup?.members && matchingGroup.members.length > 0
+          ? matchingGroup.members.map((m) => ({
+              name: m.fullName,
+              studentId: m.studentId,
+              commitsCount: m.commitsCount || 0,
+            }))
+          : !project.g && matchingAssignment
+          ? [
+              {
+                name: matchingAssignment.studentName,
+                studentId: matchingAssignment.studentId,
+                commitsCount: matchingAssignment.totalCommits || 0,
+              },
+            ]
+          : (meta?.members || []).map(([name, commitsCount]) => ({
+              name,
+              commitsCount: Number(commitsCount) || 0,
+            }));
 
-      // Group or Student evaluations
-      project.tg.forEach((targetName) => {
-        const result = project.res[targetName];
-        const tRepo = project.targetsData[targetName]?.repoUrl;
-        if (y > 230) {
-          doc.addPage();
-          y = 20;
-        }
+      const totalScore = calculateTotalMarks(result);
+      const percentage = totalMax > 0 ? Math.round((totalScore / totalMax) * 100) : 0;
 
-        doc.setFontSize(13);
-        const total = calculateTotalMarks(result);
-        doc.text(`${targetName}   —   Total Score: ${total} / 100`, 14, y);
-        y += 6;
-        if (tRepo) {
-          doc.setFontSize(9);
-          doc.text(`Repository: ${tRepo}`, 14, y);
-          y += 5;
-        }
+      const pairScores =
+        activeSimReport?.pairwiseMatches
+          ?.filter((p) => p.entityA === tName || p.entityB === tName)
+          .map((p) => p.overallSimilarity) || [];
+      const simMax = pairScores.length > 0 ? Math.max(...pairScores) : undefined;
+      const integrityProfile = activeSimReport?.integrityProfiles?.find(
+        (p) => p.targetName === tName
+      );
 
-        doc.setFontSize(10);
-        project.reqs.forEach((q, i) => {
-          const mark = result?.m?.[i] ?? 0;
-          doc.text(`• ${q.t}: ${mark} / ${q.m} marks`, 18, y);
-          y += 5.5;
+      return {
+        groupNumber: project.g ? matchingGroup?.groupNumber ?? tIdx + 1 : tIdx + 1,
+        targetName: tName,
+        repoUrl: meta?.repoUrl || "",
+        totalScore,
+        maxScore: totalMax,
+        percentage,
+        evaluated: Boolean(result),
+        summary: result?.sum || "",
+        criteria: project.reqs.map((q, idx) => ({
+          title: q.t,
+          maxMarks: Number(q.m) || 0,
+          awardedMarks: result?.m?.[idx] ?? 0,
+          evidence: result?.ev?.[idx] || "",
+        })),
+        members: structuredMembers,
+        deliverables: (meta?.docs || []).map(([title, kind, submitted]) => ({
+          title,
+          kind,
+          submitted: Boolean(submitted),
+        })),
+        similarityMaxPercent: simMax,
+        integrityRiskLevel: integrityProfile?.riskLevel,
+      };
+    });
+
+    return {
+      projectTitle: project.t,
+      courseCode: project.c,
+      courseName,
+      batch: project.b,
+      projectType: project.g ? "group" : "individual",
+      scope: singleTargetName ? "single" : "project",
+      isFinalized: finalizeOverride ?? Boolean(project.fin),
+      targets,
+    };
+  };
+
+  const generateAndDownloadPdf = async (
+    project: EvaluationProject,
+    singleTargetName?: string,
+    finalizeOverride?: boolean
+  ) => {
+    if (isGeneratingPdf) return false;
+    setIsGeneratingPdf(true);
+    setPdfGeneratingTarget(singleTargetName || "__ALL__");
+
+    try {
+      const pdfInput = buildMarksPdfInput(project, singleTargetName, finalizeOverride);
+      let report: StructuredMarksReport | null = null;
+
+      try {
+        const res = await fetch("/api/ai/generate-marks-report", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(pdfInput),
         });
+        const data = await res.json();
+        if (res.ok && data?.success && data?.report) {
+          report = data.report as StructuredMarksReport;
+        }
+      } catch (apiErr) {
+        console.warn("AI marks report API unavailable, using local structured layout:", apiErr);
+      }
 
-        y += 2;
-        const summaryText = result?.sum || "No summary provided.";
-        const splitSummary = doc.splitTextToSize(`Project Summary: ${summaryText}`, 176);
-        doc.text(splitSummary, 18, y);
-        y += splitSummary.length * 5 + 10;
-      });
+      if (!report) {
+        report = buildDeterministicMarksReport(pdfInput);
+      }
 
-      const filename = `${project.t.replace(/\W+/g, "-").toLowerCase()}-marks.pdf`;
-      doc.save(filename);
-
+      const { filename, pageCount } = renderEvaluationMarksPdf(pdfInput, report);
+      showToast(
+        `Downloaded ${filename} (${pageCount} page${pageCount === 1 ? "" : "s"}${
+          report.generatedBy === "gemini" ? ", structured by AI" : ""
+        }).`,
+        "success"
+      );
       return true;
     } catch (err) {
       console.error("PDF generation failed:", err);
+      showToast("Failed to generate marks PDF.", "error");
       return false;
+    } finally {
+      setIsGeneratingPdf(false);
+      setPdfGeneratingTarget(null);
     }
   };
 
   // --------------------------------------------------------------------------
   // FINALIZE PROJECT: DOWNLOAD PDF & MOVE TO FINISHED TAB
   // --------------------------------------------------------------------------
-  const handleFinalizeProject = (project: EvaluationProject) => {
-    generateAndDownloadPdf(project);
+  const handleFinalizeProject = async (project: EvaluationProject) => {
+    await generateAndDownloadPdf(project, undefined, true);
 
     // Update project state to fin = 1 (Finished)
     setProjectsList((prev) =>
@@ -1717,7 +1811,7 @@ export default function EvaluationsAndMarksPage() {
       pid: null,
       tgt: null,
       fin: false,
-      toast: `Finalized "${project.t}". PDF downloaded and project moved to Finished!`,
+      toast: `Finalized "${project.t}". Structured marks PDF downloaded and project moved to Finished!`,
     });
   };
 
@@ -1942,11 +2036,14 @@ export default function EvaluationsAndMarksPage() {
                 {isCheckingSimilarity ? "Checking Similarity…" : "Similarity & AI Check"}
               </button>
               <button
-                className="proj-btn flex items-center gap-1.5"
-                onClick={() => generateAndDownloadPdf(currentProject)}
+                className="proj-btn flex items-center gap-1.5 disabled:opacity-50"
+                disabled={isGeneratingPdf}
+                onClick={() => void generateAndDownloadPdf(currentProject)}
               >
-                <Download className="w-3.5 h-3.5" />
-                Download PDF
+                <Download className={`w-3.5 h-3.5 ${isGeneratingPdf && pdfGeneratingTarget === "__ALL__" ? "animate-bounce" : ""}`} />
+                {isGeneratingPdf && pdfGeneratingTarget === "__ALL__"
+                  ? "Structuring AI PDF…"
+                  : "Download AI Marks PDF"}
               </button>
             </div>
           ) : (
@@ -2015,6 +2112,17 @@ export default function EvaluationsAndMarksPage() {
                     : `Evaluate All ${targetLabel} (${totalCount - evaluatedCount})`}
                 </button>
               )}
+              <button
+                className="proj-btn flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={evaluatedCount === 0 || isGeneratingPdf}
+                onClick={() => void generateAndDownloadPdf(currentProject)}
+                title="Generate structured AI marks report PDF for all evaluated submissions"
+              >
+                <Download className={`w-3.5 h-3.5 ${isGeneratingPdf && pdfGeneratingTarget === "__ALL__" ? "animate-bounce" : ""}`} />
+                {isGeneratingPdf && pdfGeneratingTarget === "__ALL__"
+                  ? "Generating PDF…"
+                  : "Marks PDF"}
+              </button>
               <button
                 className="proj-btn flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={!isAllEvaluated || isBatchEvaluating}
@@ -2234,6 +2342,25 @@ export default function EvaluationsAndMarksPage() {
                     )}
                   </div>
                 )}
+                {isEvaluated && (
+                  <div
+                    className="mt-2"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      disabled={isGeneratingPdf}
+                      onClick={() => void generateAndDownloadPdf(currentProject, targetName)}
+                      className="px-2 py-0.5 rounded bg-accent/10 hover:bg-accent/20 border border-accent/30 text-[11px] text-accent flex items-center gap-1 disabled:opacity-50"
+                      title={`Download structured AI marks sheet PDF for ${targetName}`}
+                    >
+                      <Download className="w-2.5 h-2.5" />
+                      {isGeneratingPdf && pdfGeneratingTarget === targetName
+                        ? "Generating PDF…"
+                        : `${isGroup ? "Group" : "Student"} Marks PDF`}
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -2269,12 +2396,26 @@ export default function EvaluationsAndMarksPage() {
     const currentTotalScore = calculateTotalMarks(targetResult);
     const isGroup = Boolean(currentProject.g);
 
-    // Full-Width Evaluation (Gemini AI) Card (Requirements managed in Projects section)
+    // Full-Width Evaluation (AI) Card (Requirements managed in Projects section)
     const rightColumn = (
       <div className="proj-card w-full">
         <div className="proj-row mb-4">
-          <b className="text-base text-foreground">Evaluation (Gemini AI)</b>
+          <b className="text-base text-foreground">Evaluation (AI)</b>
           <span className="proj-sp"></span>
+          {targetResult && (
+            <button
+              type="button"
+              disabled={isGeneratingPdf}
+              onClick={() => void generateAndDownloadPdf(currentProject, selectedTarget)}
+              className="proj-btn text-xs flex items-center gap-1.5 mr-2 disabled:opacity-50"
+              title={`Generate structured AI marks PDF for ${selectedTarget}`}
+            >
+              <Download className={`w-3.5 h-3.5 ${isGeneratingPdf && pdfGeneratingTarget === selectedTarget ? "animate-bounce" : ""}`} />
+              {isGeneratingPdf && pdfGeneratingTarget === selectedTarget
+                ? "Generating PDF…"
+                : `Download ${isGroup ? "Group" : "Student"} PDF`}
+            </button>
+          )}
           {targetResult && (
             <span className="proj-tag ok" style={{ margin: 0 }}>
               {currentTotalScore} / {totalRequirementMarks}
@@ -2296,7 +2437,7 @@ export default function EvaluationsAndMarksPage() {
             </p>
             <button className="proj-btn p text-xs font-semibold px-4 py-2 opacity-85 cursor-not-allowed">
               <span className="sp2"></span>
-              Evaluating with Gemini AI…
+              Evaluating with AI…
             </button>
           </div>
         ) : !targetResult ? (
@@ -2314,7 +2455,7 @@ export default function EvaluationsAndMarksPage() {
                   <tr className="border-b border-border text-muted-foreground">
                     <th className="py-2.5 px-3 w-[28%]">Requirement</th>
                     <th className="py-2.5 px-3 text-center w-36">Mark</th>
-                    <th className="py-2.5 px-3">Gemini AI Evidence</th>
+                    <th className="py-2.5 px-3">AI Evidence</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -2361,7 +2502,7 @@ export default function EvaluationsAndMarksPage() {
                   onClick={runAiEvaluation}
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  Re-evaluate with Gemini AI
+                  Re-evaluate with AI
                 </button>
               </div>
             )}
@@ -2694,8 +2835,8 @@ export default function EvaluationsAndMarksPage() {
           </div>
         </div>
 
-        {/* 5. Local Docker & Gemini AI Runtime Runner */}
-        <div className="proj-sec">Run Project (Local Docker + Gemini AI)</div>
+        {/* 5. Local Docker & AI Runtime Runner */}
+        <div className="proj-sec">Run Project (Local Docker + AI)</div>
         <div className="proj-card mb-6 space-y-3">
           <div className="proj-row flex-wrap gap-2">
             <div className="flex items-center gap-2">
@@ -2967,9 +3108,21 @@ export default function EvaluationsAndMarksPage() {
                       <b className="text-accent">{totalScore}</b> / 100
                     </td>
                     <td className="py-2.5 px-2 text-right">
-                      <span className="proj-tag ok" style={{ margin: 0 }}>
-                        Evaluated
-                      </span>
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isGeneratingPdf}
+                          onClick={() => void generateAndDownloadPdf(currentProject, targetName, true)}
+                          className="proj-btn text-[11px] py-1 px-2 inline-flex items-center gap-1 disabled:opacity-50"
+                          title={`Download ${targetName} marks PDF`}
+                        >
+                          <Download className="w-3 h-3" />
+                          {isGeneratingPdf && pdfGeneratingTarget === targetName ? "PDF…" : "PDF"}
+                        </button>
+                        <span className="proj-tag ok" style={{ margin: 0 }}>
+                          Evaluated
+                        </span>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -2986,11 +3139,14 @@ export default function EvaluationsAndMarksPage() {
               Back
             </button>
             <button
-              className="proj-btn p text-xs font-semibold flex items-center gap-1.5"
-              onClick={() => handleFinalizeProject(currentProject)}
+              className="proj-btn p text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+              disabled={isGeneratingPdf}
+              onClick={() => void handleFinalizeProject(currentProject)}
             >
-              <Download className="w-3.5 h-3.5" />
-              Finalize & download PDF
+              <Download className={`w-3.5 h-3.5 ${isGeneratingPdf ? "animate-bounce" : ""}`} />
+              {isGeneratingPdf && pdfGeneratingTarget === "__ALL__"
+                ? "Generating AI Marks PDF…"
+                : "Finalize & download PDF"}
             </button>
           </div>
         </div>
