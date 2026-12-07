@@ -49,7 +49,7 @@ async function waitForContainerHttpReady(
 
   while (Date.now() < deadline) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
       if (res.ok || res.status < 500) {
         return { ready: true, exitedEarly: false };
       }
@@ -58,7 +58,7 @@ async function waitForContainerHttpReady(
     }
 
     // Check every ~1.5s whether container crashed/exited during build/startup
-    if (iter % 6 === 5) {
+    if (iter % 10 === 9) {
       const stillRunning = await isContainerRunning(containerName);
       if (!stillRunning) {
         return { ready: false, exitedEarly: true };
@@ -66,7 +66,7 @@ async function waitForContainerHttpReady(
     }
 
     iter++;
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 150));
   }
 
   return { ready: false, exitedEarly: false };
@@ -134,8 +134,9 @@ function buildMariaDbStartupSnippet(
   }
   dbSetupSql.push("FLUSH PRIVILEGES;");
 
-  const imports = sqlFiles
-    .slice(0, 6)
+  const imports = [...sqlFiles]
+    .sort((a, b) => a.localeCompare(b))
+    .slice(0, 25)
     .map((f) => {
       const targetDb = dbNames[0] ? shellQuote(dbNames[0]) : "";
       return `(mariadb -u root ${targetDb} < ${shellQuote(`${appRoot}/${f}`)} || mysql -u root ${targetDb} < ${shellQuote(`${appRoot}/${f}`)}) || true`;
@@ -287,35 +288,41 @@ function buildCompileAndRunCommands(
       const hasCra = Boolean(allDeps["react-scripts"]);
       const port = hasVite ? 5173 : hasNext || hasCra ? 3000 : plan.exposedPort || 3000;
 
-      const compileCmd =
-        `cd ${shellQuote(appDir)} && ` +
-        `mkdir -p /opt/ut-nm-cache && ` +
-        `DEP_HASH=$( (sha256sum package-lock.json 2>/dev/null || sha256sum package.json 2>/dev/null || echo fallback) | sha256sum | cut -d' ' -f1 ) && ` +
-        `if [ -d "/opt/ut-nm-cache/$DEP_HASH/node_modules" ] && [ -f "/opt/ut-nm-cache/$DEP_HASH/.ready" ]; then ` +
-        `rm -rf node_modules && cp -a "/opt/ut-nm-cache/$DEP_HASH/node_modules" ./node_modules; ` +
-        `else ` +
-        `if [ -d /opt/ut-npm-cache/_cacache ] && [ ! -f /root/.npm/.ut_seeded ]; then mkdir -p /root/.npm && cp -an /opt/ut-npm-cache/* /root/.npm/ 2>/dev/null || true && touch /root/.npm/.ut_seeded; fi && ` +
-        `npm install --cache /root/.npm --prefer-offline --no-audit --no-fund --progress=false --maxsockets=8 && ` +
-        `((if [ -d node_modules ] && [ ! -f "/opt/ut-nm-cache/$DEP_HASH/.ready" ]; then TMP_NM="/opt/ut-nm-cache/\${DEP_HASH}_tmp_$$" && mkdir -p "$TMP_NM" && cp -a node_modules "$TMP_NM/node_modules" && touch "$TMP_NM/.ready" && rm -rf "/opt/ut-nm-cache/$DEP_HASH" && mv "$TMP_NM" "/opt/ut-nm-cache/$DEP_HASH"; fi) || true); ` +
-        `fi`;
+      const hasAnyDeps = Object.keys(allDeps).length > 0;
+      const compileCmd = hasAnyDeps
+        ? `cd ${shellQuote(appDir)} && ` +
+          `mkdir -p /opt/ut-nm-cache && ` +
+          `DEP_HASH=$( (sha256sum package-lock.json 2>/dev/null || sha256sum package.json 2>/dev/null || echo fallback) | sha256sum | cut -d' ' -f1 ) && ` +
+          `if [ -d node_modules ] && [ "$(ls -A node_modules 2>/dev/null)" ]; then ` +
+          `true; ` +
+          `elif [ -d "/opt/ut-nm-cache/$DEP_HASH/node_modules" ] && [ -f "/opt/ut-nm-cache/$DEP_HASH/.ready" ]; then ` +
+          `rm -rf node_modules && cp -a "/opt/ut-nm-cache/$DEP_HASH/node_modules" ./node_modules; ` +
+          `else ` +
+          `if [ -d /opt/ut-npm-cache/_cacache ] && [ ! -f /root/.npm/.ut_seeded ]; then mkdir -p /root/.npm && cp -an /opt/ut-npm-cache/* /root/.npm/ 2>/dev/null || true && touch /root/.npm/.ut_seeded; fi && ` +
+          `npm install --cache /root/.npm --prefer-offline --no-audit --no-fund --progress=false --loglevel=error --fetch-retries=1 --maxsockets=8 && ` +
+          `(if [ -d node_modules ] && [ ! -f "/opt/ut-nm-cache/$DEP_HASH/.ready" ]; then TMP_NM="/opt/ut-nm-cache/\${DEP_HASH}_tmp_$$" && mkdir -p "$TMP_NM" && cp -a node_modules "$TMP_NM/node_modules" && touch "$TMP_NM/.ready" && rm -rf "/opt/ut-nm-cache/$DEP_HASH" && mv "$TMP_NM" "/opt/ut-nm-cache/$DEP_HASH"; fi >/dev/null 2>&1 &) ` +
+          `fi`
+        : "true";
       let runCmd = `cd ${shellQuote(appDir)} && PORT=${port} HOST=0.0.0.0 npm start`;
       let displayRun = "npm start";
+
+      const hasPrebuiltNext = fs.existsSync(path.join(/* turbopackIgnore: true */ workDir, pkgDir, ".next"));
 
       if (plan.runtimeMode === "cli") {
         const entryPath = plan.entryFilePath && !plan.entryFilePath.endsWith("package.json") ? plan.entryFilePath : "index.js";
         runCmd = `cd ${shellQuote(appDir)} && node ${shellQuote(`${appRoot}/${entryPath}`)}`;
         displayRun = `node ${entryPath}`;
       } else if (hasNext) {
-        if (scripts.dev || !scripts.start) {
-          runCmd = `cd ${shellQuote(appDir)} && NEXT_TELEMETRY_DISABLED=1 PORT=${port} HOSTNAME=0.0.0.0 npx --no-install next dev -H 0.0.0.0 -p ${port}`;
-          displayRun = `npx next dev -H 0.0.0.0 -p ${port}`;
+        if (hasPrebuiltNext && scripts.start) {
+          runCmd = `cd ${shellQuote(appDir)} && export NEXT_TELEMETRY_DISABLED=1 PORT=${port} HOSTNAME=0.0.0.0 && ([ -x ./node_modules/.bin/next ] && ./node_modules/.bin/next start -H 0.0.0.0 -p ${port} || npx --no-install next start -H 0.0.0.0 -p ${port})`;
+          displayRun = `next start -H 0.0.0.0 -p ${port}`;
         } else {
-          runCmd = `cd ${shellQuote(appDir)} && NEXT_TELEMETRY_DISABLED=1 npm run build && PORT=${port} HOSTNAME=0.0.0.0 npx --no-install next start -H 0.0.0.0 -p ${port}`;
-          displayRun = `npm run build && npx next start -H 0.0.0.0 -p ${port}`;
+          runCmd = `cd ${shellQuote(appDir)} && export NEXT_TELEMETRY_DISABLED=1 PORT=${port} HOSTNAME=0.0.0.0 && ([ -x ./node_modules/.bin/next ] && ./node_modules/.bin/next dev -H 0.0.0.0 -p ${port} || npx --no-install next dev -H 0.0.0.0 -p ${port})`;
+          displayRun = `next dev -H 0.0.0.0 -p ${port}`;
         }
       } else if (hasVite) {
-        runCmd = `cd ${shellQuote(appDir)} && HOST=0.0.0.0 npx --no-install vite --host 0.0.0.0 --port ${port} --strictPort`;
-        displayRun = `npx vite --host 0.0.0.0 --port ${port}`;
+        runCmd = `cd ${shellQuote(appDir)} && export HOST=0.0.0.0 && ([ -x ./node_modules/.bin/vite ] && ./node_modules/.bin/vite --host 0.0.0.0 --port ${port} --strictPort || npx --no-install vite --host 0.0.0.0 --port ${port} --strictPort)`;
+        displayRun = `vite --host 0.0.0.0 --port ${port}`;
       } else if (hasCra) {
         runCmd = `cd ${shellQuote(appDir)} && BROWSER=none CI=true HOST=0.0.0.0 PORT=${port} npm start`;
         displayRun = `BROWSER=none HOST=0.0.0.0 PORT=${port} npm start`;
@@ -383,7 +390,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { repoUrl, branch, stdin = "", previousContainerId, files: inlineFiles } = body;
+    const { repoUrl, branch, commitSha, stdin = "", previousContainerId, files: inlineFiles } = body;
 
     // Only replace this target's own previous container — allow OTHER repo containers to run concurrently
     if (previousContainerId) {
@@ -395,20 +402,23 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 2. Ensure unicodetrack-runner image exists (auto-builds if missing/outdated)
-    await ensureRunnerImage();
-
-    // 3. Download full GitHub repo (or use inline files fallback)
+    // 2 & 3. Ensure runner image and download/retrieve repo in parallel
     let workDir = "";
     let filePaths: string[] = [];
 
     if (repoUrl && typeof repoUrl === "string") {
-      const downloaded = await downloadGitHubRepoToTemp(repoUrl, branch);
+      const [, downloaded] = await Promise.all([
+        ensureRunnerImage(),
+        downloadGitHubRepoToTemp(repoUrl, branch, commitSha),
+      ]);
       workDir = downloaded.workDir;
       filePaths = downloaded.filePaths;
       workspaceCleanup = downloaded.cleanup;
     } else if (Array.isArray(inlineFiles) && inlineFiles.length > 0) {
-      const tmpRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), "unicodetrack-inline-"));
+      const [, tmpRoot] = await Promise.all([
+        ensureRunnerImage(),
+        fs.promises.mkdtemp(path.join(os.tmpdir(), "unicodetrack-inline-")),
+      ]);
       workDir = tmpRoot;
       const written = await writeSandboxFiles(tmpRoot, inlineFiles, "Main.java");
       filePaths = written.relativePaths;

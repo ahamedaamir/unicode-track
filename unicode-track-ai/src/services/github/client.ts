@@ -1,5 +1,12 @@
+import dns from "dns";
 import { GitHubBranch, GitHubCommit } from "@/types/project";
 import { RepositoryFileNode } from "./repositories";
+
+try {
+  dns.setDefaultResultOrder("ipv4first");
+} catch {
+  // ignore in non-Node runtimes
+}
 
 export interface ParsedRepoInfo {
   owner: string;

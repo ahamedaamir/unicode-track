@@ -785,7 +785,7 @@ export default function EvaluationsAndMarksPage() {
         [cacheKey]: nextEntry,
       }));
 
-      // Automatically prefetch the primary source file so code viewer & Run button are ready
+      // Automatically prefetch the primary source file & warm Docker repo cache in the background
       const firstCodeFile = flatFiles.find((f) => CODE_FILE_PRIORITY.test(f.name)) || flatFiles[0];
       if (firstCodeFile) {
         setActiveFileIndex(flatFiles.indexOf(firstCodeFile));
@@ -793,6 +793,15 @@ export default function EvaluationsAndMarksPage() {
           fetchFileCodeForTarget(cacheKey, repoUrl, firstCodeFile.path, activeBranch);
         }
       }
+      fetch("/api/docker/prefetch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          repoUrl,
+          branch: activeBranch,
+          commitSha: commits[0]?.hash,
+        }),
+      }).catch(() => {});
       return nextEntry;
     } catch (err: any) {
       setLiveRepoCache((prev) => ({
@@ -1026,6 +1035,7 @@ export default function EvaluationsAndMarksPage() {
     opts?: {
       prefetchedStatus?: { online: boolean; serverVersion?: string; imageReady?: boolean };
       prefetchedBranch?: string;
+      prefetchedCommitSha?: string;
       prefetchedFiles?: { name: string; content: string }[];
     }
   ) => {
@@ -1078,6 +1088,7 @@ export default function EvaluationsAndMarksPage() {
         body: JSON.stringify({
           repoUrl: targetData.repoUrl || undefined,
           branch: opts?.prefetchedBranch,
+          commitSha: opts?.prefetchedCommitSha,
           previousContainerId,
           files: !targetData.repoUrl ? fallbackFiles : undefined,
         }),
@@ -1179,6 +1190,7 @@ export default function EvaluationsAndMarksPage() {
     if (!currentProject || !selectedTarget || !currentTargetData) return;
     await runDockerForTarget(currentProject, selectedTarget, {
       prefetchedBranch: activeLiveRepo?.activeBranch || activeLiveRepo?.defaultBranch,
+      prefetchedCommitSha: activeLiveRepo?.commits?.[0]?.hash,
       prefetchedFiles: !currentTargetData.repoUrl
         ? displayedFiles.map((f) => ({ name: f.path || f.name, content: f.code }))
         : undefined,
