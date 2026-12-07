@@ -461,7 +461,7 @@ export async function POST(req: NextRequest) {
         workDir,
         shellCommand: fullCliCmd,
         stdin,
-        timeoutMs: isHeavyCli ? 180_000 : 30_000,
+        timeoutMs: isHeavyCli ? 180_000 : plan.needsDatabase ? 60_000 : 30_000,
         allowNetwork: plan.needsDatabase || isMaven || isNodeOrWeb || plan.language === "python",
         mountMavenCache: isMaven,
         mountNpmCache: isNodeOrWeb,
@@ -522,7 +522,7 @@ tail -f /tmp/app.log
       const { ready, exitedEarly } = await waitForContainerHttpReady(
         containerName,
         `http://127.0.0.1:${hostPort}/vnc.html`,
-        45_000
+        90_000
       );
       if (!ready) {
         const logs = await execFileAsync("docker", ["logs", "--tail", "60", containerName]).catch(() => ({
@@ -596,7 +596,7 @@ ${runCmd}
     const { ready: webReady, exitedEarly } = await waitForContainerHttpReady(
       containerName,
       `http://127.0.0.1:${hostPort}`,
-      60_000
+      120_000
     );
     if (!webReady) {
       const logs = await execFileAsync("docker", ["logs", "--tail", "80", containerName]).catch(() => ({
