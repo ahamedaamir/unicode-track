@@ -19,6 +19,16 @@ export interface LocalDockerStatus {
   message: string;
 }
 
+const IMAGE_READY_GLOBAL_KEY = "__unicodeTrackRunnerImageVersion";
+
+function getCachedRunnerImageReady(): boolean {
+  return (globalThis as any)[IMAGE_READY_GLOBAL_KEY] === RUNNER_IMAGE_VERSION;
+}
+
+function setCachedRunnerImageReady(ready: boolean): void {
+  (globalThis as any)[IMAGE_READY_GLOBAL_KEY] = ready ? RUNNER_IMAGE_VERSION : null;
+}
+
 /**
  * Checks whether local Docker Desktop is running and reachable on this PC.
  */
@@ -31,6 +41,7 @@ export async function checkLocalDockerStatus(): Promise<LocalDockerStatus> {
     );
     const serverVersion = stdout.trim();
     if (!serverVersion) {
+      setCachedRunnerImageReady(false);
       return {
         online: false,
         imageReady: false,
@@ -38,19 +49,23 @@ export async function checkLocalDockerStatus(): Promise<LocalDockerStatus> {
       };
     }
 
-    let imageReady = false;
-    try {
-      const { stdout: verOut } = await execFileAsync(
-        "docker",
-        ["image", "inspect", RUNNER_IMAGE_NAME, "--format", '{{ index .Config.Labels "org.unicodetrack.runner.version" }}'],
-        {
-          timeout: 3000,
-          windowsHide: true,
-        }
-      );
-      imageReady = verOut.trim() === RUNNER_IMAGE_VERSION;
-    } catch {
-      imageReady = false;
+    let imageReady = getCachedRunnerImageReady();
+    if (!imageReady) {
+      try {
+        const { stdout: verOut } = await execFileAsync(
+          "docker",
+          ["image", "inspect", RUNNER_IMAGE_NAME, "--format", '{{ index .Config.Labels "org.unicodetrack.runner.version" }}'],
+          {
+            timeout: 3000,
+            windowsHide: true,
+          }
+        );
+        imageReady = verOut.trim() === RUNNER_IMAGE_VERSION;
+        setCachedRunnerImageReady(imageReady);
+      } catch {
+        imageReady = false;
+        setCachedRunnerImageReady(false);
+      }
     }
 
     return {
@@ -62,6 +77,7 @@ export async function checkLocalDockerStatus(): Promise<LocalDockerStatus> {
         : `Local Docker Desktop v${serverVersion} is online (runner image v${RUNNER_IMAGE_VERSION} will build on first run).`,
     };
   } catch {
+    setCachedRunnerImageReady(false);
     return {
       online: false,
       imageReady: false,
@@ -74,6 +90,10 @@ export async function checkLocalDockerStatus(): Promise<LocalDockerStatus> {
  * Ensures the unicodetrack-runner:latest image exists locally, building it from docker/runner.Dockerfile if absent.
  */
 export async function ensureRunnerImage(): Promise<void> {
+  if (getCachedRunnerImageReady()) {
+    return;
+  }
+
   try {
     const { stdout: verOut } = await execFileAsync(
       "docker",
@@ -84,6 +104,7 @@ export async function ensureRunnerImage(): Promise<void> {
       }
     );
     if (verOut.trim() === RUNNER_IMAGE_VERSION) {
+      setCachedRunnerImageReady(true);
       return;
     }
   } catch {
@@ -105,6 +126,7 @@ export async function ensureRunnerImage(): Promise<void> {
       windowsHide: true,
     }
   );
+  setCachedRunnerImageReady(true);
 }
 
 /**

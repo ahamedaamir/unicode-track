@@ -50,40 +50,75 @@ export async function detectProjectRunPlan(
   const manifests: Array<{ path: string; snippet: string }> = [];
   const candidateEntries: Array<{ path: string; snippet: string }> = [];
 
+  const manifestTargets: string[] = [];
+  const codeTargets: Array<{ rel: string; base: string }> = [];
+
   for (const rel of filePaths) {
     const lower = rel.toLowerCase();
     const base = path.posix.basename(lower);
-    const full = path.join(/* turbopackIgnore: true */ workDir, rel);
-
-    if (MANIFEST_NAMES.has(base) && manifests.length < 8) {
-      manifests.push({ path: rel, snippet: await safeReadHead(full, 2500) });
+    if (MANIFEST_NAMES.has(base) && manifestTargets.length < 8) {
+      manifestTargets.push(rel);
       continue;
     }
-
     if (
       /\.(java|c|cpp|cc|py|js|ts|mjs)$/i.test(lower) &&
-      !lower.includes("scratch/") &&
-      candidateEntries.length < 25
+      !lower.includes("scratch/")
     ) {
-      const head = await safeReadHead(full, 3500);
-      if (
-        head.includes("static void main") ||
-        /\bint\s+main\s*\(/.test(head) ||
-        head.includes("__main__") ||
-        head.includes("JFrame") ||
-        head.includes("javax.swing") ||
-        head.includes("javafx") ||
-        head.includes("tkinter") ||
-        head.includes("app.listen") ||
-        head.includes("Flask(") ||
-        head.includes("FastAPI(") ||
-        base.startsWith("main.") ||
-        base.startsWith("app.") ||
-        base.startsWith("index.") ||
-        base.includes("databaseconnection")
-      ) {
-        candidateEntries.push({ path: rel, snippet: head.slice(0, 1800) });
-      }
+      codeTargets.push({ rel, base });
+    }
+  }
+
+  // Prioritize likely entrypoint filenames (Main, App, Index, Server, etc.) and shallower paths
+  // before alphabetical subdirectories like controller/, dao/, model/ push them past the cap.
+  const entryNameRe = /^(main|app|application|program|index|server|run|launcher|boot|loginframe)\./i;
+  codeTargets.sort((a, b) => {
+    const aEntry = entryNameRe.test(a.base) ? 0 : 1;
+    const bEntry = entryNameRe.test(b.base) ? 0 : 1;
+    if (aEntry !== bEntry) return aEntry - bEntry;
+    const depthDiff = a.rel.split("/").length - b.rel.split("/").length;
+    if (depthDiff !== 0) return depthDiff;
+    return a.rel.localeCompare(b.rel);
+  });
+  const selectedCodeTargets = codeTargets.slice(0, 60);
+
+  const [manifestReads, codeReads] = await Promise.all([
+    Promise.all(
+      manifestTargets.map(async (rel) => ({
+        path: rel,
+        snippet: await safeReadHead(path.join(/* turbopackIgnore: true */ workDir, rel), 2500),
+      }))
+    ),
+    Promise.all(
+      selectedCodeTargets.map(async ({ rel, base }) => ({
+        rel,
+        base,
+        head: await safeReadHead(path.join(/* turbopackIgnore: true */ workDir, rel), 3500),
+      }))
+    ),
+  ]);
+
+  manifests.push(...manifestReads);
+
+  for (const { rel, base, head } of codeReads) {
+    if (candidateEntries.length >= 25) break;
+    if (
+      head.includes("static void main") ||
+      /\bint\s+main\s*\(/.test(head) ||
+      head.includes("__main__") ||
+      head.includes("JFrame") ||
+      head.includes("javax.swing") ||
+      head.includes("javafx") ||
+      head.includes("tkinter") ||
+      head.includes("app.listen") ||
+      head.includes("Flask(") ||
+      head.includes("FastAPI(") ||
+      base.startsWith("main.") ||
+      base.startsWith("app.") ||
+      base.startsWith("index.") ||
+      base.startsWith("server.") ||
+      base.includes("databaseconnection")
+    ) {
+      candidateEntries.push({ path: rel, snippet: head.slice(0, 1800) });
     }
   }
 
@@ -102,9 +137,27 @@ export async function detectProjectRunPlan(
       .sort((a, b) => a.split("/").length - b.split("/").length);
 
     if (hasJava) {
-      const javaMain =
-        candidateEntries.find((c) => c.path.endsWith(".java") && c.snippet.includes("static void main")) ||
-        candidateEntries.find((c) => c.path.endsWith(".java"));
+      const pomManifest = manifests.find((m) => path.posix.basename(m.path).toLowerCase() === "pom.xml");
+      const pomSrcMatch = pomManifest?.snippet.match(/<sourceDirectory>\s*([^<\s]+)\s*<\/sourceDirectory>/i)?.[1];
+      const pomSrcPrefix = pomSrcMatch ? pomSrcMatch.replace(/^\.\/|\/+$/g, "") + "/" : null;
+
+      const javaMainCandidates = candidateEntries.filter(
+        (c) => c.path.toLowerCase().endsWith(".java") && c.snippet.includes("static void main")
+      );
+      const scoreJavaMain = (c: { path: string; snippet: string }) => {
+        let score = 0;
+        const lower = c.path.toLowerCase();
+        if (pomSrcPrefix && c.path.startsWith(pomSrcPrefix)) score += 20;
+        if (c.path.startsWith("src/")) score += 10;
+        if (/^\s*package\s+[A-Za-z0-9_.]+/m.test(c.snippet)) score += 8;
+        if (/SwingUtilities|JFrame|javax\.swing|javafx/i.test(c.snippet)) score += 6;
+        if (path.posix.basename(lower) === "main.java" || path.posix.basename(lower) === "app.java") score += 4;
+        if (/test|demo|sample|scratch/i.test(lower)) score -= 12;
+        if (c.snippet.includes("Hello and welcome!")) score -= 15;
+        return score;
+      };
+      const sortedMains = [...javaMainCandidates].sort((a, b) => scoreJavaMain(b) - scoreJavaMain(a));
+      const javaMain = sortedMains[0] || candidateEntries.find((c) => c.path.toLowerCase().endsWith(".java"));
       const entryFilePath =
         javaMain?.path || filePaths.find((p) => p.toLowerCase().endsWith(".java")) || "Main.java";
       const snippet = javaMain?.snippet || "";
@@ -112,7 +165,9 @@ export async function detectProjectRunPlan(
         candidateEntries.some((c) => c.snippet.includes("JFrame") || c.snippet.includes("javax.swing") || c.snippet.includes("javafx")) ||
         filePaths.some((p) => p.toLowerCase().includes("/gui/"));
       const srcIdx = entryFilePath.indexOf("/src/");
-      const sourceRoot = entryFilePath.startsWith("src/")
+      const sourceRoot = pomSrcMatch
+        ? pomSrcMatch.replace(/^\.\/|\/+$/g, "")
+        : entryFilePath.startsWith("src/")
         ? "src"
         : srcIdx !== -1
           ? entryFilePath.slice(0, srcIdx + 4)
@@ -260,13 +315,20 @@ export async function detectProjectRunPlan(
       (c.snippet.includes("__main__") || c.snippet.includes("Flask(") || c.snippet.includes("FastAPI(") || c.snippet.includes("tkinter"))
   );
 
-  // Fast-path unambiguous projects (<1ms) to keep Docker startup well under 60s
+  const pyFilesCount = filePaths.filter((p) => p.toLowerCase().endsWith(".py")).length;
+  const pyNamedMains = candidateEntries.filter((c) => {
+    const b = path.posix.basename(c.path.toLowerCase());
+    return b === "main.py" || b === "app.py" || b === "server.py" || b === "run.py";
+  });
+
+  // Fast-path unambiguous projects (<1ms) to keep Docker startup well under 30s
   const isUnambiguous =
     fastHeuristicPlan.language === "web" ||
-    (fastHeuristicPlan.language === "node" && fastHeuristicPlan.runtimeMode === "web") ||
+    fastHeuristicPlan.language === "node" ||
     (fastHeuristicPlan.language === "java" && javaMains.length === 1) ||
     ((fastHeuristicPlan.language === "c" || fastHeuristicPlan.language === "cpp") && cMains.length === 1) ||
-    (fastHeuristicPlan.language === "python" && pyMains.length === 1);
+    (fastHeuristicPlan.language === "python" &&
+      (pyMains.length === 1 || pyFilesCount === 1 || pyNamedMains.length === 1));
 
   if (isUnambiguous || !getGeminiApiKey()) {
     return fastHeuristicPlan;
@@ -312,8 +374,8 @@ Return STRICTLY valid JSON:
     const res = await callLiveGemini({
       contents: prompt,
       config: { responseMimeType: "application/json" },
-      timeoutMs: 6000,
-      models: ["gemini-3-flash-preview", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"],
+      timeoutMs: 3500,
+      models: ["gemini-3.5-flash-lite", "gemini-3.5-flash"],
     });
 
     const clean = (res.text || "")
