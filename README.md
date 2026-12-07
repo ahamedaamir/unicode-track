@@ -3,246 +3,280 @@
   <img src="docs/assets/unicode-track-logo.webp" alt="UniCodeTrack AI logo" width="760" />
 
   <h1>UniCodeTrack AI</h1>
-  <p><strong>BUILD · TRACK · EVALUATE</strong></p>
-  <p><em>AI-powered academic project management, coding assessment, and hackathon platform</em></p>
+  <p><strong>Build · Track · Evaluate</strong></p>
+  <p>An AI-assisted academic project management and coding assessment platform for universities.</p>
 
   <p>
-    <img src="https://img.shields.io/badge/Next.js-App_Router-black?logo=next.js" alt="Next.js" />
-    <img src="https://img.shields.io/badge/TypeScript-blue?logo=typescript" alt="TypeScript" />
+    <img src="https://img.shields.io/badge/Next.js-16-black?logo=next.js" alt="Next.js" />
+    <img src="https://img.shields.io/badge/TypeScript-5-blue?logo=typescript" alt="TypeScript" />
     <img src="https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?logo=supabase" alt="Supabase" />
     <img src="https://img.shields.io/badge/Google-Gemini-4285F4?logo=google" alt="Google Gemini" />
-    <img src="https://img.shields.io/badge/Docker-Execution-2496ED?logo=docker" alt="Docker" />
+    <img src="https://img.shields.io/badge/Docker-Sandbox-2496ED?logo=docker" alt="Docker" />
   </p>
 </div>
 
 ---
 
-## 1. About the project
+## Platform preview
 
-**UniCodeTrack AI** is a university-focused platform that brings academic software project management, student collaboration, GitHub monitoring, practical coding assessments, and AI-assisted evaluation into one workspace.
+The screenshots below use the supplied numbered filenames and follow the platform workflow: overview, lecturer project setup, student project work, document support, Docker execution, and assessment.
 
-Universities often manage project briefs, student groups, submissions, repositories, quizzes, and marks using separate tools and manual processes. UniCodeTrack AI aims to make these workflows more organized and transparent while reducing repetitive work for lecturers.
+### Application and lecturer workspace
 
-The platform connects university administrators, lecturers, and students through faculty-scoped workspaces. Lecturers can create individual or group projects, collect deliverables, inspect GitHub activity, run supported projects in Docker, and use Google Gemini to assist with rubric-based assessment.
+<p align="center">
+  <img src="docs/assets/01-platform-overview-workspace.png" alt="UniCodeTrack AI landing page" width="900" />
+</p>
 
-**Our mission:** Help universities build, track, and evaluate student software projects with clarity, evidence, and responsible AI assistance.
 
-## 2. The problem we address
+---
 
-- Project instructions and submissions can be scattered across documents and messaging platforms.
-- Forming student groups from class lists or PDFs can be time-consuming.
+## Contents
+
+- [About UniCodeTrack AI](#about-unicodetrack-ai)
+- [The problem we address](#the-problem-we-address)
+- [How the platform works](#how-the-platform-works)
+- [Main features](#main-features)
+- [AI capabilities](#ai-capabilities)
+- [Technology stack](#technology-stack)
+- [Architecture](#architecture-at-a-glance)
+- [Supported coding workflows](#supported-coding-workflows)
+- [User roles](#user-roles)
+- [Getting started](#getting-started)
+- [Project structure](#project-structure)
+- [Testing and verification](#testing-and-verification)
+- [Current development status](#current-development-status)
+- [Team and development workflow](#team-alogorythm)
+
+---
+
+## About UniCodeTrack AI
+
+Universities often manage project briefs, student groups, submissions, GitHub repositories, practical assessments, and marks using separate tools and manual processes. This can make it difficult for lecturers to follow student progress and assess each group's actual contribution.
+
+**UniCodeTrack AI brings these workflows into one university-focused platform.**
+
+It connects university administrators, lecturers, and students through faculty-scoped workspaces. Lecturers can create individual or group coding projects, collect deliverables, inspect GitHub activity, run submitted projects in an isolated Docker environment, and use Google Gemini to assist with rubric-based assessment. The platform also includes live practical coding quizzes and student code-learning support.
+
+> **Our goal:** Make academic software projects easier to organize, easier to monitor, and fairer to evaluate.
+
+## The problem we address
+
+- Project information and submission requirements can be scattered across documents and messaging platforms.
+- Creating student groups from class lists or PDFs can take time.
 - Lecturers may need to manually download repositories, configure environments, and inspect code.
-- Reviewing contributions across many GitHub repositories can be difficult.
-- Practical coding assessments and detailed feedback require significant time.
-- Organizing academic projects and hackathon activities across different groups can become complex.
+- GitHub activity can be difficult to review across many groups.
+- Practical coding assessments and feedback require significant lecturer time.
 
-UniCodeTrack AI brings these activities together in a centralized academic workspace.
+UniCodeTrack AI aims to reduce this workload while keeping lecturers in control of academic decisions.
 
-## 3. How it works
+## How the platform works
 
-### 3.1 University and faculty setup
+### 1. University and faculty setup
 
-1. A university administrator registers a university and selects its faculty.
-2. The administrator creates departments and courses for that university-faculty workspace.
+1. A university administrator registers a university and faculty.
+2. The administrator creates the faculty's departments and courses.
 3. The administrator creates lecturer and student accounts.
-4. Lecturers and students sign in using the accounts created for them.
-5. User records and access are associated with the relevant university and faculty.
+4. Lecturers and students sign in using the accounts provisioned for them.
+5. Records and access are scoped to the relevant university/faculty.
 
-### 3.2 Lecturer creates a project
+Newly provisioned lecturer and student accounts use an initial password and are required to change it after their first sign-in.
 
-Lecturers can create projects manually or use the newly implemented **AI Voice Project Assistant**.
+### 2. Lecturer creates a project
 
-#### AI Voice Project Assistant
+<p align="center">
+  <img src="docs/assets/02-ai-voice-project-assistant.png" alt="Project creation with AI voice assistant" width="900" />
+</p>
 
-The assistant provides a conversational way to create an academic project:
+<p align="center">
+  <img src="docs/assets/03-lecturer-create-project-details.png" alt="Lecturer creates project details" width="900" />
+</p>
 
-1. The lecturer starts the voice-assisted project creation flow.
-2. The assistant speaks with the lecturer and asks for the information needed to configure the project.
-3. It listens to the lecturer's spoken responses and helps populate project details.
-4. It can help set the project schedule, including starting and ending times, based on the lecturer's instructions.
-5. The lecturer can review the generated project details and make changes before publishing.
+<p align="center">
+  <img src="docs/assets/04-lecturer-evaluation-rubric-criteria.png" alt="Project requirements and marking criteria" width="900" />
+</p>
 
-The assistant is designed to make project setup more natural and reduce the amount of manual form filling.
-
-> **Development status:** The voice-assisted project creation feature has been newly implemented and is working. It is currently under testing, so its behaviour and reliability are still being validated.
-
-#### Project configuration
-
-A lecturer can configure:
+A lecturer creates a project by configuring:
 
 - Project title and description.
 - Department, student batch, and course.
 - Individual or group project type.
-- Project specification PDF.
-- Project starting and ending date/time.
-- Assessment criteria and marks for each criterion.
-- Required deliverables and submission settings.
+- Project specification document.
+- Start and end dates.
+- Assessment criteria and marks.
+- Required deliverables and their submission windows.
 
-For group projects, the lecturer can upload a group-list PDF, image, or text. Gemini extracts group and member information. The application attempts to match extracted students with registered student records. Ambiguous, missing, or duplicate matches can be flagged for lecturer review.
+For group projects, the lecturer can upload a student-group list. Gemini extracts the group and member information from supported PDFs, images, or text. The system then attempts to match the extracted students with registered student records. Ambiguous, missing, or duplicate matches are flagged for lecturer review rather than silently assigned.
 
-### 3.3 Students complete projects
+<p align="center">
+  <img src="docs/assets/05-lecturer-ai-group-extraction.png" alt="Student groups extracted with AI" width="900" />
+</p>
 
-When the scheduled project becomes available, assigned students can:
 
-- View the project brief, schedule, and requirements.
-- See their assigned group members, when it is a group project.
+### 3. Students complete their projects
+
+<p align="center">
+  <img src="docs/assets/06-student-workspace-dashboard.png" alt="Student workspace dashboard" width="900" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/08-student-group-and-checklist.png" alt="Student group workspace and checklist" width="900" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/09-student-deliverables-submission.png" alt="Student deliverables submission" width="900" />
+</p>
+
+When the project becomes available, assigned students can:
+
+- View the project brief and schedule.
+- See their assigned group members, where applicable.
 - Submit the deliverables enabled by the lecturer.
-- Add a GitHub repository link.
-- Upload documents such as project proposals, ER diagrams, and final reports.
-- Access supported AI document summaries and translations.
+- Provide a GitHub repository link.
+- Upload project documents such as proposals, ER diagrams, and final reports.
+- Use supported AI tools to summarize or translate project specifications into Sinhala or Tamil.
 
-### 3.4 Lecturer monitors and evaluates projects
+<p align="center">
+  <img src="docs/assets/07-student-my-projects.png" alt="Student my projects page" width="900" />
+</p>
 
-When a student or group provides a GitHub repository link, lecturers can inspect repository content and development activity, including branches and commits.
+<p align="center">
+  <img src="docs/assets/10-document-translation-sinhala.png" alt="Project description translated into Sinhala" width="760" />
+</p>
 
-The platform can download supported repositories into its Docker execution environment so lecturers can run and inspect submitted projects from within the platform.
+<p align="center">
+  <img src="docs/assets/11-document-translation-tamil.png" alt="Project description translated into Tamil" width="760" />
+</p>
 
-The lecturer defines the assessment rubric when creating the project. Gemini assists with evaluating submitted work against those lecturer-defined criteria. The lecturer can inspect the evaluation, review evidence, adjust marks, and finalize results. Marks reports can be generated as PDF documents.
+### 4. Lecturer monitors and evaluates work
 
-### 3.5 Live practical coding quizzes
+<p align="center">
+  <img src="docs/assets/12-lecturer-docker-run-console.png" alt="Lecturer Docker run console" width="900" />
+</p>
 
-Lecturers can create practical quizzes by uploading a question-paper PDF and configuring quiz settings.
+<p align="center">
+  <img src="docs/assets/13-docker-sandbox-live-gui.png" alt="Docker sandbox live GUI" width="900" />
+</p>
 
-1. Gemini extracts supported coding questions from the PDF.
-2. The lecturer reviews the generated questions and starts the quiz.
-3. A four-digit session code is shown to eligible students.
-4. Students join the live quiz and answer within the configured time.
-5. Gemini assists in evaluating each student's answers and explaining syntax or logic mistakes.
-6. Lecturers can review the results and marks.
+<p align="center">
+  <img src="docs/assets/14-lecturer-evaluations-and-marks.png" alt="Lecturer evaluations and marks" width="900" />
+</p>
 
-## 4. Main features
+When students connect a GitHub repository, lecturers can inspect repository files and development activity, including branches and commits. The platform can download a repository into its execution environment so the lecturer can run and inspect the submitted project.
 
-| Feature | Description |
+The lecturer defines the assessment rubric when creating the project. Gemini can then assist with evaluating the submitted work against those lecturer-defined criteria. The lecturer can review the evidence, adjust marks, and finalize the assessment. Marks reports can be exported as PDF documents.
+
+### 5. Uploaded student group-list example
+
+The following screenshot shows an example student group-list document used during the lecturer's group setup workflow.
+
+<p align="center">
+  <img src="docs/assets/15-student-group-list-document.png" alt="Uploaded student group list document" width="760" />
+</p>
+
+### 5. Lecturer runs practical coding quizzes
+
+Lecturers can create a practical quiz by uploading a question paper, choosing supported quiz settings, and opening a live quiz session. The system generates a four-digit join code for eligible students.
+
+Gemini can extract coding questions from the uploaded PDF. Students join the session, complete the questions within the time limit, and submit their answers. Gemini-assisted evaluation provides question-level marks and explanations of errors. Lecturers can review results and export marks.
+
+---
+
+## Main features
+
+| Feature | What it does |
 |---|---|
-| University and faculty workspaces | Organize institutional data and access by university and faculty |
+| University/faculty workspaces | Separates institutional data and user access by faculty |
 | Academic administration | Manage departments, courses, lecturers, and students |
-| AI voice-assisted project creation | Conversational assistant listens, asks setup questions, and helps configure project details and schedule times; currently under testing |
-| Academic project management | Create individual or group projects with batches, courses, schedules, rubrics, and deliverables |
-| AI group extraction | Extract group lists from PDFs, images, or text and match members to registered students |
+| Project creation | Configure project details, batches, courses, schedules, rubrics, and deliverables |
+| AI group extraction | Extract group lists from PDFs, images, or text and match them to registered students |
 | Student project workspace | View assigned projects, group members, schedules, and submissions |
 | GitHub integration | Inspect repository files, branches, commits, and contribution activity |
-| Docker project runner | Run supported student projects in a containerized environment |
-| AI-assisted project evaluation | Review code and submissions against lecturer-defined assessment criteria |
-| ER diagram analysis | Analyze submitted ER diagrams against SQL definitions available in a linked repository |
-| Similarity and viva support | Identify potential code-similarity signals and prepare viva questions for lecturer review |
+| Docker project runner | Run supported student projects in an isolated container environment |
+| AI-assisted evaluation | Review code and submissions against lecturer-defined criteria |
+| ER diagram analysis | Compare submitted ER diagram information with SQL definitions from a linked repository |
+| Academic integrity support | Identify code similarity signals and generate viva questions for lecturer follow-up |
 | Live coding quizzes | Run timed practical quizzes using a four-digit session code |
-| AI Code Error Tutor | Explain supported C, Java, and Python errors and suggest corrections |
-| Document assistance | Summarize and translate supported project documents into English, Sinhala, or Tamil |
-| PDF marks reports | Generate assessment reports for lecturer review |
+| AI Code Error Tutor | Explain common C, Java, and Python errors and suggest corrections |
+| Sinhala and Tamil support | Summarize and translate project documents for students |
+| PDF reports | Generate marks reports for lecturer review and record keeping |
 
-## 5. Google Gemini AI integration
+## AI capabilities
 
-Google Gemini is integrated through a centralized server-side AI service layer using Google's `@google/genai` SDK.
+Google Gemini is integrated through a server-side AI service layer. It is used for tasks such as:
 
-Gemini is used for tasks including:
-
-- Conversational voice-assisted project creation.
-- Extracting student groups and members from uploaded documents.
-- Generating structured project requirements.
-- Reviewing source code and assisting with rubric-based evaluation.
-- Analyzing ER diagram submissions against repository SQL definitions.
+- Extracting student groups from uploaded documents.
+- Generating project requirements from lecturer input.
+- Assisting with code review and rubric-based project evaluation.
+- Analyzing ER diagrams against repository SQL definitions.
 - Extracting coding questions from quiz PDFs.
 - Evaluating practical quiz answers and explaining mistakes.
-- Diagnosing code errors and suggesting corrections.
+- Producing code-error explanations and corrected examples.
 - Summarizing and translating project documents.
-- Generating marks-report explanations.
-- Supporting code-similarity review and viva-question generation.
-- Helping detect project entry points and runtime requirements.
+- Supporting project creation through a voice assistant.
+- Helping identify potentially similar submissions and generating viva questions.
 
-### 5.1 Gemini models configured in the project
+### Responsible AI-assisted assessment
 
-The supplied AI integration architecture documents the following default model priority chain:
+AI-generated marks are **recommendations for lecturer review**, not an automatic replacement for academic judgement.
 
-| Priority | Model ID | Configured purpose |
-|---:|---|---|
-| 1 | `gemini-3.1-flash-lite` | Default fast, low-latency model |
-| 2 | `gemini-3.6-flash` | Fallback model |
-| 3 | `gemini-3.5-flash-lite` | Fallback model |
-| 4 | `gemini-3.5-flash` | Fallback model |
-| 5 | `gemini-3.7-flash` | Fallback model |
-| 6 | `gemini-3.8-flash` | Final model in the documented default chain |
+The application validates structured AI responses, checks criterion scores against their maximum marks, and calculates totals in application code. Lecturers retain the ability to review and adjust marks before finalization. Similarity indicators are intended to support further review, not to make automatic misconduct decisions.
 
-Some AI features define their own model preferences and timeout settings. For example:
-
-- **Voice Project Assistant:** Uses a feature-specific chain, with separate preferences for audio input and text-only requests.
-- **Marks Report Generator:** Uses a specialized chain and output-token limit.
-- **Docker Entrypoint Detector:** Uses a specialized chain, while deterministic repository checks handle clear cases first.
-
-The shared Gemini client attempts models in priority order when a request fails, times out, or encounters an unavailable model. The configured model IDs reflect the supplied project architecture; actual availability depends on the Google AI API project and Google's current model access. Verify model availability and quotas in your own Google AI environment before deployment.
-
-### 5.2 Responsible AI-assisted assessment
-
-AI-generated evaluation is intended to **assist lecturers, not replace academic judgement**.
-
-- The lecturer defines the criteria and maximum marks.
-- AI responses are validated before being used by the application.
-- Criterion scores are constrained to their configured mark ranges.
-- Total marks are calculated by application logic.
-- Lecturers can review and adjust marks before finalizing results.
-- Similarity indicators support further investigation and are not automatic misconduct decisions.
-
-## 6. Technology stack
+## Technology stack
 
 | Area | Technologies |
 |---|---|
 | Frontend | Next.js App Router, React, TypeScript |
-| Styling and UI | Tailwind CSS, shadcn/ui, Lucide React |
+| Styling and UI | Tailwind CSS, Lucide React |
 | Backend | Next.js Route Handlers and Middleware |
 | Database | Supabase PostgreSQL |
 | Authentication and access | Application sessions, role checks, PostgreSQL Row-Level Security |
 | File storage | Supabase Storage |
-| AI integration | Google Gemini API, `@google/genai` |
-| Voice interaction | Browser audio input with Gemini-powered voice assistant |
-| Version control integration | GitHub REST API |
+| AI | Google Gemini API using `@google/genai` |
+| Source control integration | GitHub REST API |
 | Code execution | Docker-based runner and local compiler/runtime support |
-| Document processing | `unpdf` and document parsing utilities |
+| Document processing | `unpdf`, document parsing utilities |
 | Charts | Recharts |
-| Development IDE | Google Antigravity |
-| Source control | Git and GitHub |
 
-## 7. System architecture
+## Architecture at a glance
 
 ```mermaid
 flowchart TD
-    U[University Admin / Lecturer / Student] --> WEB[Next.js Web Application]
-    WEB --> AUTH[Session and Access Layer]
-    AUTH --> API[Next.js API Routes]
-    API --> DB[(Supabase PostgreSQL and Storage)]
-    API --> AI[Central Gemini AI Service]
-    API --> GH[GitHub REST API]
-    API --> DOCKER[Docker Execution Runner]
-    AI --> API
-    GH --> API
-    DOCKER --> API
-    DB --> WEB
+    A[University Admin / Lecturer / Student] --> B[Next.js Web Application]
+    B --> C[Next.js API and Session Layer]
+    C --> D[(Supabase PostgreSQL, Auth and Storage)]
+    C --> E[Google Gemini AI Services]
+    C --> F[GitHub API]
+    C --> G[Docker Execution Runner]
+    D --> B
+    E --> C
+    F --> C
+    G --> C
 ```
 
-### Server-side security
+**Security boundaries:** Gemini credentials, privileged database credentials, GitHub tokens, and session-signing secrets are kept on the server. Browser requests are handled through application APIs and database access policies.
 
-Sensitive credentials are kept on the server. Browser components do not directly receive privileged Gemini, GitHub, session-signing, or Supabase service-role secrets. Requests that need privileged operations pass through Next.js server routes and the application's access-control layer.
+## Supported coding workflows
 
-## 8. Supported coding workflows
+- **Practical quiz and standalone code playground:** C, Java, and Python.
+- **Docker project evaluation:** The runner includes support for multiple project types and runtime modes. Actual execution depends on the repository structure, dependencies, and runner configuration.
+- **Web projects:** The runner is designed to support supported Node.js and web application workflows, including Next.js projects.
 
-- **Standalone coding and practical quizzes:** C, Java, and Python.
-- **Docker-based project execution:** Supports configured project types and runtime modes. Execution depends on repository structure, dependencies, and runner configuration.
-- **Web application projects:** The runner is designed for supported Node.js and web application workflows, including Next.js projects.
+Docker is required for the container-based project evaluation workflow. The standalone code playground uses the relevant local compiler/runtime tools.
 
-Docker Desktop is required for local container-based project execution. The standalone code playground also requires the relevant compiler or runtime tools.
+## User roles
 
-## 9. User roles
-
-| Role | Responsibilities |
+| Role | Main responsibilities |
 |---|---|
-| Site Owner | Manage platform-level settings and university/faculty onboarding |
+| Site Owner | Onboard and manage university/faculty tenants and platform-level settings |
 | University/Faculty Admin | Manage departments, courses, lecturers, and students within the faculty |
-| Lecturer | Create projects manually or with the AI voice assistant, create quizzes, monitor submissions, inspect GitHub activity, and evaluate student work |
-| Student | Access assigned projects, collaborate with group members, submit deliverables, connect repositories, and participate in quizzes |
+| Lecturer | Create projects and quizzes, monitor submissions, inspect GitHub activity, and assess student work |
+| Student | Access assigned projects, submit deliverables, connect repositories, and participate in quizzes |
 
-## 10. Getting started
+## Getting started
 
 ### Prerequisites
 
-Install the following:
+Install the following before running the application:
 
 - Node.js 20 or later
 - npm
@@ -250,111 +284,133 @@ Install the following:
 - A Supabase project
 - A Google Gemini API key
 - Docker Desktop (for Docker-based project execution)
-- Relevant local compilers/runtimes if using the standalone code playground:
+- Relevant local compilers/runtimes if you plan to use the standalone code playground:
   - GCC for C
   - JDK for Java
   - Python 3 for Python
 
-An optional GitHub access token can be configured for API rate limits and private repository access, according to the application's supported configuration.
+An optional GitHub access token can be configured for higher API rate limits and access to private repositories.
 
-### 10.1 Clone the repository
+### 1. Clone the repository
 
-Replace the URL and folder name with the repository details for your checkout.
+Replace the URL below with the repository URL provided by your team:
 
 ```bash
-git clone https://github.com/ahamedaamir/unicode-track.git
-cd unicode-track
+git clone <YOUR_REPOSITORY_URL>
+cd <YOUR_PROJECT_FOLDER>
 ```
 
-### 10.2 Install dependencies
+### 2. Install dependencies
 
 ```bash
 npm install
 ```
 
-### 10.3 Configure environment variables
+### 3. Configure environment variables
 
-Create a `.env.local` file in the project root. Use the repository's `.env.example` as the source of truth for the exact environment variable names.
+Create a `.env.local` file in the project root. Use the project's `.env.example` as the source of truth for the exact variable names required by your current checkout.
 
-The public Supabase connection values typically include:
+At minimum, configure the public Supabase connection values:
 
 ```env
 NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 ```
 
-Configure the private server-side credentials required by your checkout, including the Gemini API key, Supabase service-role key, session-signing secret, site-owner authentication secret, and optional GitHub access token.
+Also configure the private server-side credentials required by the project, including:
 
-> **Security:** Never put private credentials in `NEXT_PUBLIC_` variables. Never commit `.env.local`, API keys, passwords, or private tokens to GitHub.
+- Google Gemini API key
+- Supabase service-role key
+- Session-signing secret
+- Site-owner authentication secret
+- Optional GitHub access token
 
-### 10.4 Set up the database
+**Important:** Use the exact private variable names shown in `.env.example` and the relevant server configuration. Never add private secrets to `NEXT_PUBLIC_` variables, commit `.env.local`, or share credentials in screenshots or public repositories.
 
-1. Open your Supabase project.
-2. Open the SQL Editor.
-3. Apply the database setup SQL and migrations included in the repository.
-4. Apply migrations in the correct chronological order.
-5. Confirm that required storage buckets and access policies are configured.
+### 4. Set up the database
+
+1. Open the Supabase project.
+2. Go to the SQL Editor.
+3. Run `supabase/full_schema_setup.sql`.
+4. Apply the SQL migrations in `supabase/migrations/` in chronological order.
+5. Confirm that the required private storage buckets are configured.
 6. Add seed data only if needed for your development environment.
 
-Use the schema and migrations from the same version of the repository. Check the current repository files for the exact setup SQL filename and migration order.
+Use the schema and migrations from the same version of the repository. Do not apply migrations out of order.
 
-### 10.5 Build the Docker runner
+### 5. Build the Docker runner
 
-If your checkout includes the documented Docker runner file, start Docker Desktop and run:
+Make sure Docker Desktop is running, then execute this command from the project root:
 
 ```bash
 docker build -t unicodetrack-runner:latest -f docker/runner.Dockerfile .
 ```
 
-### 10.6 Run the development server
+### 6. Start the development server
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-### 10.7 Run project checks
+### 7. Verify the application
 
-The supplied project architecture documents an integration/security review script and TypeScript/build checks. Run the commands supported by your current checkout:
+The project includes an integration and security review script. Run:
 
 ```bash
 npx tsx scripts/test-integration-review.ts
 npx tsc --noEmit
 npm run build
+```
+
+Run the lint command as part of your quality checks:
+
+```bash
 npm run lint
 ```
 
-## 11. Development environment
+See the current test and verification section below for the recorded results from the documented project snapshot.
 
-The team used **Google Antigravity** as its AI-assisted development IDE while building UniCodeTrack AI.
+---
 
-Git and GitHub were used for source control and collaborative development. Antigravity is a development tool, not a runtime dependency: contributors can use another compatible IDE or code editor.
+## Project structure
 
-## 12. Project structure
-
-The following is a high-level view of the application's main areas. Exact folders may evolve during development.
+The main application code is organized approximately as follows:
 
 ```text
 unicode-track-ai/
+├── docs/
+│   └── assets/
+│       ├── 01-platform-overview-workspace.png
+│       ├── 02-ai-voice-project-assistant.png
+│       └── ... (through 15-student-group-list-document.png)
 ├── docker/
-├── public/
+│   └── runner.Dockerfile
 ├── scripts/
+│   └── test-integration-review.ts
 ├── supabase/
-│   ├── migrations/
-│   └── seed.sql
+│   ├── full_schema_setup.sql
+│   ├── seed.sql
+│   └── migrations/
 └── src/
     ├── app/
     │   ├── (auth)/
     │   ├── (public)/
+    │   ├── UniCodeAdmin/
     │   ├── dashboard/
     │   └── api/
+    │       ├── academic/
     │       ├── ai/
     │       ├── auth/
+    │       ├── code/
     │       ├── docker/
     │       ├── github/
+    │       ├── hackathons/
+    │       ├── notifications/
     │       ├── projects/
-    │       └── quizzes/
+    │       ├── quizzes/
+    │       └── system-admin/
     ├── components/
     ├── context/
     ├── lib/
@@ -364,17 +420,28 @@ unicode-track-ai/
     └── types/
 ```
 
-## 13. Current development status
+## Testing and verification
 
-The academic project-management workflow, GitHub integration, AI-assisted evaluation, Docker execution workflow, and practical coding quiz features are part of the documented project implementation.
+The following results are recorded in the supplied project documentation for that project snapshot:
 
-The **AI Voice Project Assistant** has been newly implemented and is working, but remains under testing.
+| Check | Recorded result |
+|---|---|
+| Integration and security review script | 21 passed, 0 failed |
+| TypeScript check (`npx tsc --noEmit`) | Passed |
+| Production build (`npm run build`) | Passed |
+| ESLint (`npm run lint`) | Not passing at that snapshot: 670 problems (377 errors and 293 warnings) |
 
-The **Hackathon Management** module is currently under development and should be considered subject to end-to-end verification before being described as production-ready.
+These are historical recorded results, not a guarantee that the current checkout has the same results. Re-run the commands above after making changes.
 
-## 14. Team ALOGORYTHM
+## Current development status
 
-Built with dedication by **ALOGORYTHM**.
+The core academic workflows documented above include university/faculty administration, project management, GitHub integration, AI-assisted evaluation, code execution, and practical quizzes.
+
+The **Hackathon Management** area is under development and requires final end-to-end verification. Its presence in the codebase should not be interpreted as a fully verified production workflow.
+
+## Team ALOGORYTHM
+
+Built by **ALOGORYTHM**.
 
 | Team member |
 |---|
@@ -382,9 +449,9 @@ Built with dedication by **ALOGORYTHM**.
 | Razim |
 | Aysha |
 
-## 15. Development workflow
+## Development workflow
 
-The team uses Git branches to organize collaborative development.
+The team uses Git branches to organize development. The documented branch roles are:
 
 | Branch | Purpose |
 |---|---|
@@ -402,24 +469,31 @@ Typical workflow:
 4. Test the integrated changes.
 5. Merge verified changes into `main`.
 
-## 16. Roadmap
+## Roadmap
 
-- [x] University and faculty administration
+- [x] Faculty-scoped university administration
 - [x] Lecturer and student account workflows
 - [x] Academic project creation and assignment
-- [x] AI-assisted group extraction and student matching
+- [x] Group extraction and student matching assistance
 - [x] GitHub repository inspection
-- [x] AI-assisted project evaluation
+- [x] AI-assisted project and quiz evaluation workflows
 - [x] Docker-based project execution workflow
 - [x] Practical coding quiz workflow
-- [x] AI voice-assisted project creation (implemented; testing in progress)
 - [ ] Complete end-to-end verification of hackathon management
-- [ ] Expand automated test coverage and improve lint quality
-- [ ] Continue improving deployment readiness and operational monitoring
+- [ ] Continue improving automated tests, lint quality, and deployment readiness
 
-The roadmap reflects the current documented development snapshot and should be updated as implementation changes.
+The roadmap reflects the documented implementation snapshot and should be updated as features change.
 
-## 17. License
+## Contributing
+
+Contributions from the team are welcome. Before opening a pull request:
+
+1. Keep changes focused and use the team's branch workflow.
+2. Run the relevant type checks and tests.
+3. Never commit API keys, passwords, private tokens, or `.env.local`.
+4. Include clear notes for database schema or migration changes.
+
+## License
 
 This project is developed by Team ALOGORYTHM. A formal open-source license has not yet been specified.
 
@@ -427,8 +501,10 @@ This project is developed by Team ALOGORYTHM. A formal open-source license has n
 
 <div align="center">
 
-  <h3>UniCodeTrack AI</h3>
-  <strong>BUILD · TRACK · EVALUATE</strong>
-  <p><em>Bringing academic software projects, collaboration, and AI-assisted evaluation together.</em></p>
+  **UniCodeTrack AI**
+
+  *Build · Track · Evaluate*
+
+  <sub>Helping universities manage software projects with clarity, evidence, and AI assistance.</sub>
 
 </div>
