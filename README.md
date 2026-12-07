@@ -262,8 +262,8 @@ An optional GitHub access token can be configured for API rate limits and privat
 Replace the URL and folder name with the repository details for your checkout.
 
 ```bash
-git clone <YOUR_REPOSITORY_URL>
-cd <YOUR_PROJECT_FOLDER>
+git clone https://github.com/ahamedaamir/unicode-track.git
+cd unicode-track
 ```
 
 ### 10.2 Install dependencies
