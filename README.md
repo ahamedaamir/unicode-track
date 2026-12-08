@@ -297,6 +297,12 @@ flowchart TD
     G --> C
 ```
 
+### Detailed system architecture
+
+<p align="center">
+  <img src="docs/assets/unicodetrack-architecture.png" alt="Detailed UniCodeTrack AI system architecture" width="1000" />
+</p>
+
 **Security boundaries:** Gemini credentials, privileged database credentials, GitHub tokens, and session-signing secrets are kept on the server. Browser requests are handled through application APIs and database access policies.
 
 ## Supported coding workflows
