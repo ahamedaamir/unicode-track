@@ -17,11 +17,11 @@
 
 ---
 
-## Platform at a glance
+## Platform preview
 
-UniCodeTrack AI brings project setup, student collaboration, code execution, and academic assessment into one connected workspace.
+The screenshots below use the supplied numbered filenames and follow the platform workflow: overview, lecturer project setup, student project work, document support, Docker execution, and assessment.
 
-**Explore the platform:** follow the workflow below, then visit the dedicated AI Features section to see the AI-powered tools grouped together.
+### Application and lecturer workspace
 
 <p align="center">
   <img src="docs/assets/01-platform-overview-workspace.png" alt="UniCodeTrack AI landing page" width="900" />
@@ -37,7 +37,6 @@ UniCodeTrack AI brings project setup, student collaboration, code execution, and
 - [How the platform works](#how-the-platform-works)
 - [Main features](#main-features)
 - [AI capabilities](#ai-capabilities)
-  - [AI features in action](#ai-features-in-action)
 - [Technology stack](#technology-stack)
 - [Architecture](#architecture-at-a-glance)
 - [Supported coding workflows](#supported-coding-workflows)
@@ -52,9 +51,9 @@ UniCodeTrack AI brings project setup, student collaboration, code execution, and
 
 ## About UniCodeTrack AI
 
-Managing a university software project often involves many separate tasks: sharing project briefs, forming student groups, collecting submissions, checking GitHub repositories, running code, and awarding marks. When these tasks happen in different tools, tracking progress and evaluating each group's contribution becomes difficult.
+Universities often manage project briefs, student groups, submissions, GitHub repositories, practical assessments, and marks using separate tools and manual processes. This can make it difficult for lecturers to follow student progress and assess each group's actual contribution.
 
-**UniCodeTrack AI brings these academic project workflows together in one university-focused platform.**
+**UniCodeTrack AI brings these workflows into one university-focused platform.**
 
 It connects university administrators, lecturers, and students through faculty-scoped workspaces. Lecturers can create individual or group coding projects, collect deliverables, inspect GitHub activity, run submitted projects in an isolated Docker environment, and use Google Gemini to assist with rubric-based assessment. The platform also includes live practical coding quizzes and student code-learning support.
 
@@ -72,8 +71,6 @@ UniCodeTrack AI aims to reduce this workload while keeping lecturers in control 
 
 ## How the platform works
 
-The platform follows a simple journey: set up the university, create a project, let students work, and review the submitted work.
-
 ### 1. University and faculty setup
 
 1. A university administrator registers a university and faculty.
@@ -84,87 +81,145 @@ The platform follows a simple journey: set up the university, create a project, 
 
 Newly provisioned lecturer and student accounts use an initial password and are required to change it after their first sign-in.
 
-### 2. Lecturer creates a project
+### 2. Lecturer creates and manages a project
 
-The lecturer enters the project information and defines how the work will be assessed.
+This workflow brings project setup, group creation, student submissions, project execution, and assessment together in one place.
+
+#### 2.1 Create the project details
+
+The lecturer starts by entering the project information, including its title, description, department, student batch, course, project type, schedule, and required deliverables.
 
 <p align="center">
-  <img src="docs/assets/03-lecturer-create-project-details.png" alt="Lecturer creates project details" width="900" />
+  <img src="docs/assets/03-lecturer-create-project-details.png" alt="Lecturer enters project details" width="900" />
+</p>
+
+#### 2.2 Create a project using the AI voice assistant
+
+Lecturers can also use the AI voice assistant to create a project without manually typing all the project information. The lecturer can provide project details through voice input and use the assistant to help prepare the project information.
+
+<p align="center">
+  <img src="docs/assets/02-ai-voice-project-assistant.png" alt="AI voice assistant for project creation" width="900" />
+</p>
+
+> **Development note:** The voice-assisted project creation feature has been tested and is still under development. Its functionality is being refined.
+
+#### 2.3 Upload a student-group PDF and create separate groups
+
+Instead of manually entering every group and member, the lecturer can upload a student-group list as a PDF. Gemini AI reads the document, extracts the group names and their student members, and helps create separate group workspaces in the platform. Extracted students are matched with registered student records; unclear or unmatched entries can be reviewed by the lecturer.
+
+<p align="center">
+  <img src="docs/assets/05-lecturer-ai-group-extraction.png" alt="Gemini AI extracts student groups and members from the uploaded document" width="900" />
+</p>
+
+The following is an example of the student-group PDF uploaded by the lecturer:
+
+<p align="center">
+  <img src="docs/assets/15-student-group-list-document.png" alt="Example of an uploaded student group-list PDF" width="760" />
+</p>
+
+The following screenshot shows the separate groups created from the uploaded group information:
+
+<p align="center">
+  <img src="docs/assets/14-lecturer-evaluations-and-marks.png" alt="Separate student groups created for the project" width="900" />
+</p>
+
+This saves lecturers from manually reading a group-list document and creating each group and membership one by one. It can reduce repetitive administrative work, speed up project setup, and give each group its own workspace sooner.
+
+#### 2.4 Upload project requirements and define the marking rubric
+
+The lecturer can upload the project-requirements PDF and configure the assessment requirements in the platform. Each requirement can be assigned a mark, with the rubric configured against a total of 100 marks. These lecturer-defined requirements and marks are then used later when evaluating the submitted projects.
+
+<p align="center">
+  <img src="docs/assets/04-lecturer-evaluation-rubric-criteria.png" alt="Lecturer defines project requirements and marks for each criterion" width="900" />
+</p>
+
+Defining the rubric before students begin helps make the expected work and assessment criteria clear. It also gives the later AI-assisted evaluation a lecturer-defined basis for reviewing each group's work.
+
+#### 2.5 Students work in separate group workspaces
+
+Once the project and groups are set up, students can access their own group workspace. Group members can view the project information, coordinate their work, and follow the checklist and tasks for the project.
+
+<p align="center">
+  <img src="docs/assets/08-student-group-and-checklist.png" alt="Student group workspace and project checklist" width="900" />
+</p>
+
+Students can upload the deliverables requested by the lecturer, such as project documents and other required files, through their workspace.
+
+<p align="center">
+  <img src="docs/assets/09-student-deliverables-submission.png" alt="Students submit the required project deliverables" width="900" />
+</p>
+
+Keeping group workspaces and deliverables in one platform makes it easier for students to understand what they need to submit and helps lecturers find each group's submitted work without searching across separate channels.
+
+#### 2.6 Students translate project requirements into Sinhala or Tamil
+
+Students can use Gemini AI to translate the project-requirements document in their workspace into Sinhala or Tamil.
+
+<p align="center">
+  <img src="docs/assets/10-document-translation-sinhala.png" alt="Project requirements translated into Sinhala" width="760" />
 </p>
 
 <p align="center">
-  <img src="docs/assets/04-lecturer-evaluation-rubric-criteria.png" alt="Project requirements and marking criteria" width="900" />
+  <img src="docs/assets/11-document-translation-tamil.png" alt="Project requirements translated into Tamil" width="760" />
 </p>
 
-A lecturer creates a project by configuring:
+This helps students understand project instructions and assessment expectations in a language they are more comfortable with. It can reduce misunderstandings about requirements and help students focus on completing the project.
 
-- Project title and description.
-- Department, student batch, and course.
-- Individual or group project type.
-- Project specification document.
-- Start and end dates.
-- Assessment criteria and marks.
-- Required deliverables and their submission windows.
+#### 2.7 Lecturer reviews GitHub contributions and runs student projects locally
 
-For group projects, the lecturer can upload a student-group list. Gemini extracts the group and member information from supported PDFs, images, or text. The system then attempts to match the extracted students with registered student records. Ambiguous, missing, or duplicate matches are flagged for lecturer review rather than silently assigned.
-
-### 3. Students complete their projects
-
-Students use their workspace to find assigned projects, collaborate with group members, and submit the required deliverables.
+Students can provide their GitHub repository links as part of their project submission. From the same platform, lecturers can review repositories from multiple groups, inspect project code and development activity such as branches and commits, and run submitted projects without having to manually set up every project on their own.
 
 <p align="center">
-  <img src="docs/assets/07-student-my-projects.png" alt="Student my projects page" width="900" />
+  <img src="docs/assets/13-docker-sandbox-live-gui.png" alt="Student Java Faculty Management System running in the local Docker sandbox" width="900" />
 </p>
 
-<p align="center">
-  <img src="docs/assets/06-student-workspace-dashboard.png" alt="Student workspace dashboard" width="900" />
-</p>
+When the lecturer chooses to run a submitted project, Gemini AI helps inspect the project to identify its programming language and required dependencies. The Docker runner then prepares and runs the project in a container on the lecturer's own desktop or laptop.
+
+**Important — local demo, not a hosted execution service:** This is a demonstration project. Student projects are run using the lecturer's local Docker environment; they are not executed on a hosted UniCodeTrack server. The current runner has been developed for Java, Python, C, and Next.js projects. A Java Faculty Management System repository submitted as a student project has been tested running through this workflow. The Docker project runner is still being enhanced, and execution can depend on a repository's structure and dependencies.
+
+This workflow can save lecturers time because they can inspect several groups' repositories and run their projects from one platform, rather than repeatedly downloading code, installing dependencies, and configuring separate environments manually. It also helps lecturers review the submitted code alongside the running application.
+
+#### 2.8 Evaluate one group's project with Gemini AI
+
+After students submit their deliverables and the project duration has ended, the lecturer can evaluate the group's work against the requirements and marking rubric defined when the project was created.
+
+Gemini AI assists by reviewing the group's code and submitted deliverables against the lecturer's project requirements. For each requirement, it provides a suggested mark, feedback, and reasoning explaining why that mark was given. It also prepares an overall summary for the group.
 
 <p align="center">
-  <img src="docs/assets/08-student-group-and-checklist.png" alt="Student group workspace and checklist" width="900" />
+  <img src="docs/assets/16-ai-assisted-criterion-marks.png" alt="AI-assisted marks for individual project requirements" width="900" />
 </p>
 
 <p align="center">
-  <img src="docs/assets/09-student-deliverables-submission.png" alt="Student deliverables submission" width="900" />
+  <img src="docs/assets/17-ai-evaluation-feedback.png" alt="AI evaluation feedback and reasoning for a group's project" width="900" />
 </p>
 
-When the project becomes available, assigned students can:
+The lecturer remains responsible for the final result. They can review the AI's reasoning and feedback, edit the suggested marks when necessary, and confirm the assessment. This makes the AI an assessment assistant rather than a replacement for the lecturer's academic judgement.
 
-- View the project brief and schedule.
-- See their assigned group members, where applicable.
-- Submit the deliverables enabled by the lecturer.
-- Provide a GitHub repository link.
-- Upload project documents such as proposals, ER diagrams, and final reports.
-- Use AI tools to summarize or translate project specifications into Sinhala or Tamil. See [AI features in action](#ai-features-in-action) for examples.
+#### 2.9 Evaluate all groups in one action
 
-### 4. Lecturer runs and reviews submitted projects
-
-Lecturers can inspect repository activity and run supported submissions in the Docker-based execution environment.
+Lecturers do not need to open and evaluate every group separately. They can use the **Evaluate Every Group** action to start Gemini-assisted evaluation for all project groups. The system assesses each group's code and deliverables against the same lecturer-defined project requirements and produces marks and feedback for the groups.
 
 <p align="center">
-  <img src="docs/assets/12-lecturer-docker-run-console.png" alt="Lecturer Docker run console" width="900" />
+  <img src="docs/assets/18-one-click-all-groups-evaluation.png" alt="Evaluate all project groups with one action" width="900" />
 </p>
+
+The lecturer can also use the **Similarity Check with AI** action to help identify cases where multiple groups may have submitted the same or similar files or links. Similarity results are indicators for lecturer review and should not be treated as an automatic finding of misconduct.
+
+After evaluation, the platform stores the group's marks and feedback so the lecturer can review the assessment record. The following image is an example of stored evaluation results for Group 1:
 
 <p align="center">
-  <img src="docs/assets/13-docker-sandbox-live-gui.png" alt="Docker sandbox live GUI" width="900" />
+  <img src="docs/assets/19-group1-evaluation-feedback-example.png" alt="Example of saved Group 1 marks and evaluation feedback" width="900" />
 </p>
 
-When students connect a GitHub repository, lecturers can inspect repository files and development activity, including branches and commits. The platform can download a repository into its execution environment so the lecturer can run and inspect the submitted project.
+Evaluating groups in one action can reduce repetitive marking work, help apply the same rubric consistently across groups, and give lecturers a quicker overview of group performance. Criterion-level reasoning and feedback also make it easier for lecturers to review, adjust, and explain the final marks.
 
-The lecturer defines the assessment rubric when creating the project. Gemini can then assist with evaluating the submitted work against those lecturer-defined criteria. The lecturer can review the evidence, adjust marks, and finalize the assessment. Marks reports can be exported as PDF documents.
-
-
-### 5. Lecturer runs practical coding quizzes
+### 3. Lecturer runs practical coding quizzes
 
 Lecturers can create a practical quiz by uploading a question paper, choosing supported quiz settings, and opening a live quiz session. The system generates a four-digit join code for eligible students.
 
 Gemini can extract coding questions from the uploaded PDF. Students join the session, complete the questions within the time limit, and submit their answers. Gemini-assisted evaluation provides question-level marks and explanations of errors. Lecturers can review results and export marks.
 
----
-
 ## Main features
-
-The platform combines academic administration, project collaboration, code execution, and assessment in one place.
 
 | Feature | What it does |
 |---|---|
@@ -185,64 +240,16 @@ The platform combines academic administration, project collaboration, code execu
 
 ## AI capabilities
 
-Google Gemini is integrated through a server-side AI service layer. It is used for tasks such as:
+Google Gemini is integrated through a server-side AI service layer. The main AI-assisted workflows are:
 
-- Extracting student groups from uploaded documents.
-- Generating project requirements from lecturer input.
-- Assisting with code review and rubric-based project evaluation.
-- Analyzing ER diagrams against repository SQL definitions.
-- Extracting coding questions from quiz PDFs.
-- Evaluating practical quiz answers and explaining mistakes.
-- Producing code-error explanations and corrected examples.
-- Summarizing and translating project documents.
-- Supporting project creation through a voice assistant.
-- Helping identify potentially similar submissions and generating viva questions.
-
-### AI features in action
-
-The screenshots below show the AI-assisted capabilities in the order users encounter them.
-
-#### AI voice project assistant
-
-Lecturers can use the voice assistant to help create project details through a guided conversation.
-
-<p align="center">
-  <img src="docs/assets/02-ai-voice-project-assistant.png" alt="AI voice project assistant helping a lecturer create a project" width="900" />
-</p>
-
-#### AI student-group extraction
-
-Gemini extracts student names and group structure from uploaded documents. The extracted information is matched against registered student records for lecturer review.
-
-<p align="center">
-  <img src="docs/assets/05-lecturer-ai-group-extraction.png" alt="AI-extracted student groups in the lecturer workspace" width="900" />
-</p>
-
-#### AI document translation
-
-Students can use AI support to understand project specifications in Sinhala and Tamil.
-
-<details>
-  <summary>View Sinhala translation example</summary>
-  <p align="center">
-    <img src="docs/assets/10-document-translation-sinhala.png" alt="Project document translated into Sinhala" width="850" />
-  </p>
-</details>
-
-<details>
-  <summary>View Tamil translation example</summary>
-  <p align="center">
-    <img src="docs/assets/11-document-translation-tamil.png" alt="Project document translated into Tamil" width="850" />
-  </p>
-</details>
-
-#### AI-assisted evaluation and marks
-
-Gemini assists with evaluating submitted work against the lecturer's rubric. The lecturer reviews the evidence and remains responsible for final marks.
-
-<p align="center">
-  <img src="docs/assets/14-lecturer-evaluations-and-marks.png" alt="Lecturer review of AI-assisted evaluation and marks" width="900" />
-</p>
+- **Voice-assisted project creation:** Helps lecturers prepare project information using voice input instead of entering every detail manually. This feature has been tested and remains under development.
+- **Student-group extraction:** Reads uploaded group-list documents, extracts group and member details, and helps create separate group workspaces.
+- **Project assessment:** Reviews submitted code and deliverables against the lecturer-defined rubric and suggests marks, criterion-level feedback, reasoning, and a group summary. Lecturers can review and edit suggested marks.
+- **Batch group evaluation:** Helps lecturers initiate evaluation for all groups in a project rather than starting each group's assessment separately.
+- **Similarity assistance:** Helps flag potentially similar files or links submitted by different groups for lecturer review.
+- **Docker project preparation:** Helps inspect a repository to identify its programming language and required dependencies before the local Docker runner attempts execution.
+- **Document translation and support:** Summarizes and translates project requirements into Sinhala or Tamil to help students understand the brief.
+- **Other learning and assessment tools:** Analyzes ER diagrams against repository SQL definitions, extracts coding questions from quiz PDFs, evaluates practical quiz answers, explains code errors, and can generate viva questions for lecturer follow-up.
 
 ### Responsible AI-assisted assessment
 
@@ -251,8 +258,6 @@ AI-generated marks are **recommendations for lecturer review**, not an automatic
 The application validates structured AI responses, checks criterion scores against their maximum marks, and calculates totals in application code. Lecturers retain the ability to review and adjust marks before finalization. Similarity indicators are intended to support further review, not to make automatic misconduct decisions.
 
 ## Technology stack
-
-The application uses the following technologies:
 
 | Area | Technologies |
 |---|---|
@@ -289,10 +294,10 @@ flowchart TD
 ## Supported coding workflows
 
 - **Practical quiz and standalone code playground:** C, Java, and Python.
-- **Docker project evaluation:** The runner includes support for multiple project types and runtime modes. Actual execution depends on the repository structure, dependencies, and runner configuration.
-- **Web projects:** The runner is designed to support supported Node.js and web application workflows, including Next.js projects.
+- **Docker project evaluation:** The current local demo runner has been developed for Java, Python, C, and Next.js projects. Actual execution depends on the repository structure, dependencies, and runner configuration.
+- **Web projects:** The runner includes a workflow for supported Node.js and Next.js applications.
 
-Docker is required for the container-based project evaluation workflow. The standalone code playground uses the relevant local compiler/runtime tools.
+Docker is required for the container-based project evaluation workflow. In this demo, project containers run on the lecturer's own desktop or laptop; this is not a hosted project-execution service. The standalone code playground uses the relevant local compiler/runtime tools.
 
 ## User roles
 
@@ -415,7 +420,20 @@ unicode-track-ai/
 │   └── assets/
 │       ├── 01-platform-overview-workspace.png
 │       ├── 02-ai-voice-project-assistant.png
-│       └── ... (through 14-lecturer-evaluations-and-marks.png)
+│       ├── 03-lecturer-create-project-details.png
+│       ├── 04-lecturer-evaluation-rubric-criteria.png
+│       ├── 05-lecturer-ai-group-extraction.png
+│       ├── 08-student-group-and-checklist.png
+│       ├── 09-student-deliverables-submission.png
+│       ├── 10-document-translation-sinhala.png
+│       ├── 11-document-translation-tamil.png
+│       ├── 13-docker-sandbox-live-gui.png
+│       ├── 14-lecturer-evaluations-and-marks.png
+│       ├── 15-student-group-list-document.png
+│       ├── 16-ai-assisted-criterion-marks.png
+│       ├── 17-ai-evaluation-feedback.png
+│       ├── 18-one-click-all-groups-evaluation.png
+│       └── 19-group1-evaluation-feedback-example.png
 ├── docker/
 │   └── runner.Dockerfile
 ├── scripts/
@@ -466,7 +484,7 @@ These are historical recorded results, not a guarantee that the current checkout
 
 ## Current development status
 
-The core academic workflows documented above include university/faculty administration, project management, GitHub integration, AI-assisted evaluation, code execution, and practical quizzes.
+The core academic workflows documented above include university/faculty administration, project management, GitHub integration, AI-assisted evaluation, local Docker-based code execution, and practical quizzes. The voice-assisted project creation feature and Docker project runner are still being enhanced.
 
 The **Hackathon Management** area is under development and requires final end-to-end verification. Its presence in the codebase should not be interpreted as a fully verified production workflow.
 
