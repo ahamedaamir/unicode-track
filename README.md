@@ -167,7 +167,15 @@ This helps students understand project instructions and assessment expectations 
 
 #### 2.7 Lecturer reviews GitHub contributions and runs student projects locally
 
-Students can provide their GitHub repository links as part of their project submission. From the same platform, lecturers can review repositories from multiple groups, inspect project code and development activity such as branches and commits, and run submitted projects without having to manually set up every project on their own.
+Students provide their GitHub repository links as part of their project submission. Using these submitted repository links, the platform fetches GitHub activity and displays the contributions made by individual group members. Lecturers can review each member's contribution to the project from one place, making it easier to monitor participation across groups without opening and checking every repository separately.
+
+<p align="center">
+  <img src="docs/assets/20-github%20contribution%20in.png" alt="GitHub contribution activity for individual members of a student group" width="900" />
+</p>
+
+This centralized contribution view helps lecturers save time, compare member activity, and get a clearer picture of how students have participated in their group's development work.
+
+After reviewing GitHub contributions, lecturers can also inspect the submitted repository code and run supported student projects through the platform's local Docker workflow.
 
 <p align="center">
   <img src="docs/assets/13-docker-sandbox-live-gui.png" alt="Student Java Faculty Management System running in the local Docker sandbox" width="900" />
