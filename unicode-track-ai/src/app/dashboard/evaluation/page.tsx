@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import { sortGroupsAscending } from "@/lib/utils";
 import {
   renderEvaluationMarksPdf,
 } from "@/lib/evaluation-pdf-generator";
@@ -478,7 +479,7 @@ export default function EvaluationsAndMarksPage() {
       return adminProjects.map((p) => {
         const prevProj = prevMap.get(p.id);
         const isGroupProj = !(p.type === "Individual Project" || p.projectType === "individual");
-        const projGroups = adminGroups.filter((g) => g.projectId === p.id);
+        const projGroups = sortGroupsAscending(adminGroups.filter((g) => g.projectId === p.id));
         const projAssignments = !isGroupProj
           ? studentAssignments.filter((a) => a.projectId === p.id)
           : [];
@@ -1537,38 +1538,43 @@ export default function EvaluationsAndMarksPage() {
       failed: 0,
     });
 
-    for (const targetName of targetsToRun) {
-      if (batchCancelRef.current) break;
+    let nextIdx = 0;
+    const CONCURRENCY = Math.min(4, targetsToRun.length);
 
-      setBatchProgress({
-        currentTarget: targetName,
-        completed,
-        total: targetsToRun.length,
-        succeeded,
-        failed,
-      });
+    const worker = async () => {
+      while (!batchCancelRef.current) {
+        const idx = nextIdx++;
+        if (idx >= targetsToRun.length) break;
+        const targetName = targetsToRun[idx];
 
-      try {
-        await evaluateTargetWithAi(project, targetName);
-        succeeded += 1;
-      } catch (err) {
-        console.warn(`[Batch AI Evaluation] Failed for ${targetName}:`, err);
-        failed += 1;
+        setBatchProgress({
+          currentTarget: targetName,
+          completed,
+          total: targetsToRun.length,
+          succeeded,
+          failed,
+        });
+
+        try {
+          await evaluateTargetWithAi(project, targetName);
+          succeeded += 1;
+        } catch (err) {
+          console.warn(`[Batch AI Evaluation] Failed for ${targetName}:`, err);
+          failed += 1;
+        }
+
+        completed += 1;
+        setBatchProgress({
+          currentTarget: targetName,
+          completed,
+          total: targetsToRun.length,
+          succeeded,
+          failed,
+        });
       }
+    };
 
-      completed += 1;
-      setBatchProgress({
-        currentTarget: targetName,
-        completed,
-        total: targetsToRun.length,
-        succeeded,
-        failed,
-      });
-
-      if (!batchCancelRef.current && completed < targetsToRun.length) {
-        await new Promise((r) => setTimeout(r, 350));
-      }
-    }
+    await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
 
     const wasCancelled = batchCancelRef.current;
     batchCancelRef.current = false;

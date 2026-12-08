@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect, useCallback } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { sortGroupsAscending } from "@/lib/utils";
 import {
   Pencil,
   Trash2,
@@ -1039,7 +1040,7 @@ function LecturerProjectsContent() {
     if (!proj) return [];
     const isGroup = proj.type === "Group Project" || proj.projectType === "group";
     if (isGroup) {
-      let projGroups = groups.filter((g) => g.projectId === proj.id);
+      let projGroups = sortGroupsAscending(groups.filter((g) => g.projectId === proj.id));
       if (activeRole === "student") {
         const email = (activeStudentEmail || "").toLowerCase().trim();
         projGroups = projGroups.filter((g) =>

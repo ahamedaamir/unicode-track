@@ -8,6 +8,7 @@ import { randomUUID } from "crypto";
 import { Project } from "@/types/admin";
 import { ProjectGroup, ProjectStudentAssignment } from "@/types/project";
 import { ProjectEvaluation } from "@/types/evaluation";
+import { sortGroupsAscending } from "@/lib/utils";
 
 function fallbackMemberEmail(member: { email?: string; studentId?: string; fullName?: string }, idx: number): string {
   if (member.email && member.email.trim()) return member.email.trim().toLowerCase();
@@ -365,7 +366,8 @@ export async function GET(req: NextRequest) {
             supabase
               .from("project_groups")
               .select("*")
-              .in("project_id", projectIds),
+              .in("project_id", projectIds)
+              .order("group_number", { ascending: true }),
             supabase
               .from("project_student_assignments")
               .select("*")
@@ -454,32 +456,34 @@ export async function GET(req: NextRequest) {
           }
 
           if (dbGroups) {
-            formattedGroups = dbGroups.map((g: any) => {
-              groupCountsMap[g.project_id] = (groupCountsMap[g.project_id] || 0) + 1;
-              return {
-                id: g.id,
-                projectId: g.project_id,
-                groupNumber: g.group_number,
-                groupName: g.group_name,
-                workspaceId: g.workspace_id,
-                repoUrl: g.repo_url || undefined,
-                repoName: g.repo_name || undefined,
-                repoOwner: g.repo_owner || undefined,
-                defaultBranch: g.default_branch || "main",
-                repoStatus: g.repo_status || "disconnected",
-                lastSyncAt: g.last_sync_at || undefined,
-                totalCommits: g.total_commits || 0,
-                status: g.status || "active",
-                progress: g.progress || 0,
-                proposalStatus: g.proposal_status || "not_submitted",
-                evaluationStatus:
-                  g.lecturer_evaluation_status ||
-                  (g.status === "completed" && g.evaluation_score != null ? "published" : undefined),
-                evaluationScore: g.evaluation_score ?? undefined,
-                members: membersByGroup[g.id] || [],
-                createdAt: g.created_at || new Date().toISOString(),
-              };
-            });
+            formattedGroups = sortGroupsAscending(
+              dbGroups.map((g: any) => {
+                groupCountsMap[g.project_id] = (groupCountsMap[g.project_id] || 0) + 1;
+                return {
+                  id: g.id,
+                  projectId: g.project_id,
+                  groupNumber: g.group_number,
+                  groupName: g.group_name,
+                  workspaceId: g.workspace_id,
+                  repoUrl: g.repo_url || undefined,
+                  repoName: g.repo_name || undefined,
+                  repoOwner: g.repo_owner || undefined,
+                  defaultBranch: g.default_branch || "main",
+                  repoStatus: g.repo_status || "disconnected",
+                  lastSyncAt: g.last_sync_at || undefined,
+                  totalCommits: g.total_commits || 0,
+                  status: g.status || "active",
+                  progress: g.progress || 0,
+                  proposalStatus: g.proposal_status || "not_submitted",
+                  evaluationStatus:
+                    g.lecturer_evaluation_status ||
+                    (g.status === "completed" && g.evaluation_score != null ? "published" : undefined),
+                  evaluationScore: g.evaluation_score ?? undefined,
+                  members: membersByGroup[g.id] || [],
+                  createdAt: g.created_at || new Date().toISOString(),
+                };
+              })
+            );
           }
 
           if (dbAssignments) {

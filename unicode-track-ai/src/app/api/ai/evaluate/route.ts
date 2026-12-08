@@ -35,6 +35,125 @@ interface EvaluateRequestPayload {
   rubricMaxScore?: number;
 }
 
+function buildFallbackEvaluation(params: {
+  requirements: RequirementCriterion[];
+  repoUrl?: string;
+  sourceFiles?: SourceFileSnippet[];
+  commits?: Array<{ sha?: string; message: string; author?: string; date?: string }>;
+  deliverablesSummary?: Array<{ title: string; uploaded: boolean; fileName?: string }>;
+  executionOutput?: string;
+  source: "deterministic" | "fallback";
+}) {
+  const {
+    requirements,
+    repoUrl,
+    sourceFiles = [],
+    commits = [],
+    deliverablesSummary = [],
+    executionOutput,
+    source,
+  } = params;
+
+  const hasRepo = Boolean(repoUrl && repoUrl.trim());
+  const hasCode = sourceFiles.length > 0;
+  const hasCommits = commits.length > 0;
+  const hasExec = Boolean(executionOutput && executionOutput.trim());
+  const uploadedDeliverables = deliverablesSummary.filter((d) => d.uploaded);
+  const missingDeliverables = deliverablesSummary
+    .filter((d) => !d.uploaded)
+    .map((d) => `${d.title} not uploaded`);
+
+  const nothingSubmitted = !hasRepo && !hasCode && !hasExec && uploadedDeliverables.length === 0;
+
+  const criteriaScores = requirements.map((reqItem) => {
+    const titleLower = reqItem.title.toLowerCase();
+    if (nothingSubmitted) {
+      return {
+        criterion: reqItem.title,
+        maxMarks: reqItem.maxMarks,
+        awardedMarks: 0,
+        feedback: `No GitHub repository, source code, or deliverables were submitted for "${reqItem.title}".`,
+      };
+    }
+
+    let ratio = 0;
+    const reasons: string[] = [];
+
+    if (/git|repo|commit|version|branch/i.test(titleLower)) {
+      if (hasRepo) {
+        ratio = hasCommits ? 0.8 : 0.5;
+        reasons.push(`GitHub repository linked (${commits.length} commit(s) observed).`);
+      } else {
+        reasons.push("No GitHub repository link submitted.");
+      }
+    } else if (/er|database|sql|schema|table|normalization/i.test(titleLower)) {
+      const hasEr = uploadedDeliverables.some((d) => /er|database|schema/i.test(d.title));
+      const hasSql = sourceFiles.some((f) => /\.sql$/i.test(f.name));
+      if (hasEr || hasSql) {
+        ratio = hasEr && hasSql ? 0.8 : 0.55;
+        reasons.push("Database/ER artifact observed.");
+      } else {
+        reasons.push("No ER diagram or SQL schema files submitted.");
+      }
+    } else if (/proposal|report|doc|readme/i.test(titleLower)) {
+      const hasDoc = uploadedDeliverables.some((d) => /proposal|report|doc/i.test(d.title));
+      if (hasDoc) {
+        ratio = 0.75;
+        reasons.push("Submitted documentation deliverable verified.");
+      } else if (hasRepo && hasCode) {
+        ratio = 0.35;
+        reasons.push("Repository code exists, but formal document deliverable was not uploaded.");
+      } else {
+        reasons.push("Required documentation deliverable not submitted.");
+      }
+    } else if (hasCode || hasExec) {
+      ratio = hasExec ? 0.75 : 0.6;
+      reasons.push(`Evaluated ${sourceFiles.length} repository file(s)${hasExec ? " with sandbox execution output" : ""}.`);
+    } else if (hasRepo) {
+      ratio = 0.35;
+      reasons.push("Repository linked, but readable source code could not be retrieved.");
+    } else if (uploadedDeliverables.length > 0) {
+      ratio = 0.4;
+      reasons.push("Partial marks based on uploaded deliverables; GitHub code missing.");
+    } else {
+      reasons.push("No supporting submission artifacts provided.");
+    }
+
+    const awardedMarks = Math.max(0, Math.min(reqItem.maxMarks, Math.round(reqItem.maxMarks * ratio)));
+    return {
+      criterion: reqItem.title,
+      maxMarks: reqItem.maxMarks,
+      awardedMarks,
+      feedback: reasons.join(" "),
+    };
+  });
+
+  const finalMarks = criteriaScores.reduce((sum, c) => sum + c.awardedMarks, 0);
+  const discrepancies = [
+    ...(!hasRepo ? ["GitHub repository not uploaded/linked"] : []),
+    ...missingDeliverables,
+  ];
+
+  const summary = nothingSubmitted
+    ? "No GitHub repository or deliverables were submitted by this group yet. Marks set to 0 across criteria pending submission."
+    : `Evaluated ${uploadedDeliverables.length} uploaded deliverable(s) and ${sourceFiles.length} source file(s)${hasRepo ? " with linked GitHub repository" : " (no GitHub repository uploaded)"}.`;
+
+  return {
+    finalMarks,
+    criteriaScores,
+    summary,
+    strengths: nothingSubmitted
+      ? []
+      : [
+          ...(hasRepo ? ["GitHub repository linked"] : []),
+          ...(uploadedDeliverables.map((d) => `${d.title} submitted`)),
+        ],
+    discrepancies,
+    modelUsed: source === "deterministic" ? "evaluation-policy-no-submission" : "evaluation-fallback",
+    source,
+  };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body: EvaluateRequestPayload = await req.json();
@@ -61,14 +180,6 @@ export async function POST(req: NextRequest) {
       rubricMaxScore = 100,
     } = body;
 
-    const apiKey = getGeminiApiKey();
-    if (!apiKey) {
-      return NextResponse.json(
-        { success: false, error: "AI Evaluation API key is not configured in environment variables." },
-        { status: 500 }
-      );
-    }
-
     const activeRequirements: RequirementCriterion[] =
       Array.isArray(requirements) && requirements.length > 0
         ? requirements.map((r) => ({
@@ -81,6 +192,48 @@ export async function POST(req: NextRequest) {
             { title: "ER Diagram & Database Correctness", maxMarks: 25 },
             { title: "Final Report & System Documentation", maxMarks: 20 },
           ];
+
+    const hasRepo = Boolean(repoUrl && repoUrl.trim());
+    const hasCode = (Array.isArray(sourceFiles) && sourceFiles.length > 0) || Boolean(sourceCodeSnippet.trim());
+    const hasExec = Boolean(executionOutput && executionOutput.trim());
+    const hasUploadedDeliverables =
+      Array.isArray(deliverablesSummary) && deliverablesSummary.some((d) => d.uploaded);
+
+    // Fast-path when a group has uploaded neither a GitHub repo nor any deliverables
+    if (!hasRepo && !hasCode && !hasExec && !hasUploadedDeliverables) {
+      return NextResponse.json({
+        success: true,
+        projectId,
+        groupId,
+        evaluation: buildFallbackEvaluation({
+          requirements: activeRequirements,
+          repoUrl,
+          sourceFiles,
+          commits,
+          deliverablesSummary,
+          executionOutput,
+          source: "deterministic",
+        }),
+      });
+    }
+
+    const apiKey = getGeminiApiKey();
+    if (!apiKey) {
+      return NextResponse.json({
+        success: true,
+        projectId,
+        groupId,
+        evaluation: buildFallbackEvaluation({
+          requirements: activeRequirements,
+          repoUrl,
+          sourceFiles,
+          commits,
+          deliverablesSummary,
+          executionOutput,
+          source: "fallback",
+        }),
+      });
+    }
 
     const totalMax = activeRequirements.reduce((sum, r) => sum + r.maxMarks, 0) || rubricMaxScore;
 
@@ -121,7 +274,7 @@ export async function POST(req: NextRequest) {
 PROJECT CONTEXT:
 - Course: ${courseCode}
 - Project Title: ${projectTitle}
-${proposalText ? `- Project Proposal / Scope:\n${proposalText}` : ""}
+${proposalText ? `- Project Assignment Scope (Lecturer Specification):\n${proposalText}` : ""}
 ${erDiagramDescription ? `- ER / Database Design Context:\n${erDiagramDescription}` : ""}
 ${finalReportText ? `- Final Report Context:\n${finalReportText}` : ""}
 
@@ -159,74 +312,87 @@ Return STRICTLY valid JSON (no markdown fences, no commentary):
   "discrepancies": ["..."]
 }`;
 
-    const result = await callLiveGemini({
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json",
-      },
-    });
-
-    if (!result?.text) {
-      return NextResponse.json(
-        { success: false, error: "Empty response from AI engine during evaluation." },
-        { status: 500 }
-      );
-    }
-
-    const rawText = result.text.trim();
-    const cleanJson = rawText
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/```\s*$/i, "")
-      .trim();
-
-    let parsed: any;
+    let aiResult;
     try {
-      parsed = JSON.parse(cleanJson);
-    } catch {
-      const startIdx = cleanJson.indexOf("{");
-      const endIdx = cleanJson.lastIndexOf("}");
-      if (startIdx !== -1 && endIdx > startIdx) {
-        parsed = JSON.parse(cleanJson.substring(startIdx, endIdx + 1));
-      } else {
-        throw new Error("AI returned unparseable evaluation JSON.");
+      const result = await callLiveGemini({
+        contents: prompt,
+        models: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+        timeoutMs: 12_000,
+        config: {
+          responseMimeType: "application/json",
+        },
+      });
+
+      if (!result?.text) {
+        throw new Error("Empty response from AI engine during evaluation.");
       }
-    }
 
-    const rawScores = Array.isArray(parsed.criteriaScores) ? parsed.criteriaScores : [];
-    const criteriaScores = activeRequirements.map((reqItem, idx) => {
-      const matched =
-        rawScores.find(
-          (s: any) =>
-            String(s.criterion || "").trim().toLowerCase() === reqItem.title.toLowerCase()
-        ) || rawScores[idx];
-      const awarded = Math.max(
-        0,
-        Math.min(reqItem.maxMarks, Math.round(Number(matched?.awardedMarks ?? matched?.score ?? 0)))
-      );
-      return {
-        criterion: reqItem.title,
-        maxMarks: reqItem.maxMarks,
-        awardedMarks: awarded,
-        feedback:
-          String(matched?.feedback || matched?.evidence || "").trim() ||
-          "Evaluated against submitted repository and project requirements.",
+      const rawText = result.text.trim();
+      const cleanJson = rawText
+        .replace(/^```json\s*/i, "")
+        .replace(/^```\s*/i, "")
+        .replace(/```\s*$/i, "")
+        .trim();
+
+      let parsed: any;
+      try {
+        parsed = JSON.parse(cleanJson);
+      } catch {
+        const startIdx = cleanJson.indexOf("{");
+        const endIdx = cleanJson.lastIndexOf("}");
+        if (startIdx !== -1 && endIdx > startIdx) {
+          parsed = JSON.parse(cleanJson.substring(startIdx, endIdx + 1));
+        } else {
+          throw new Error("AI returned unparseable evaluation JSON.");
+        }
+      }
+
+      const rawScores = Array.isArray(parsed.criteriaScores) ? parsed.criteriaScores : [];
+      const criteriaScores = activeRequirements.map((reqItem, idx) => {
+        const matched =
+          rawScores.find(
+            (s: any) =>
+              String(s.criterion || "").trim().toLowerCase() === reqItem.title.toLowerCase()
+          ) || rawScores[idx];
+        const awarded = Math.max(
+          0,
+          Math.min(reqItem.maxMarks, Math.round(Number(matched?.awardedMarks ?? matched?.score ?? 0)))
+        );
+        return {
+          criterion: reqItem.title,
+          maxMarks: reqItem.maxMarks,
+          awardedMarks: awarded,
+          feedback:
+            String(matched?.feedback || matched?.evidence || "").trim() ||
+            "Evaluated against submitted repository and project requirements.",
+        };
+      });
+
+      const computedFinalMarks = criteriaScores.reduce((sum, c) => sum + c.awardedMarks, 0);
+
+      aiResult = {
+        finalMarks: computedFinalMarks,
+        criteriaScores,
+        summary:
+          String(parsed.summary || "").trim() ||
+          "Evaluation completed against lecturer requirements and submitted repository artifacts.",
+        strengths: Array.isArray(parsed.strengths) ? parsed.strengths : [],
+        discrepancies: Array.isArray(parsed.discrepancies) ? parsed.discrepancies : [],
+        modelUsed: result.model,
+        source: "gemini" as const,
       };
-    });
-
-    const computedFinalMarks = criteriaScores.reduce((sum, c) => sum + c.awardedMarks, 0);
-
-    const aiResult = {
-      finalMarks: computedFinalMarks,
-      criteriaScores,
-      summary:
-        String(parsed.summary || "").trim() ||
-        "Evaluation completed against lecturer requirements and submitted repository artifacts.",
-      strengths: Array.isArray(parsed.strengths) ? parsed.strengths : [],
-      discrepancies: Array.isArray(parsed.discrepancies) ? parsed.discrepancies : [],
-      modelUsed: result.model,
-      source: "gemini" as const,
-    };
+    } catch (geminiErr) {
+      console.warn("[/api/ai/evaluate] Gemini unavailable, using deterministic fallback:", geminiErr);
+      aiResult = buildFallbackEvaluation({
+        requirements: activeRequirements,
+        repoUrl,
+        sourceFiles,
+        commits,
+        deliverablesSummary,
+        executionOutput,
+        source: "fallback",
+      });
+    }
 
     return NextResponse.json({
       success: true,

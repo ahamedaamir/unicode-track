@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
+import { sortGroupsAscending } from "@/lib/utils";
 import {
   ArrowLeft,
   Calendar,
@@ -72,7 +73,7 @@ function GroupWorkspaceContent() {
   const isIndividual = project?.projectType === "individual" || project?.type === "Individual Project";
 
   // All groups and individual student assignments for this project
-  const projectGroups = groups.filter((g) => g.projectId === projectId);
+  const projectGroups = sortGroupsAscending(groups.filter((g) => g.projectId === projectId));
   const projectAssignments = studentAssignments.filter((a) => a.projectId === projectId);
 
   // Current authenticated student resolution

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { sortGroupsAscending } from "@/lib/utils";
 import {
   ArrowLeft,
   FolderKanban,
@@ -180,7 +181,7 @@ function ProjectDetailContent() {
 
   // Fallback group items from context
   const fallbackGroups = useMemo<SupervisionGroupItem[]>(() => {
-    const rawGroups = groups.filter((g) => g.projectId === projectId);
+    const rawGroups = sortGroupsAscending(groups.filter((g) => g.projectId === projectId));
     return rawGroups.map((g) => {
       const erSub = getERSubmissionForGroup(g.id);
       const evalSub = getEvaluationForGroup(g.id);
@@ -259,7 +260,7 @@ function ProjectDetailContent() {
 
   // Unified items (live Supabase or fallback) - strictly scoped so each student sees ONLY their own group
   const effectiveGroups: SupervisionGroupItem[] = useMemo(() => {
-    const allGroups = liveGroups !== null ? liveGroups : fallbackGroups;
+    const allGroups = sortGroupsAscending(liveGroups !== null ? liveGroups : fallbackGroups);
     if (activeRole === "student") {
       const email = (activeStudentEmail || "").toLowerCase().trim();
       return allGroups.filter((g) =>

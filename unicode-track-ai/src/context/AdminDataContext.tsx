@@ -14,6 +14,7 @@ import {
 import { getDemoCProjectCommits } from "@/services/github/client";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { normalizeDepartmentId } from "@/lib/departmentUtils";
+import { sortGroupsAscending } from "@/lib/utils";
 
 interface AdminDataContextType {
   departments: Department[];
@@ -574,7 +575,10 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
       // 6. Fetch project groups and their members with non-destructive state preservation
       const fetchGroups = async () => {
         try {
-          const { data, error } = await supabase.from("project_groups").select("*");
+          const { data, error } = await supabase
+            .from("project_groups")
+            .select("*")
+            .order("group_number", { ascending: true });
           const groupsData = (!error && data && data.length > 0) ? data : (await supabase.from("student_groups").select("*")).data;
           if (groupsData && groupsData.length > 0) {
             const { data: membersData } = await supabase.from("group_members").select("*");
@@ -641,7 +645,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
               // Preserve any groups in prev that weren't in dbGroups (e.g. personal workspaces or local groups)
               const dbGroupIds = new Set(dbGroups.map((g) => g.id));
               const extraPrev = prev.filter((p) => !dbGroupIds.has(p.id));
-              const mergedGroups = [...dbGroups, ...extraPrev];
+              const mergedGroups = sortGroupsAscending([...dbGroups, ...extraPrev]);
 
               // Save the merged data back to localStorage immediately
               try {
@@ -760,7 +764,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
                   proposal: existing?.proposal,
                 });
               }
-              return Array.from(map.values());
+              return sortGroupsAscending(Array.from(map.values()));
             });
           }
 
@@ -842,6 +846,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
               supabaseClient
                 .from("project_groups")
                 .select("*")
+                .order("group_number", { ascending: true })
                 .then(({ data }: any) => {
                   if (Array.isArray(data) && data.length > 0) {
                     setGroups((prev) => {
@@ -864,7 +869,7 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
                           createdAt: g.created_at || existing?.createdAt || new Date().toISOString(),
                         });
                       });
-                      return Array.from(map.values());
+                      return sortGroupsAscending(Array.from(map.values()));
                     });
                   }
                 });
@@ -2900,56 +2905,59 @@ export function AdminDataProvider({ children }: { children: React.ReactNode }) {
   };
 
   const saveEvaluation = (evaluation: ProjectEvaluation) => {
-    const existingIndex = evaluations.findIndex(
-      (e) => e.id === evaluation.id || (e.groupId === evaluation.groupId && e.version === evaluation.version)
-    );
-    let nextEvaluations: ProjectEvaluation[];
-    if (existingIndex >= 0) {
-      nextEvaluations = [...evaluations];
-      nextEvaluations[existingIndex] = evaluation;
-    } else {
-      nextEvaluations = [evaluation, ...evaluations];
-    }
-    setEvaluations(nextEvaluations);
+    setEvaluations((prev) => {
+      const existingIndex = prev.findIndex(
+        (e) => e.id === evaluation.id || (e.groupId === evaluation.groupId && e.version === evaluation.version)
+      );
+      let nextEvaluations: ProjectEvaluation[];
+      if (existingIndex >= 0) {
+        nextEvaluations = [...prev];
+        nextEvaluations[existingIndex] = evaluation;
+      } else {
+        nextEvaluations = [evaluation, ...prev];
+      }
+      try {
+        localStorage.setItem("unicodetrack_evaluations_store", JSON.stringify(nextEvaluations));
+      } catch { }
+      return nextEvaluations;
+    });
 
     // Update group's evaluation status and score
-    const updatedGroups = groups.map((g) => {
-      if (g.id === evaluation.groupId) {
-        return {
-          ...g,
-          evaluationStatus: evaluation.status,
-          latestEvaluationId: evaluation.id,
-          evaluationScore: evaluation.totalScore,
-          progress:
-            evaluation.status === "published"
-              ? 100
-              : evaluation.status === "approved"
-                ? 90
-                : g.progress,
-        };
-      }
-      return g;
-    });
-    setGroups(updatedGroups);
-
-    try {
-      localStorage.setItem("unicodetrack_evaluations_store", JSON.stringify(nextEvaluations));
-    } catch { }
-
-    if (evaluation.groupId) {
-      const updatedAssignments = studentAssignments.map((a) => {
-        if (a.projectId === evaluation.projectId && (a.id === evaluation.groupId || groups.some((g) => g.id === evaluation.groupId && g.workspaceId === a.workspaceId))) {
+    setGroups((prev) =>
+      prev.map((g) => {
+        if (g.id === evaluation.groupId) {
           return {
-            ...a,
+            ...g,
             evaluationStatus: evaluation.status,
             latestEvaluationId: evaluation.id,
             evaluationScore: evaluation.totalScore,
-            progress: evaluation.status === "published" ? 100 : a.progress,
+            progress:
+              evaluation.status === "published"
+                ? 100
+                : evaluation.status === "approved"
+                  ? 90
+                  : g.progress,
           };
         }
-        return a;
-      });
-      setStudentAssignments(updatedAssignments);
+        return g;
+      })
+    );
+
+    if (evaluation.groupId) {
+      setStudentAssignments((prev) =>
+        prev.map((a) => {
+          if (a.projectId === evaluation.projectId && (a.id === evaluation.groupId || groups.some((g) => g.id === evaluation.groupId && g.workspaceId === a.workspaceId))) {
+            return {
+              ...a,
+              evaluationStatus: evaluation.status,
+              latestEvaluationId: evaluation.id,
+              evaluationScore: evaluation.totalScore,
+              progress: evaluation.status === "published" ? 100 : a.progress,
+            };
+          }
+          return a;
+        })
+      );
 
       fetch("/api/projects", {
         method: "PATCH",
