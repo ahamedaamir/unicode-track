@@ -1,0 +1,211 @@
+================================================================================
+                    UNICODETRACK AI — COMPLETE USER GUIDE
+                         (File: howtouse.txt)
+================================================================================
+
+Live Local URL (Development): http://localhost:3000
+Sample Seeded Credentials Used in Our Live Verification:
+  - Faculty Admin : admin@sampleuni.edu        / Password: 20042004
+  - Sample Lecturer: nimal.perera@sampleuni.edu / Password: 12345678
+  - Sample Student : su2026001@sampleuni.edu    / Password: 12345678
+
+Note on Accounts:
+  Supabase Auth enforces email-based sign-in and a strict rule:
+  "One Email = One Account = One Role". Every user signs in via their
+  institutional email at /login.
+
+================================================================================
+SECTION 1: HOW A FACULTY ADMIN REGISTERS & SETS UP THE UNIVERSITY
+================================================================================
+
+Step 1: Open the Registration Page
+  1. Navigate to http://localhost:3000/register
+  2. In Step 1 (University & Faculty Details), fill in:
+     - University Name (e.g., "NovaTech Sample University")
+     - Faculty / School Name (e.g., "Faculty of Computing & Engineering")
+     - Location (e.g., "Colombo, Sri Lanka")
+     - Administrator Full Name / Username (e.g., "admin")
+     - Administrator Email (e.g., "admin@sampleuni.edu")
+     *(Note: The system prevents registering the same University + Faculty
+       combination twice and rejects emails already bound to another role.)*
+  3. Click "Continue".
+
+Step 2: Email / Faculty Verification OTP
+  1. In Step 2 (Verification Code), enter the 4-digit authorization PIN:
+     PIN = 2004
+  2. Click "Verify & Continue".
+
+Step 3: Create Password & Provision Tenant
+  1. In Step 3 (Security Password), enter a strong password (minimum 8
+     characters, e.g., "20042004") and confirm it.
+  2. Click "Complete Registration".
+  3. Behind the scenes, POST /api/auth/register-admin creates:
+     - A verified Supabase Auth user (role: "admin")
+     - A row in `universities`
+     - A row in `faculties`
+     - Links in `user_profiles` and `faculty_admins`
+  4. In Step 4, click "Go to Login" (or sign in at /login).
+
+Step 4: Admin Sign-In & Academic Setup
+  1. Go to http://localhost:3000/login
+  2. Select/verify your Admin email ("admin@sampleuni.edu") and password
+     ("20042004") and click "Sign In".
+  3. You land on /dashboard with Admin privileges. Build your faculty
+     hierarchy in order:
+     a) Departments (/dashboard/departments):
+        Click "+ Add Department" -> enter Department Name (e.g., "Department
+        of Computer Science").
+     b) Courses (/dashboard/courses):
+        Click "+ Add Course" -> enter Unique Course Code (e.g., "CSC3040"),
+        Course Name ("Software Engineering Capstone"), select Department,
+        Academic Year (1-4), and Semester (1-2).
+     c) Lecturers (/dashboard/lecturers):
+        Click "+ Add Lecturer" -> enter Full Name, Institutional Email,
+        Department, Position ("Lecturer", "Senior", "Professor"), and select
+        Assigned Courses.
+        *Default Lecturer Password:* 12345678
+     d) Students (/dashboard/students):
+        Click "+ Add Student" -> enter Full Name, Institutional Email, Student
+        ID (e.g., "SU2026001"), Department, Academic Year, and Semester.
+        *Default Student Password:* 12345678
+
+================================================================================
+SECTION 2: HOW A LECTURER SIGNS IN, CREATES PROJECTS & EVALUATES GROUPS
+================================================================================
+
+Step 1: Lecturer First-Time Sign-In & Password Change
+  1. Navigate to http://localhost:3000/login
+  2. Enter your Lecturer email (e.g., "nimal.perera@sampleuni.edu") and default
+     password ("12345678").
+  3. On first login (`has_changed_default_password = false`), the system
+     redirects you to /change-password.
+  4. Enter a new personal password (min 8 chars), submit, and proceed to
+     /dashboard.
+
+Step 2: Create a Course Project (/dashboard/projects/create or Projects -> New)
+  1. Choose your assigned Course (e.g., "CSC3040 - Software Engineering
+     Capstone"), Department, and Target Batch (e.g., "3.2").
+  2. Enter the Project Title and select Project Type ("group" or "individual").
+  3. Generate or Upload Project Requirements:
+     - Option A (AI Generator): Enter a brief idea prompt, technologies, team
+       size, and difficulty -> click "Generate with Gemini AI". The backend
+       calls POST /api/ai/generate-requirements and writes a structured
+       specification.
+     - Option B (Upload Specification PDF): Upload a PDF specification; text
+       is extracted automatically.
+  4. Configure Grading Rubric Criteria (total e.g. 100 marks):
+     Example:
+       - Proposal Alignment & System Architecture (25 marks)
+       - Core Booking API & Conflict Detection Logic (35 marks)
+       - Database Schema, ER Diagram & Normalization (20 marks)
+       - GitHub Commit Hygiene, Testing & Documentation (20 marks)
+  5. Save / Publish Project.
+
+Step 3: Extract & Confirm Student Groups Using Gemini AI
+  1. Open the newly created Project -> click "Assign Groups" / "Extract Groups".
+  2. Paste raw roster text OR upload a Group Sheet PDF/Image (see materials.md).
+  3. Click "Extract Groups with AI" (POST /api/ai/extract-groups):
+     - Gemini parses groups and members into strict JSON validated by Zod.
+     - The deterministic Student Matching Engine resolves each member by:
+       Priority 1: Exact Student ID -> Priority 2: Email -> Priority 3: Unique Name.
+     - Any duplicate students across two groups or ambiguous names are flagged
+       as blocking errors so invalid rosters cannot be saved.
+  4. Review the matched table, fix any warnings if present, and click "Confirm
+     & Create Workspaces" (POST /api/projects/confirm-groups).
+     - Creates `project_groups`, `group_members`, and isolated group workspaces.
+
+Step 4: Inspect Workspaces, Run Code & Evaluate Groups with AI
+  1. Go to Project -> Groups tab -> select any group (e.g., "Team Nova-01").
+  2. Review submitted artifacts:
+     - Linked GitHub Repository, branches, commits, and member commit counts.
+     - Uploaded deliverables (Proposal, ER Diagram, Final Report).
+     - Optional: Click "Analyze ER Diagram" (/api/ai/analyze-er-diagram) or
+       "Run in Docker Sandbox" (/api/docker/run) to execute and inspect output.
+  3. Click "Evaluate with AI" (POST /api/ai/evaluate):
+     - Gemini grades every rubric criterion strictly against the submitted
+       files, commits, execution output, and deliverables.
+     - Groups with zero code, zero repo, and zero deliverables immediately
+       receive a deterministic 0/100 score (`evaluation-policy-no-submission`).
+  4. Optionally override any criterion score manually, add lecturer remarks,
+     run "Check Plagiarism & Viva" (/api/ai/check-similarity), and click
+     "Finalize & Publish Marks" (POST /api/projects/{projectId}/finalize).
+  5. Click "Generate Cohort Marks Report" (/api/ai/generate-marks-report) for
+     an executive summary of cohort performance.
+
+================================================================================
+SECTION 3: HOW A LECTURER CREATES, HOSTS & GRADES A LIVE QUIZ
+================================================================================
+
+Step 1: Create Quiz Questions
+  1. Navigate to /dashboard/quizzes -> click "Create New Quiz".
+  2. Enter Quiz Title (e.g., "Data Structures & Algorithmic Logic Practical"),
+     select Course ("CSC3040"), Target Batch ("3.2"), Topic, Time Limit
+     (e.g., 15 minutes), and Programming Language ("Python", "C", or "Java").
+  3. Add Coding Questions:
+     - Option A (Manual): Enter Question Prompt, Starter Code, and Max Marks.
+     - Option B (AI PDF Scanner): Upload a PDF exam paper and click "Scan Quiz
+       PDF with AI" (/api/ai/scan-quiz-pdf) to auto-extract questions & marks.
+  4. Set "AI Evaluation Requirements" (optional custom grading instructions,
+     e.g., "Grade strictly on O(n)/O(log n) algorithmic logic, clean stack
+     handling, and correctness; deduct marks for missing edge checks.").
+  5. Save Quiz -> system generates a unique 4-digit Join PIN (e.g., 4826) and
+     sets quiz status to `lobby`.
+
+Step 2: Run the Live Quiz Lobby
+  1. Share the 4-digit PIN ("4826") with students in your class/batch.
+  2. Watch registered students appear live in the Lobby participant list.
+     *(Students from wrong batches or other departments are blocked server-side.)*
+  3. When ready, click "Start Quiz" (PATCH /api/quizzes `start_quiz`). All
+     students simultaneously receive the questions and the countdown timer.
+
+Step 3: Grade All Submissions with Gemini AI & Finalize
+  1. Once students submit (or the timer expires & auto-submits), click
+     "Evaluate All Submissions with AI" (POST /api/ai/evaluate-quiz).
+  2. Gemini evaluates students in batches (e.g., 8 students per API call),
+     generating per-question scores, error diagnostics, general feedback, and
+     optimal model reference answers.
+  3. Review scores, run "Similarity Check" if needed, and click "Save & Finish
+     Quiz" (PATCH /api/quizzes `save_evaluations`). Scores are stored in
+     `quiz_submissions` and visible to students.
+
+================================================================================
+SECTION 4: HOW A STUDENT PARTICIPATES (PROJECTS, PLAYGROUND & QUIZZES)
+================================================================================
+
+Step 1: Student First-Time Sign-In
+  1. Go to http://localhost:3000/login
+  2. Enter your Student email (e.g., "su2026001@sampleuni.edu") and initial
+     password ("12345678").
+  3. On first login, update your password on /change-password.
+
+Step 2: View Assigned Projects & Multilingual AI Summaries
+  1. Go to /dashboard/projects. You will see projects assigned to your course
+     and batch (e.g., "CSC3040 - Smart Campus Resource & Lab Booking System").
+  2. Open your Group Workspace ("Team Nova-01").
+  3. Read the Project Requirements specification. Click the Summary language
+     buttons ("English", "Sinhala", or "Tamil") to generate an instant clear
+     overview in your preferred language (/api/ai/project-summary).
+
+Step 3: Connect GitHub, Upload Deliverables & Test Code
+  1. Link your team's GitHub repository URL via "Connect GitHub" and click
+     "Sync Repository" to pull commits and file structures.
+  2. Upload PDF deliverables (Project Proposal, ER Diagram, Final Report).
+  3. Open the Interactive Code Playground (/dashboard/test) to write and run
+     C, Python, or Java code safely in the sandbox.
+  4. If your code fails with a compiler/runtime error, click "Ask AI Tutor"
+     (/api/ai/diagnose-error) for line-by-line beginner-friendly debugging help
+     without spoiling complete answers.
+  5. Once your lecturer finalizes marks, view your criterion scores, AI remarks,
+     and lecturer feedback inside your workspace.
+
+Step 4: Join & Submit a Live Coding Quiz
+  1. Go to /dashboard/quizzes -> click "Join Quiz".
+  2. Enter the 4-digit PIN provided by your lecturer (e.g., "4826").
+  3. Wait in the Live Lobby until the lecturer starts the quiz.
+  4. Write your solutions in the embedded editor for each question and test
+     before submitting.
+  5. Click "Submit Quiz" before the countdown ends (note: re-submission is
+     strictly blocked after submission, and expiry triggers auto-submit).
+  6. Once the lecturer publishes evaluations, open the completed quiz to review
+     your marks, per-question breakdown, feedback, and AI model solutions.
+================================================================================
