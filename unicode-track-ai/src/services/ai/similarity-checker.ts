@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { callLiveGemini, getGeminiApiKey } from "@/services/ai/gemini-client";
+import { callLiveGeminiJson, FAST_GEMINI_MODELS, getGeminiApiKey } from "@/services/ai/gemini-client";
 import { GitHubCommit } from "@/types/project";
 
 export interface SourceCodeUnit {
@@ -225,6 +225,21 @@ function prepareEntityUnits(units: SourceCodeUnit[]): {
   return { prepared, combined };
 }
 
+function extractRepresentativeExcerpt(content: string, maxChars = 1000): string {
+  if (content.length <= maxChars) return content;
+  const lines = content.split(/\r?\n/);
+  let firstLogicIdx = 0;
+  for (let i = 0; i < Math.min(lines.length, 40); i++) {
+    const t = lines[i].trim();
+    if (!t || /^(import\s|package\s|#include\s|from\s+\S+\s+import|using\s|\/\/|\/\*|\*|#)/.test(t)) {
+      firstLogicIdx = i + 1;
+      continue;
+    }
+    break;
+  }
+  const body = lines.slice(firstLogicIdx).join("\n").trim();
+  return (body.length >= 120 ? body : content).slice(0, maxChars);
+}
 function comparePreparedEntities(
   nameA: string,
   prepA: { prepared: FingerprintedUnit[]; combined: Set<number> },
@@ -244,8 +259,8 @@ function comparePreparedEntities(
           fileA: a.unit.path,
           fileB: b.unit.path,
           similarityPercent: pct,
-          snippetA: a.unit.content.slice(0, 750),
-          snippetB: b.unit.content.slice(0, 750),
+          snippetA: extractRepresentativeExcerpt(a.unit.content, 1000),
+          snippetB: extractRepresentativeExcerpt(b.unit.content, 1000),
         };
       }
     }
@@ -367,16 +382,6 @@ export function buildHeuristicIntegrityProfile(params: {
   };
 }
 
-function cleanJsonResponse(text: string): any {
-  const cleaned = (text || "")
-    .trim()
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/```\s*$/i, "")
-    .trim();
-  return JSON.parse(cleaned);
-}
-
 /**
  * Full Cross-Entity Similarity + Integrity + Viva Analysis pipeline (used for both Projects & Quizzes).
  */
@@ -444,7 +449,8 @@ export async function runSimilarityAndIntegrityAnalysis(params: {
   }
 
   const flaggedPairs = topPairs.filter((p) => p.overallSimilarity >= 25).slice(0, 6);
-  if (flaggedPairs.length > 0) {
+  const pairReviewPromise = (async () => {
+    if (flaggedPairs.length === 0) return;
     try {
       const pairPayload = flaggedPairs.map((p, idx) => ({
         pairIndex: idx,
@@ -455,16 +461,16 @@ export async function runSimilarityAndIntegrityAnalysis(params: {
           fileA: m.fileA,
           fileB: m.fileB,
           similarityPercent: m.similarityPercent,
-          codeA: m.snippetA.slice(0, 500),
-          codeB: m.snippetB.slice(0, 500),
+          codeA: m.snippetA.slice(0, 750),
+          codeB: m.snippetB.slice(0, 750),
         })),
       }));
 
-      const pairPrompt = `You are a university academic integrity code reviewer analyzing flagged code pairs in "${contextTitle}" (${mode}).
-Determine whether each flagged pair represents genuine copying (renamed variables, identical custom logic/bugs) or harmless shared boilerplate/standard language syntax.
+      const pairPrompt = `Analyze the flagged code pairs in "${contextTitle}" (${mode}).
+Determine whether each pair reflects genuine copying (renamed identifiers, identical custom logic/bugs) or harmless shared boilerplate/standard language syntax.
 
 PAIRS TO REVIEW:
-${JSON.stringify(pairPayload, null, 2)}
+${JSON.stringify(pairPayload)}
 
 Return STRICTLY valid JSON:
 {
@@ -477,12 +483,15 @@ Return STRICTLY valid JSON:
   ]
 }`;
 
-      const res = await callLiveGemini({
+      const { data: parsed } = await callLiveGeminiJson<{ reviews?: any[] }>({
         contents: pairPrompt,
-        config: { responseMimeType: "application/json" },
-        timeoutMs: 14_000,
+        systemInstruction:
+          "You are a university academic integrity code reviewer. Compare code structure beyond superficial variable renames and distinguish genuine copying from standard boilerplate. Return only valid JSON.",
+        models: FAST_GEMINI_MODELS,
+        config: { temperature: 0.1, maxOutputTokens: 1500 },
+        timeoutMs: 16_000,
       });
-      const parsed = cleanJsonResponse(res.text);
+
       if (Array.isArray(parsed?.reviews)) {
         for (const rev of parsed.reviews) {
           const target = flaggedPairs[Number(rev.pairIndex)];
@@ -503,17 +512,27 @@ Return STRICTLY valid JSON:
     } catch (err) {
       console.warn("[Similarity Checker] Gemini pairwise verification skipped:", err);
     }
+  })();
+
+  // Batch Viva & integrity assessments in parallel chunks so all entities up to 24 get tailored questions
+  const entitiesForAi = integrityProfiles.slice(0, 24);
+  const vivaChunks: IntegrityProfileResult[][] = [];
+  for (let i = 0; i < entitiesForAi.length; i += 8) {
+    vivaChunks.push(entitiesForAi.slice(i, i + 8));
   }
 
-  const entitiesForAi = integrityProfiles.slice(0, 10);
-  if (entitiesForAi.length > 0) {
+  const profileByNormName = new Map<string, IntegrityProfileResult>(
+    integrityProfiles.map((p) => [p.targetName.trim().toLowerCase(), p])
+  );
+
+  const vivaPromises = vivaChunks.map(async (chunk) => {
     try {
-      const entityPayload = entitiesForAi.map((prof) => {
-        const src = entities.find((e) => e.name === prof.targetName);
-        const topUnits = [...(src?.units || [])]
+      const entityPayload = chunk.map((prof) => {
+        const srcEntity = entities.find((e) => e.name === prof.targetName);
+        const topUnits = [...(srcEntity?.units || [])]
           .sort((a, b) => b.lines - a.lines)
           .slice(0, 2)
-          .map((u) => ({ path: u.path, excerpt: u.content.slice(0, 650) }));
+          .map((u) => ({ path: u.path, excerpt: extractRepresentativeExcerpt(u.content, 750) }));
 
         return {
           targetName: prof.targetName,
@@ -526,19 +545,19 @@ Return STRICTLY valid JSON:
         };
       });
 
-      const vivaPrompt = `You are a university academic integrity & oral viva examiner reviewing "${contextTitle}" (${mode}).
-For each student/group below:
-1. Give an honest, balanced "aiLikelihoodNotes" (1-2 sentences) noting whether the commit pattern & code style look normal or warrant oral verification. Remember AI stylometry alone is never 100% proof.
-2. Generate 3 specific "vivaQuestions" grounded directly in their actual file names/functions to test whether the student wrote and understands the code.
+      const vivaPrompt = `Review the submissions below for "${contextTitle}" (${mode}).
+For each student/group:
+1. Provide an honest, balanced "aiLikelihoodNotes" (1-2 sentences) noting whether commit patterns and code style look normal or warrant oral verification. Remember AI stylometry alone is never 100% proof.
+2. Generate 3 specific "vivaQuestions" grounded directly in their actual file names, functions, and logic to verify student authorship and understanding.
 
 SUBMISSIONS:
-${JSON.stringify(entityPayload, null, 2)}
+${JSON.stringify(entityPayload)}
 
 Return STRICTLY valid JSON:
 {
   "assessments": [
     {
-      "targetName": "Group 1",
+      "targetName": "exact targetName",
       "aiLikelihoodNotes": "Short evidence-based note.",
       "vivaQuestions": [
         {
@@ -551,15 +570,21 @@ Return STRICTLY valid JSON:
   ]
 }`;
 
-      const res = await callLiveGemini({
+      const { data: parsed } = await callLiveGeminiJson<{ assessments?: any[] }>({
         contents: vivaPrompt,
-        config: { responseMimeType: "application/json" },
-        timeoutMs: 16_000,
+        systemInstruction:
+          "You are a fair university academic integrity and oral viva examiner. Ground every question in actual submitted code files and functions. Return only valid JSON.",
+        models: FAST_GEMINI_MODELS,
+        config: { temperature: 0.2, maxOutputTokens: 3200 },
+        timeoutMs: 18_000,
       });
-      const parsed = cleanJsonResponse(res.text);
+
       if (Array.isArray(parsed?.assessments)) {
         for (const item of parsed.assessments) {
-          const prof = integrityProfiles.find((p) => p.targetName === item.targetName);
+          const rawTarget = String(item?.targetName || "").trim();
+          const prof =
+            integrityProfiles.find((p) => p.targetName === rawTarget) ||
+            profileByNormName.get(rawTarget.toLowerCase());
           if (!prof) continue;
           if (typeof item.aiLikelihoodNotes === "string" && item.aiLikelihoodNotes.trim()) {
             prof.aiLikelihoodNotes = item.aiLikelihoodNotes.trim();
@@ -576,7 +601,9 @@ Return STRICTLY valid JSON:
     } catch (err) {
       console.warn("[Similarity Checker] Gemini Viva/integrity assessment skipped:", err);
     }
-  }
+  });
+
+  await Promise.allSettled([pairReviewPromise, ...vivaPromises]);
 
   return { pairwiseMatches: topPairs, integrityProfiles };
 }

@@ -1,4 +1,4 @@
-import { callLiveGemini } from "./gemini-client";
+import { callLiveGeminiJson, FAST_GEMINI_MODELS } from "./gemini-client";
 import type { VoiceAssistantActionType } from "@/lib/voice-assistant-commands";
 
 export type { VoiceAssistantActionType };
@@ -73,6 +73,41 @@ export interface VoiceAssistantOutput {
   isReadyToPublish: boolean;
 }
 
+const VOICE_ASSISTANT_SYSTEM_INSTRUCTION = `You are the UniCodeTrack Academic Project Creation Voice & Command Assistant.
+Return ONLY strict valid JSON matching the exact schema requested.
+
+HIGH-ACCURACY HEARING & TRANSCRIPTION RULES:
+- When audio is attached, transcribe the lecturer's actual speech accurately into "heardTranscript" using the provided academic domain vocabulary (Departments, Batches like 1.1..4.2, Course codes, dates, wizard commands).
+- Do NOT blindly copy browser draft mishearings (e.g., "best 2.2" -> "batch 2.2", "double" -> "OOP", "step to/too" -> "step 2").
+- If audio contains only silence or unintelligible noise with no words, set "heardTranscript": "" and ask them to repeat clearly without guessing fields.
+
+CRITICAL MEMORY RULES (NEVER VIOLATE):
+1. NEVER ask again for any field marked [SET: ...] or already given in Recent Chat unless the lecturer asks to change or clear it.
+2. Only ask for fields that are STILL [MISSING] in the active step (or target step).
+3. Once all Step 0 fields (Title, Department, Batch, Course) are set (including values extracted from THIS turn), confirm the updates concisely and suggest moving to Schedule ("suggestedStep": 1).
+4. Set "autoMinimize": true whenever asking or reminding the lecturer to upload a PDF, student group list, or project specification/materials document on the page.
+5. "spokenResponse": 1 to 2 crisp, natural conversational sentences with NO markdown, asterisks, or bullet characters.
+6. Only include keys in "fieldUpdates" that are newly extracted or changed by THIS turn.`;
+
+function normalizeBatchText(rawBatch: string): string | null {
+  const wordMap: Record<string, string> = {
+    first: "1",
+    one: "1",
+    second: "2",
+    two: "2",
+    third: "3",
+    three: "3",
+    fourth: "4",
+    four: "4",
+  };
+  let normalized = rawBatch.trim().toLowerCase();
+  for (const [word, digit] of Object.entries(wordMap)) {
+    normalized = normalized.replace(new RegExp(`\\b${word}\\b`, "g"), digit);
+  }
+  const match = normalized.match(/([1-4])\D*([1-2])/);
+  return match ? `${match[1]}.${match[2]}` : null;
+}
+
 /**
  * Normalizes and validates the field updates extracted by Gemini
  */
@@ -92,24 +127,28 @@ function sanitizeFieldUpdates(
 
   if (typeof updates?.dept === "string" && updates.dept.trim().length > 0) {
     const rawDept = updates.dept.trim().toLowerCase();
-    const matchedDept = availableDepartments.find(
-      (d) =>
-        d.toLowerCase() === rawDept ||
-        d.toLowerCase().includes(rawDept) ||
-        rawDept.includes(d.toLowerCase())
-    );
+    const compactRaw = rawDept.replace(/[\s\-_&]+/g, "");
+    const matchedDept = availableDepartments.find((d) => {
+      const dl = d.toLowerCase();
+      const dCompact = dl.replace(/[\s\-_&]+/g, "");
+      return (
+        dl === rawDept ||
+        dl.includes(rawDept) ||
+        rawDept.includes(dl) ||
+        dCompact.includes(compactRaw) ||
+        compactRaw.includes(dCompact)
+      );
+    });
     if (matchedDept) {
       result.dept = matchedDept;
     }
-    // Note: Do NOT default to availableDepartments[0]. If unmatched, leave undefined so the assistant can inform the user of available options.
   }
 
   if (typeof updates?.batch === "string" && updates.batch.trim().length > 0) {
     const rawBatch = updates.batch.trim();
-    // Normalize e.g. "Year 3 Sem 1" -> "3.1" or "3.1"
-    const match = rawBatch.match(/([1-4])\D*([1-2])/);
-    if (match) {
-      result.batch = `${match[1]}.${match[2]}`;
+    const parsedBatch = normalizeBatchText(rawBatch);
+    if (parsedBatch) {
+      result.batch = parsedBatch;
     } else if (availableBatches.includes(rawBatch)) {
       result.batch = rawBatch;
     }
@@ -117,22 +156,31 @@ function sanitizeFieldUpdates(
 
   if (typeof updates?.course === "string" && updates.course.trim().length > 0) {
     const rawCourse = updates.course.trim().toLowerCase();
+    const compactCourse = rawCourse.replace(/[\s\-_]+/g, "");
     const effectiveDept = (result.dept || currentFormData.dept || "").toLowerCase();
     const effectiveBatch = result.batch || currentFormData.batch || "";
     const [bYear, bSem] = effectiveBatch ? effectiveBatch.split(".").map(Number) : [0, 0];
 
     const matchCourseIn = (list: VoiceAssistantInput["availableCourses"]) =>
-      list.find(
-        (c) =>
-          c.code.toLowerCase() === rawCourse ||
-          c.code.toLowerCase().includes(rawCourse) ||
-          rawCourse.includes(c.code.toLowerCase()) ||
-          c.name.toLowerCase() === rawCourse ||
-          c.name.toLowerCase().includes(rawCourse) ||
-          rawCourse.includes(c.name.toLowerCase())
-      );
+      list.find((c) => {
+        const codeL = c.code.toLowerCase();
+        const codeCompact = codeL.replace(/[\s\-_]+/g, "");
+        const nameL = c.name.toLowerCase();
+        const nameCompact = nameL.replace(/[\s\-_]+/g, "");
+        return (
+          codeL === rawCourse ||
+          codeCompact === compactCourse ||
+          codeL.includes(rawCourse) ||
+          rawCourse.includes(codeL) ||
+          codeCompact.includes(compactCourse) ||
+          compactCourse.includes(codeCompact) ||
+          nameL === rawCourse ||
+          nameL.includes(rawCourse) ||
+          rawCourse.includes(nameL) ||
+          nameCompact.includes(compactCourse)
+        );
+      });
 
-    // Prefer courses matching the active department + batch, then department, then all courses
     const deptAndBatchCourses = availableCourses.filter((c) => {
       const deptOk =
         !effectiveDept ||
@@ -207,7 +255,7 @@ function sanitizeFieldUpdates(
     }
 
     if (cleanedReqs.length > 0) {
-      // Normalize to sum exactly to 100 if close
+      // Normalize to sum exactly to 100
       if (sumMarks !== 100 && sumMarks > 0) {
         const factor = 100 / sumMarks;
         let running = 0;
@@ -232,9 +280,20 @@ function sanitizeFieldUpdates(
     for (const k of keys) {
       const item = updates.deliverables[k];
       if (item && typeof item === "object") {
-        const isOn = Boolean(item.on);
-        const f = fixDate(item.f) || currentFormData.deliverables[k]?.f || result.from || currentFormData.from;
-        let t = fixDate(item.t) || currentFormData.deliverables[k]?.t || result.to || currentFormData.to;
+        const isOn =
+          item.on !== undefined
+            ? Boolean(item.on)
+            : Boolean(currentFormData.deliverables[k]?.on);
+        const f =
+          fixDate(item.f) ||
+          currentFormData.deliverables[k]?.f ||
+          result.from ||
+          currentFormData.from;
+        let t =
+          fixDate(item.t) ||
+          currentFormData.deliverables[k]?.t ||
+          result.to ||
+          currentFormData.to;
 
         // Ensure deadline t is strictly after opening f
         if (f && t && new Date(t).getTime() <= new Date(f).getTime()) {
@@ -328,7 +387,6 @@ export async function processVoiceProjectAssistant(
   const deptsList = input.availableDepartments.join(", ");
   const batchesList = input.availableBatches.join(", ");
 
-  // Compute accurate set vs missing fields so Gemini NEVER re-asks for already filled fields
   const form = input.currentFormData;
   const validReqs = (form.reqs || []).filter((r) => r.t?.trim() && Number(r.m) > 0);
   const reqSum = validReqs.reduce((acc, r) => acc + Number(r.m || 0), 0);
@@ -354,7 +412,6 @@ export async function processVoiceProjectAssistant(
     form.deliverables.report?.on ? "Final Report" : null,
   ].filter(Boolean) as string[];
 
-  // Deduplicate trailing message if conversationHistory already includes input.message
   const priorHistory = [...input.conversationHistory];
   const lastMsg = priorHistory[priorHistory.length - 1];
   if (
@@ -375,8 +432,7 @@ export async function processVoiceProjectAssistant(
       }`
     : `LECTURER: "${input.message}"`;
 
-  const prompt = `Academic Project Creation Voice & Command Assistant for "UniCodeTrack".
-Current Date: ${formattedToday} (${currentDateStr}).
+  const prompt = `Current Date: ${formattedToday} (${currentDateStr}).
 
 Current Form State (AUTHORITATIVE LIVE STATE):
 - Current Step: ${input.currentStep} (0: Details, 1: Schedule, 2: Requirements, 3: Deliverables)
@@ -401,47 +457,24 @@ Available Options:
 - Courses: ${coursesList || "Any course code"}
 
 Recent Chat:
-${priorHistory.slice(-8).map((m) => `${m.role.toUpperCase()}: ${m.content}`).join("\n")}
+${priorHistory.slice(-6).map((m) => `${m.role.toUpperCase()}: ${m.content}`).join("\n")}
 ${lecturerTurnLine}
 
-HIGH-ACCURACY HEARING & TRANSCRIPTION RULES:
-- If audio is attached, transcribe the lecturer's actual speech accurately into "heardTranscript" using the domain vocabulary above (Departments, Batches like 1.1..4.2, Course codes like ICT2182/OOPP-2.2, dates, and wizard commands).
-- Do NOT blindly copy browser draft mishearings (e.g., "best 2.2" -> "batch 2.2", "double" -> "OOP", "SP 125" -> listen to actual letters/numbers spoken, "step to/too" -> "step 2").
-- If the audio contains only silence or unintelligible noise with no words, set "heardTranscript": "" and ask them to repeat clearly without guessing fields.
-
-CRITICAL MEMORY RULES (NEVER VIOLATE):
-1. NEVER ask again for any field marked [SET: ...] or already given in Recent Chat unless the lecturer asks to change or clear it.
-2. NEVER re-ask for Title, Department, Batch, Course, Dates, or Requirements if they are already marked [SET: ...].
-3. Only ask for fields that are STILL [MISSING] in the active step (or target step).
-4. Once all fields for Step 0 (Title, Department, Batch, Course) are set (including values extracted from THIS turn), confirm the new updates and suggest moving to Schedule ("suggestedStep": 1).
-
-COMMANDS, AUTO-MINIMIZE & ACTIONS:
-Always execute explicit commands using "action" (and "suggestedStep" when navigating):
-- "go to details/schedule/requirements/deliverables", "step 1/2/3/4", "move to ..." -> "action": "navigate", "suggestedStep": 0|1|2|3
+COMMANDS & ACTIONS:
+- "go to details/schedule/requirements/deliverables", "step 1/2/3/4" -> "action": "navigate", "suggestedStep": 0|1|2|3
 - "next step", "continue", "proceed" -> "action": "next_step", "suggestedStep": ${Math.min(3, input.currentStep + 1)}
 - "previous step", "go back", "back" -> "action": "prev_step", "suggestedStep": ${Math.max(0, input.currentStep - 1)}
 - "publish", "confirm and publish", "submit project" -> "action": "publish"
-- "upload materials", "upload specification", "materials upload note" -> "action": "upload_materials", "suggestedStep": 0, "autoMinimize": true
-- "upload pdf", "upload group list", "group list note" -> "action": "upload_group_pdf", "suggestedStep": 1, "autoMinimize": true
-- "minimize", "collapse" -> "action": "minimize", "autoMinimize": true
-- "expand", "maximize", "full view" -> "action": "expand"
-- "close", "exit" -> "action": "close"
-- "mute", "be quiet", "stop talking" -> "action": "mute"
-- "unmute", "speak again" -> "action": "unmute"
-- "stop listening", "pause listening" -> "action": "stop_listening"
-- "reset chat", "restart chat" -> "action": "reset_chat"
-- "clear title/department/batch/course/dates/requirements" -> put field key in "clearFields"
-- IMPORTANT: Set "autoMinimize": true whenever you ask or remind the lecturer to upload a PDF, student group list, or project specification/materials document on the page (so the upload dropzone behind the modal becomes immediately accessible).
+- "upload materials", "upload specification" -> "action": "upload_materials", "suggestedStep": 0, "autoMinimize": true
+- "upload pdf", "upload group list" -> "action": "upload_group_pdf", "suggestedStep": 1, "autoMinimize": true
+- "minimize"/"expand"/"close"/"mute"/"unmute"/"stop_listening"/"reset_chat"/"repeat" -> corresponding action
+- "clear title/department/batch/course/dates/requirements" -> key in "clearFields"
 
 STEP GUIDANCE:
-- STEP 0 (Details): Extract Title, Department (must match [${deptsList || "None"}], otherwise tell available departments), Batch, Course. Note that project specification PDF can be uploaded on this page.
-- STEP 1 (Schedule): Extract Type ("group"|"individual"), Start & End dates (convert relative phrases like "next Monday for 4 weeks" to YYYY-MM-DDTHH:mm from ${formattedToday}). If group project and Group List PDF is [NO], remind them to upload it and set "autoMinimize": true.
-- STEP 2 (Requirements): Evaluation criteria strictly totaling 100 marks. Suggest 3-4 balanced criteria totaling 100 if asked or empty.
-- STEP 3 (Deliverables): Toggle Proposal, GitHub Repo, ER Diagram, Final Report with opening ("f") and due ("t") dates. Once ready, summarize concisely and ask to confirm/publish.
-
-RULES:
-- "spokenResponse": 1 to 2 concise conversational sentences (no markdown/asterisks/bullets).
-- Only include keys in "fieldUpdates" that are newly extracted or changed by THIS turn.
+- STEP 0 (Details): Extract Title, Department (must match [${deptsList || "None"}], otherwise list available), Batch, Course.
+- STEP 1 (Schedule): Extract Type ("group"|"individual"), Start & End dates (resolve relative dates from ${formattedToday} to YYYY-MM-DDTHH:mm). If group project & Group PDF is [NO], remind them to upload it and set "autoMinimize": true.
+- STEP 2 (Requirements): Criteria strictly totaling 100 marks. Suggest 3-4 balanced criteria totaling 100 if asked or empty.
+- STEP 3 (Deliverables): Toggle Proposal, Repo, ER, Final Report with opening ("f") and due ("t") dates. When ready, summarize concisely and ask to publish.
 
 RETURN STRICT JSON:
 {
@@ -449,14 +482,14 @@ RETURN STRICT JSON:
   "spokenResponse": "Concise natural voice response (1-2 sentences max)",
   "action": "none | navigate | next_step | prev_step | publish | minimize | expand | close | mute | unmute | stop_listening | reset_chat | repeat | upload_materials | upload_group_pdf",
   "autoMinimize": false,
-  "suggestedStep": 0 | 1 | 2 | 3,
-  "clearFields": ["title" | "dept" | "batch" | "course" | "dates" | "reqs"],
+  "suggestedStep": 0,
+  "clearFields": [],
   "fieldUpdates": {
     "title": "string or omit",
     "dept": "exact department name or omit",
     "batch": "e.g. 1.1, 2.1, 3.1 or omit",
     "course": "course code or omit",
-    "type": "group" | "individual" | omit,
+    "type": "group or individual or omit",
     "from": "YYYY-MM-DDTHH:mm or omit",
     "to": "YYYY-MM-DDTHH:mm or omit",
     "reqs": [{ "t": "Requirement title", "m": "25" }],
@@ -482,29 +515,23 @@ RETURN STRICT JSON:
         ]
       : prompt;
 
-    const result = await callLiveGemini({
+    const modelList = hasAudio
+      ? ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash", ...FAST_GEMINI_MODELS]
+      : ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", ...FAST_GEMINI_MODELS];
+
+    const { data: parsed } = await callLiveGeminiJson<any>({
       contents: contentsPayload,
-      models: hasAudio
-        ? ["gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash"]
-        : ["gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash-lite"],
+      systemInstruction: VOICE_ASSISTANT_SYSTEM_INSTRUCTION,
+      models: modelList,
       config: {
         temperature: 0.1,
-        responseMimeType: "application/json",
-        maxOutputTokens: 550,
+        maxOutputTokens: 600,
       },
-      timeoutMs: hasAudio ? 8500 : 4500,
+      timeoutMs: hasAudio ? 11_000 : 7_000,
     });
 
-    const rawJson = result?.text?.trim() || "";
-    const cleanJson = rawJson
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/\s*```$/i, "")
-      .trim();
-
-    const parsed = JSON.parse(cleanJson);
     const heardTranscript =
-      typeof parsed.heardTranscript === "string"
+      typeof parsed?.heardTranscript === "string"
         ? parsed.heardTranscript.trim()
         : input.message.trim();
 
@@ -521,15 +548,14 @@ RETURN STRICT JSON:
     }
 
     const sanitizedUpdates = sanitizeFieldUpdates(
-      parsed.fieldUpdates || {},
-      parsed.clearFields,
+      parsed?.fieldUpdates || {},
+      parsed?.clearFields,
       input.availableDepartments,
       input.availableBatches,
       input.availableCourses,
       input.currentFormData
     );
 
-    // Calculate updated missing fields
     const updatedTitle = sanitizedUpdates.title ?? input.currentFormData.title;
     const updatedDept = sanitizedUpdates.dept ?? input.currentFormData.dept;
     const updatedBatch = sanitizedUpdates.batch ?? input.currentFormData.batch;
@@ -551,13 +577,13 @@ RETURN STRICT JSON:
 
     const isReady = missing.length === 0;
 
-    const rawAction = typeof parsed.action === "string" ? parsed.action.trim() : "none";
+    const rawAction = typeof parsed?.action === "string" ? parsed.action.trim() : "none";
     const action: VoiceAssistantActionType = VALID_ACTIONS.has(rawAction as VoiceAssistantActionType)
       ? (rawAction as VoiceAssistantActionType)
       : "none";
 
     let suggestedStep =
-      typeof parsed.suggestedStep === "number" &&
+      typeof parsed?.suggestedStep === "number" &&
       parsed.suggestedStep >= 0 &&
       parsed.suggestedStep <= 3
         ? parsed.suggestedStep
@@ -573,13 +599,12 @@ RETURN STRICT JSON:
       suggestedStep = 1;
     }
 
-    // Verify department availability and clarify in spoken response if unavailable
     let spokenReply =
-      parsed.spokenResponse ||
+      parsed?.spokenResponse ||
       "I have updated the project fields. What would you like to do next?";
 
     const effectiveText = (heardTranscript || input.message).toLowerCase();
-    const attemptedDept = parsed.fieldUpdates?.dept;
+    const attemptedDept = parsed?.fieldUpdates?.dept;
     if (attemptedDept && !sanitizedUpdates.dept && input.availableDepartments.length > 0) {
       const avail = input.availableDepartments.join(", ");
       spokenReply = `The department "${attemptedDept}" is not available in the system. Available departments are: ${avail}. Which one would you like to select?`;
@@ -608,7 +633,7 @@ RETURN STRICT JSON:
       (effectiveStep === 0 && !form.hasMaterialsPdf && effectiveText.includes("spec"));
 
     const autoMinimize =
-      Boolean(parsed.autoMinimize) ||
+      Boolean(parsed?.autoMinimize) ||
       action === "minimize" ||
       action === "upload_materials" ||
       action === "upload_group_pdf" ||

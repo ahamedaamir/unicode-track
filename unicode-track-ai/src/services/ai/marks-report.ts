@@ -1,4 +1,8 @@
-import { callLiveGemini, getGeminiApiKey } from "./gemini-client";
+import {
+  callLiveGeminiJson,
+  FAST_GEMINI_MODELS,
+  getGeminiApiKey,
+} from "./gemini-client";
 
 export interface MarksPdfCriterionInput {
   title: string;
@@ -214,9 +218,16 @@ export function buildDeterministicMarksReport(input: MarksPdfProjectInput): Stru
   };
 }
 
+const MARKS_REPORT_SYSTEM_INSTRUCTION = `You are a university academic evaluator preparing formal, crisp official evaluation marks reports.
+Rules:
+1. NEVER alter, recalculate, or invent numeric marks, percentages, commit counts, or deliverable statuses.
+2. Base every remark strictly on the provided marks, criterion evidence, member commits, and deliverable statuses.
+3. Use plain ASCII punctuation only (no emojis, no markdown, no bullet symbols).
+4. Return ONLY strict valid JSON matching the requested schema.`;
+
 /**
  * Uses Gemini AI to enrich and structure academic evaluation marks reports for groups or individual students,
- * while strictly preserving lecturer-approved numeric marks and falling back gracefully if unavailable.
+ * processing large cohorts in parallel chunks while strictly preserving lecturer-approved numeric marks.
  */
 export async function generateStructuredMarksReport(
   input: MarksPdfProjectInput
@@ -227,89 +238,121 @@ export async function generateStructuredMarksReport(
     return fallback;
   }
 
-  // Keep payload compact when cohorts are large so Gemini completes reliably and fast
-  const targetsForPrompt = input.targets.slice(0, 20).map((t) => ({
-    targetName: t.targetName,
-    score: `${t.totalScore}/${t.maxScore} (${t.percentage}%)`,
-    grade: fallback.targets[t.targetName]?.grade || "N/A",
-    evaluated: t.evaluated,
-    summary: (t.summary || "").slice(0, 350),
-    criteria: t.criteria.map((c) => ({
-      title: c.title,
-      awarded: c.awardedMarks,
-      max: c.maxMarks,
-      evidence: (c.evidence || "").slice(0, 160),
-    })),
-    members: t.members.map((m) => `${m.name} (${m.commitsCount} commits)`),
-    deliverables: t.deliverables.map((d) => `${d.title}:${d.submitted ? "Yes" : "No"}`),
-    similarityPct: t.similarityMaxPercent,
-    integrityRisk: t.integrityRiskLevel,
-  }));
+  const CHUNK_SIZE = 10;
+  const chunks: MarksPdfTargetInput[][] = [];
+  for (let i = 0; i < input.targets.length; i += CHUNK_SIZE) {
+    chunks.push(input.targets.slice(i, i + CHUNK_SIZE));
+  }
 
-  const prompt = `You are an academic evaluator preparing a concise, well-structured official marks sheet PDF for "${input.projectTitle}" (${input.courseCode}${input.courseName ? ` - ${input.courseName}` : ""}, Batch ${input.batch}).
+  try {
+    const chunkResults = await Promise.all(
+      chunks.map(async (chunk, chunkIdx) => {
+        const targetsForPrompt = chunk.map((t) => ({
+          targetName: t.targetName,
+          score: `${t.totalScore}/${t.maxScore} (${t.percentage}%)`,
+          grade: fallback.targets[t.targetName]?.grade || "N/A",
+          evaluated: t.evaluated,
+          summary: (t.summary || "").slice(0, 350),
+          criteria: t.criteria.map((c) => ({
+            title: c.title,
+            awarded: c.awardedMarks,
+            max: c.maxMarks,
+            evidence: (c.evidence || "").slice(0, 180),
+          })),
+          members: t.members.map((m) => `${m.name} (${m.commitsCount} commits)`),
+          deliverables: t.deliverables.map((d) => `${d.title}:${d.submitted ? "Yes" : "No"}`),
+          similarityPct: t.similarityMaxPercent,
+          integrityRisk: t.integrityRiskLevel,
+        }));
+
+        const includeOverview = chunkIdx === 0;
+        const prompt = `Prepare formal academic marks report entries for "${input.projectTitle}" (${input.courseCode}${input.courseName ? ` - ${input.courseName}` : ""}, Batch ${input.batch}).
 Project Type: ${input.projectType === "group" ? "Group Project" : "Individual Student Project"}
-Report Scope: ${input.scope === "single" ? "Single Group/Person Marks Sheet" : "Cohort Marks Sheet"}
+Report Scope: ${input.scope === "single" ? "Single Group/Person Marks Sheet" : `Cohort Marks Sheet (Batch ${chunkIdx + 1}/${chunks.length})`}
+Finalized: ${input.isFinalized ? "Yes" : "No"}
 
 EVALUATED DATA (DO NOT ALTER ANY NUMERIC MARKS):
 ${JSON.stringify(targetsForPrompt)}
 
 TASK:
-For each group or student in the exact order provided, generate clean, formal remarks suitable for a concise university marks sheet containing ONLY Group/Student, Index Numbers, Total Marks, Remarks, and Evaluated Criteria:
-1. "targets": Array with one entry per target:
-   - "targetName": exact matching targetName
-   - "academicNarrative": 1-2 crisp formal sentences summarizing the group/student's overall evaluation remark based strictly on their criterion marks and summary (no fluff, no markdown)
-   - "criterionRemarks": array of concise 1-sentence remarks matching the EXACT order and length of that target's criteria array.
-2. "executiveOverview": 1-2 sentence brief note.
-3. "cohortInsights": []
-4. "moderationNote": "Evaluated criteria and marks verified."
-
-RULES:
-- Output ONLY strict valid JSON. No markdown, no code fences, no extra prose.
-- Use plain ASCII punctuation only (no emojis, no bullet characters).
-- Never invent scores or details not present in the input.
+For each target in the exact order provided:
+- "targetName": exact matching targetName
+- "academicNarrative": 1-2 crisp formal sentences summarizing overall evaluation performance based strictly on their marks and summary
+- "strengths": 1-2 concise plain-text strengths grounded in high-scoring criteria or deliverables
+- "improvements": 1-2 concise plain-text actionable improvements grounded in lower-scoring criteria or missing deliverables
+- "memberContributionNote": 1 concise sentence summarizing commit distribution across members (or individual commits)
+- "criterionRemarks": array of concise 1-sentence remarks matching the EXACT order and length of that target's criteria array
+${
+  includeOverview
+    ? `Also provide:
+- "executiveOverview": 1-2 formal sentences summarizing this report
+- "cohortInsights": 2-3 concise insight strings about overall performance/status
+- "moderationNote": 1 formal verification sentence`
+    : ""
+}
 
 JSON SCHEMA:
 {
-  "executiveOverview": "string",
-  "cohortInsights": [],
-  "moderationNote": "string",
+  ${
+    includeOverview
+      ? `"executiveOverview": "string",
+  "cohortInsights": ["string"],
+  "moderationNote": "string",`
+      : ""
+  }
   "targets": [
     {
       "targetName": "string",
       "academicNarrative": "string",
+      "strengths": ["string"],
+      "improvements": ["string"],
+      "memberContributionNote": "string",
       "criterionRemarks": ["string"]
     }
   ]
 }`;
 
-  try {
-    const result = await callLiveGemini({
-      contents: prompt,
-      models: ["gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash"],
-      config: {
-        temperature: 0.2,
-        responseMimeType: "application/json",
-        maxOutputTokens: 2400,
-      },
-      timeoutMs: 14_000,
-    });
+        return callLiveGeminiJson<{
+          executiveOverview?: string;
+          cohortInsights?: string[];
+          moderationNote?: string;
+          targets?: any[];
+        }>({
+          contents: prompt,
+          systemInstruction: MARKS_REPORT_SYSTEM_INSTRUCTION,
+          models: FAST_GEMINI_MODELS,
+          config: {
+            temperature: 0.2,
+            maxOutputTokens: 3200,
+          },
+          timeoutMs: 16_000,
+        });
+      })
+    );
 
-    const raw = (result?.text || "").trim();
-    const clean = raw
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/\s*```$/i, "")
-      .trim();
-
-    const parsed = JSON.parse(clean);
     const mergedTargets: Record<string, StructuredTargetReport> = { ...fallback.targets };
+    const origByNorm = new Map<string, MarksPdfTargetInput>(
+      input.targets.map((t) => [t.targetName.trim().toLowerCase(), t])
+    );
 
-    if (Array.isArray(parsed?.targets)) {
-      for (const aiT of parsed.targets) {
-        const key = typeof aiT?.targetName === "string" ? aiT.targetName.trim() : "";
+    let modelUsed = chunkResults[0]?.model;
+    let firstChunkData = chunkResults[0]?.data;
+
+    for (const cr of chunkResults) {
+      if (cr.model) modelUsed = cr.model;
+      const aiTargets = cr.data?.targets;
+      if (!Array.isArray(aiTargets)) continue;
+
+      for (const aiT of aiTargets) {
+        const rawKey = typeof aiT?.targetName === "string" ? aiT.targetName.trim() : "";
+        const origInput =
+          input.targets.find((t) => t.targetName === rawKey) ||
+          origByNorm.get(rawKey.toLowerCase());
+        if (!origInput) continue;
+
+        const key = origInput.targetName;
         const base = mergedTargets[key];
-        const origInput = input.targets.find((t) => t.targetName === key);
-        if (!base || !origInput) continue;
+        if (!base) continue;
 
         const remarks = Array.isArray(aiT.criterionRemarks)
           ? origInput.criteria.map((_, idx) => {
@@ -326,15 +369,11 @@ JSON SCHEMA:
               : base.academicNarrative,
           strengths:
             Array.isArray(aiT.strengths) && aiT.strengths.length > 0
-              ? aiT.strengths
-                  .filter((s: unknown) => typeof s === "string" && s.trim())
-                  .slice(0, 3)
+              ? aiT.strengths.filter((s: unknown) => typeof s === "string" && s.trim()).slice(0, 3)
               : base.strengths,
           improvements:
             Array.isArray(aiT.improvements) && aiT.improvements.length > 0
-              ? aiT.improvements
-                  .filter((s: unknown) => typeof s === "string" && s.trim())
-                  .slice(0, 3)
+              ? aiT.improvements.filter((s: unknown) => typeof s === "string" && s.trim()).slice(0, 3)
               : base.improvements,
           memberContributionNote:
             typeof aiT.memberContributionNote === "string" && aiT.memberContributionNote.trim()
@@ -347,22 +386,23 @@ JSON SCHEMA:
 
     return {
       executiveOverview:
-        typeof parsed?.executiveOverview === "string" && parsed.executiveOverview.trim()
-          ? parsed.executiveOverview.trim()
+        typeof firstChunkData?.executiveOverview === "string" &&
+        firstChunkData.executiveOverview.trim()
+          ? firstChunkData.executiveOverview.trim()
           : fallback.executiveOverview,
       cohortInsights:
-        Array.isArray(parsed?.cohortInsights) && parsed.cohortInsights.length > 0
-          ? parsed.cohortInsights
+        Array.isArray(firstChunkData?.cohortInsights) && firstChunkData.cohortInsights.length > 0
+          ? firstChunkData.cohortInsights
               .filter((s: unknown) => typeof s === "string" && s.trim())
               .slice(0, 4)
           : fallback.cohortInsights,
       moderationNote:
-        typeof parsed?.moderationNote === "string" && parsed.moderationNote.trim()
-          ? parsed.moderationNote.trim()
+        typeof firstChunkData?.moderationNote === "string" && firstChunkData.moderationNote.trim()
+          ? firstChunkData.moderationNote.trim()
           : fallback.moderationNote,
       targets: mergedTargets,
       generatedBy: "gemini",
-      modelUsed: result.model,
+      modelUsed,
     };
   } catch (err) {
     console.warn("[Marks Report AI] Falling back to deterministic report:", err);

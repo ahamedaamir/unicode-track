@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callLiveGemini, getGeminiApiKey } from "@/services/ai/gemini-client";
+import {
+  callLiveGeminiJson,
+  FAST_GEMINI_MODELS,
+  getGeminiApiKey,
+} from "@/services/ai/gemini-client";
 import { extractText } from "unpdf";
 
 const DEFAULT_STARTER_CODES: Record<string, string> = {
@@ -8,11 +12,29 @@ const DEFAULT_STARTER_CODES: Record<string, string> = {
   python: `# Write your Python solution below\ndef main():\n    pass\n\nif __name__ == "__main__":\n    main()\n`,
 };
 
+const SCAN_QUIZ_SYSTEM_INSTRUCTION = `You are a strict university computer science examination processing agent.
+Rules:
+1. Verify whether the uploaded document actually contains legitimate computer science / programming exam or quiz questions.
+2. If the document is non-academic, gibberish, or lacks real programming questions, set "valid": false and explain clearly in "error". Never invent or fabricate questions.
+3. Preserve exact question order, marks allocations, constraints, and sample inputs/outputs. Format prompts cleanly using newlines and fenced code blocks.
+4. Respond ONLY with strict valid JSON matching the requested schema.`;
+
+function stripCodeFences(code: string): string {
+  return code
+    .trim()
+    .replace(/^```[a-zA-Z0-9_+-]*\r?\n/, "")
+    .replace(/\r?\n```$/, "")
+    .trim();
+}
+
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
-    const targetLanguage = ((formData.get("language") as string) || "c").toLowerCase() as "c" | "java" | "python";
+    const targetLanguage = ((formData.get("language") as string) || "c").toLowerCase() as
+      | "c"
+      | "java"
+      | "python";
 
     if (!file) {
       return NextResponse.json(
@@ -37,65 +59,54 @@ export async function POST(req: NextRequest) {
     try {
       const uint8 = new Uint8Array(buffer);
       const res = await extractText(uint8, { mergePages: true });
-      extractedText = (typeof res.text === "string" ? res.text : (res.text as string[])?.join("\n\n")) || "";
+      extractedText =
+        (typeof res.text === "string" ? res.text : (res.text as string[])?.join("\n\n")) || "";
       pageCount = res.totalPages || 1;
     } catch (parseErr) {
       console.warn("[scan-quiz-pdf] unpdf text extraction error:", parseErr);
     }
 
     const cleanText = extractedText.trim();
+    const apiKey = getGeminiApiKey();
+    const isScannedPdf = cleanText.length < 25;
 
-    if (!cleanText || cleanText.length < 25) {
+    if (isScannedPdf && !apiKey) {
       return NextResponse.json(
         {
           success: false,
-          error: "The uploaded PDF does not contain readable text or coding questions. Please ensure it is not an un-scanned image or empty document.",
+          error:
+            "The uploaded PDF does not contain selectable text and AI OCR scanning is not configured.",
           fileName: file.name,
         },
         { status: 422 }
       );
     }
 
-    const apiKey = getGeminiApiKey();
-
-    // 2. Call Google Gemini AI to analyze the PDF with strict validity verification
+    // 2. Call Google Gemini AI (Text or Multimodal PDF Vision for scanned papers)
     if (apiKey) {
-      const prompt = `You are a strict academic university computer science examination processing agent.
-Your task is to analyze the uploaded document text and verify whether it contains legitimate, valid computer programming or computer science examination/quiz questions.
+      const instructions = `Analyze the uploaded exam document and verify whether it contains legitimate programming or computer science practical/quiz questions.
 
 Target Programming Language: "${targetLanguage}"
 
-==================================================
-EXAM PDF CONTENT (${pageCount} page(s)):
-"""
-${cleanText.slice(0, 18000)}
-"""
-==================================================
+${
+  !isScannedPdf
+    ? `EXAM PDF CONTENT (${pageCount} page(s)):\n"""\n${cleanText.slice(0, 22_000)}\n"""\n`
+    : `NOTE: This PDF appears to be scanned/image-based. Read all pages visually using OCR and extract every coding question accurately.`
+}
 
-EVALUATION & EXTRACTION RULES:
-1. STRICT VALIDITY VERIFICATION:
-   - Carefully verify if the document contains real programming/coding tasks, algorithm questions, code analysis problems, or computer science practical assessment tasks.
-   - If the document contains WRONG, FALSE, IRRELEVANT, GIBBERISH, NON-ACADEMIC content, or DOES NOT contain actual programming exam questions, you MUST reject it by setting "valid": false and explaining the exact issue in "error".
-   - Under NO circumstances should you fabricate, hallucinate, or generate questions that are not present in the document. Do not invent fallback questions.
-
-2. IF VALID PROGRAMMING QUESTIONS EXIST:
-   - Set "valid": true
-   - Set "error": null
-   - Extract the Quiz Title or Topic from the text in "topic".
-   - Extract every distinct coding problem and align them in exact sequential order: Question 1, Question 2, Question 3, etc.
+EXTRACTION RULES:
+1. If invalid / non-programming / gibberish: set "valid": false, explain in "error", and set "questions": [].
+2. If valid programming questions exist:
+   - Set "valid": true, "error": null, and "topic" to the detected quiz title/topic.
+   - Extract EVERY distinct coding question in exact sequential order (1, 2, 3...).
    - For each question:
      * "questionNumber": integer (1, 2, 3...)
-     * "prompt": Cleanly formatted, easy-to-read problem description using "\\n" line breaks between introduction, numbered steps ("1. ...", "2. ..."), bullet sub-requirements ("- ..."), and properly indented multi-line fenced code blocks instead of collapsing everything onto one long line.
-     * "maxMarks": Allocated marks as an integer (e.g., 10, 15, 20)
+     * "prompt": Cleanly formatted problem description using "\\n" line breaks between overview, numbered steps ("1. ..."), bullets ("- ..."), and properly indented multi-line fenced code blocks / sample I/O.
+     * "maxMarks": integer marks extracted from the document (default 10 if unspecified).
      * "language": "${targetLanguage}"
-     * "starterCode": Clean starter code template appropriate for "${targetLanguage}"
+     * "starterCode": Clean compilable/runnable starter code template appropriate for "${targetLanguage}" (no markdown fences inside string).
 
-3. IF NO VALID QUESTIONS FOUND OR DOCUMENT IS WRONG / FALSE:
-   - Set "valid": false
-   - Set "error": "Clear, specific error message explaining why no valid programming questions were found in the uploaded PDF (e.g. 'The uploaded document does not contain any computer programming or practical coding questions.', 'The document contains non-exam or irrelevant content.', etc.)"
-   - Set "questions": []
-
-Respond ONLY with a valid JSON object matching this schema:
+Respond ONLY with valid JSON:
 {
   "valid": true,
   "error": null,
@@ -109,92 +120,113 @@ Respond ONLY with a valid JSON object matching this schema:
       "starterCode": "Clean starter code"
     }
   ]
-}
+}`;
 
-Or if invalid / no programming questions:
-{
-  "valid": false,
-  "error": "Specific reason why no valid coding questions could be found in this document",
-  "topic": null,
-  "questions": []
-}
-
-Do NOT include markdown fences outside the JSON object.`;
+      const contentsPayload = isScannedPdf
+        ? [
+            {
+              inlineData: {
+                mimeType: "application/pdf",
+                data: buffer.toString("base64"),
+              },
+            },
+            { text: instructions },
+          ]
+        : instructions;
 
       try {
-        const result = await callLiveGemini({
-          contents: prompt,
+        const { data: parsed, model } = await callLiveGeminiJson<{
+          valid?: boolean;
+          error?: string | null;
+          topic?: string | null;
+          questions?: Array<{
+            questionNumber?: number;
+            prompt?: string;
+            maxMarks?: number;
+            starterCode?: string;
+          }>;
+        }>({
+          contents: contentsPayload,
+          systemInstruction: SCAN_QUIZ_SYSTEM_INSTRUCTION,
+          models: FAST_GEMINI_MODELS,
           config: {
             temperature: 0.1,
-            responseMimeType: "application/json",
+            maxOutputTokens: 4096,
           },
           timeoutMs: 30_000,
         });
 
-        const rawJson = result?.text?.trim() || "";
-        const cleanJson = rawJson
-          .replace(/^```json\s*/i, "")
-          .replace(/^```\s*/i, "")
-          .replace(/\s*```$/i, "")
-          .trim();
+        if (parsed && parsed.valid === true && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+          const sortedRaw = [...parsed.questions].sort(
+            (a, b) => (Number(a.questionNumber) || 0) - (Number(b.questionNumber) || 0)
+          );
+          const orderedQuestions = sortedRaw.map((q, idx) => ({
+            id: `q-scanned-${idx + 1}-${Date.now()}`,
+            questionNumber: idx + 1,
+            prompt: String(q.prompt || `Question ${idx + 1}`).trim(),
+            maxMarks: Math.max(1, Math.round(Number(q.maxMarks) || 10)),
+            language: targetLanguage,
+            starterCode:
+              (q.starterCode && stripCodeFences(String(q.starterCode))) ||
+              DEFAULT_STARTER_CODES[targetLanguage] ||
+              DEFAULT_STARTER_CODES.c,
+          }));
 
-        if (cleanJson) {
-          const parsed = JSON.parse(cleanJson);
+          return NextResponse.json({
+            success: true,
+            source: "gemini",
+            modelUsed: model,
+            topic: parsed.topic || file.name.replace(/\.[^/.]+$/, "").replace(/[_-]/g, " "),
+            questions: orderedQuestions,
+            pageCount,
+            fileName: file.name,
+          });
+        }
 
-          // Case A: Valid questions detected by Gemini
-          if (parsed && parsed.valid === true && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
-            // Sort questions in strict sequential order
-            const orderedQuestions = parsed.questions.map((q: any, idx: number) => ({
-              id: `q-scanned-${idx + 1}-${Date.now()}`,
-              questionNumber: idx + 1,
-              prompt: q.prompt || `Question ${idx + 1}`,
-              maxMarks: Number(q.maxMarks) || 10,
-              language: targetLanguage,
-              starterCode: q.starterCode || DEFAULT_STARTER_CODES[targetLanguage] || DEFAULT_STARTER_CODES.c,
-            }));
-
-            return NextResponse.json({
-              success: true,
-              source: "gemini",
-              modelUsed: result.model || "gemini-3.5-flash-lite",
-              topic: parsed.topic || file.name.replace(/\.[^/.]+$/, "").replace(/[_-]/g, " "),
-              questions: orderedQuestions,
-              pageCount,
+        if (parsed && (parsed.valid === false || !parsed.questions || parsed.questions.length === 0)) {
+          return NextResponse.json(
+            {
+              success: false,
+              error:
+                parsed.error ||
+                "No valid programming questions were found in the uploaded document. Please upload an exam or quiz question paper containing coding questions.",
               fileName: file.name,
-            });
-          }
-
-          // Case B: Gemini determined the document contains no valid/false/wrong questions
-          if (parsed && (parsed.valid === false || !parsed.questions || parsed.questions.length === 0)) {
-            return NextResponse.json(
-              {
-                success: false,
-                error:
-                  parsed.error ||
-                  "No valid programming questions were found in the uploaded document. Please upload an exam or quiz question paper containing coding questions.",
-                fileName: file.name,
-              },
-              { status: 422 }
-            );
-          }
+            },
+            { status: 422 }
+          );
         }
       } catch (geminiErr: any) {
         console.warn("[scan-quiz-pdf] Gemini API scan error:", geminiErr?.message || geminiErr);
+        if (isScannedPdf) {
+          return NextResponse.json(
+            {
+              success: false,
+              error:
+                geminiErr?.message ||
+                "Failed to scan image-based PDF with Gemini AI. Please retry.",
+              fileName: file.name,
+            },
+            { status: 500 }
+          );
+        }
       }
     }
 
-    // 3. Strict Heuristic Parser (Only if explicit Question markers with code keywords exist)
+    // 3. Strict Heuristic Parser (only for selectable-text PDFs when AI is unavailable)
     const questions: any[] = [];
-    const hasCodingKeywords = /\b(program|code|function|algorithm|class|method|loop|array|pointer|int|void|def|return|printf|print|scanf|input|output)\b/i.test(cleanText);
+    const hasCodingKeywords =
+      /\b(program|code|function|algorithm|class|method|loop|array|pointer|int|void|def|return|printf|print|scanf|input|output)\b/i.test(
+        cleanText
+      );
 
     if (hasCodingKeywords) {
-      const regex = /(?:Question|Problem|Task|Q\.?)\s*(\d+)[:\.\-\s]+([\s\S]*?)(?=(?:Question|Problem|Task|Q\.?)\s*\d+[:\.\-\s]+|$)/gi;
+      const regex =
+        /(?:Question|Problem|Task|Q\.?)\s*(\d+)[:\.\-\s]+([\s\S]*?)(?=(?:Question|Problem|Task|Q\.?)\s*\d+[:\.\-\s]+|$)/gi;
       let match;
       let count = 0;
 
       while ((match = regex.exec(cleanText)) !== null && count < 10) {
         count++;
-        const qNum = parseInt(match[1], 10) || count;
         const qText = match[2].trim();
 
         if (qText.length > 20) {
@@ -216,7 +248,6 @@ Do NOT include markdown fences outside the JSON object.`;
       }
     }
 
-    // If no real structured coding questions found, do NOT fabricate fallback questions!
     if (questions.length === 0) {
       return NextResponse.json(
         {
@@ -242,7 +273,10 @@ Do NOT include markdown fences outside the JSON object.`;
   } catch (err: any) {
     console.error("[scan-quiz-pdf] Global error:", err);
     return NextResponse.json(
-      { success: false, error: err?.message || "Failed to scan and extract questions from the uploaded PDF." },
+      {
+        success: false,
+        error: err?.message || "Failed to scan and extract questions from the uploaded PDF.",
+      },
       { status: 500 }
     );
   }

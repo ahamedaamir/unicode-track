@@ -29,15 +29,18 @@ export async function POST(req: NextRequest) {
       requirements: result.text,
       source: result.source,
     });
-  } catch (error) {
+  } catch (error: unknown) {
     console.error("Error in generate-requirements API:", error);
+    const message =
+      error instanceof Error && error.message
+        ? error.message
+        : "Failed to generate project requirements. Please try again.";
     return NextResponse.json(
       {
         success: false,
-        error: "Failed to generate project requirements. Please try again.",
+        error: message,
       },
       { status: 500 }
     );
   }
 }
-

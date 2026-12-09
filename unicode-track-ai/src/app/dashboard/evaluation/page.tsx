@@ -1343,23 +1343,24 @@ export default function EvaluationsAndMarksPage() {
 
     const candidateFiles = targetFiles
       .filter((f) => CODE_FILE_PRIORITY.test(f.name))
-      .slice(0, 6);
-    const sourceFilesPayload: Array<{ name: string; content: string }> = [];
-
-    for (const file of candidateFiles) {
-      let code = file.code;
-      if (!code && cacheKey && targetData.repoUrl) {
-        code = await fetchFileCodeForTarget(
-          cacheKey,
-          targetData.repoUrl,
-          file.path,
-          activeBranch
-        );
-      }
-      if (code) {
-        sourceFilesPayload.push({ name: file.name, content: code });
-      }
-    }
+      .slice(0, 10);
+    const fetchedFiles = await Promise.all(
+      candidateFiles.map(async (file) => {
+        let code = file.code;
+        if (!code && cacheKey && targetData.repoUrl) {
+          code = await fetchFileCodeForTarget(
+            cacheKey,
+            targetData.repoUrl,
+            file.path,
+            activeBranch
+          );
+        }
+        return code ? { name: file.path || file.name, content: code } : null;
+      })
+    );
+    const sourceFilesPayload = fetchedFiles.filter(
+      (f): f is { name: string; content: string } => f !== null
+    );
 
     options?.onStep?.(`Evaluating ${targetName} requirements against submitted code & deliverables with AI…`);
 

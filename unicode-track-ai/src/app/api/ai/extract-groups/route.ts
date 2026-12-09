@@ -11,17 +11,39 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { Student } from "@/types/admin";
 
+async function fetchRegisteredStudentsFromDb(): Promise<Student[]> {
+  if (!isSupabaseConfigured()) return [];
+  try {
+    const supabase = createAdminClient() || createClient();
+    const { data: dbStudents } = await supabase
+      .from("students")
+      .select(
+        "id, student_id, full_name, email, department_id, academic_year, semester, profile_photo_url, account_status"
+      );
+
+    if (!dbStudents || !Array.isArray(dbStudents)) return [];
+
+    return dbStudents.map((row: any) => ({
+      id: row.id,
+      studentId: row.student_id || row.id,
+      fullName: row.full_name,
+      email: row.email,
+      departmentId: row.department_id || "Computing",
+      academicYear: row.academic_year || 1,
+      semester: row.semester || 1,
+      profilePhotoUrl: row.profile_photo_url,
+      accountStatus: row.account_status || "active",
+      createdAt: new Date().toISOString(),
+    }));
+  } catch (dbErr) {
+    console.warn("Could not query Supabase students table, using client registered cohort:", dbErr);
+    return [];
+  }
+}
+
 /**
  * Server-Side Secure API for Gemini Group Extraction
  * POST /api/ai/extract-groups
- *
- * Workflow:
- * 1. Accepts uploaded PDF, Image (PNG, JPG, WEBP), or raw assignment text
- * 2. Processes document text or uses Gemini Vision for visual rosters/photos/scans
- * 3. Gemini 2.5 Flash analyzes and extracts structured groups with student IDs
- * 4. Zod validates the schema
- * 5. Matches students against university database
- * 6. Returns reviewable preview to the lecturer (NO database modifications)
  */
 export async function POST(req: NextRequest) {
   try {
@@ -32,8 +54,11 @@ export async function POST(req: NextRequest) {
     let clientStudents: Student[] = [];
     let geminiResult: GeminiGroupExtractionResponse | null = null;
 
+    // Start Supabase query immediately in parallel with document parsing & Gemini extraction
+    const dbStudentsPromise = fetchRegisteredStudentsFromDb();
+
     // =========================================================================
-    // 1. INPUT PROCESSING: MULTIPART (Direct PDF/Image Upload) vs JSON (Pasted Text or Storage Ref)
+    // 1. INPUT PROCESSING: MULTIPART (Direct PDF/Image Upload) vs JSON
     // =========================================================================
     if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
@@ -65,7 +90,7 @@ export async function POST(req: NextRequest) {
         } else {
           sourceType = "pdf";
           try {
-            // Read the PDF visually first so table borders, columns, and group boundaries stay 100% intact
+            // Read the PDF visually first so table borders, columns, and group boundaries stay intact
             geminiResult = await extractGroupsFromDocumentVisionWithGemini(
               buffer,
               "application/pdf"
@@ -182,59 +207,27 @@ export async function POST(req: NextRequest) {
     }
 
     // =========================================================================
-    // 2. QUERY REGISTERED STUDENTS FROM DATABASE (Supabase)
+    // 2. RUN GEMINI EXTRACTION (if not already done via Vision) & AWAIT DB STUDENTS IN PARALLEL
     // =========================================================================
-    const registeredStudentsMap = new Map<string, Student>();
+    const [dbStudents, finalGeminiResult] = await Promise.all([
+      dbStudentsPromise,
+      geminiResult ? Promise.resolve(geminiResult) : extractGroupsWithGemini(rawText),
+    ]);
 
-    // Add any client-provided students first
+    const registeredStudentsMap = new Map<string, Student>();
     clientStudents.forEach((s) => {
       if (s.id || s.email) registeredStudentsMap.set(s.id || s.email, s);
     });
-
-    // Query live students from Supabase database if configured
-    if (isSupabaseConfigured()) {
-      try {
-        const supabase = createAdminClient() || createClient();
-        const { data: dbStudents } = await supabase
-          .from("students")
-          .select("id, student_id, full_name, email, department_id, academic_year, semester, profile_photo_url, account_status");
-
-        if (dbStudents && Array.isArray(dbStudents)) {
-          dbStudents.forEach((row: any) => {
-            const mapped: Student = {
-              id: row.id,
-              studentId: row.student_id || row.id,
-              fullName: row.full_name,
-              email: row.email,
-              departmentId: row.department_id || "Computing",
-              academicYear: row.academic_year || 1,
-              semester: row.semester || 1,
-              profilePhotoUrl: row.profile_photo_url,
-              accountStatus: row.account_status || "active",
-              createdAt: new Date().toISOString(),
-            };
-            registeredStudentsMap.set(mapped.id, mapped);
-          });
-        }
-      } catch (dbErr) {
-        console.warn("Could not query Supabase students table, using client registered cohort:", dbErr);
-      }
-    }
-
+    dbStudents.forEach((mapped) => {
+      registeredStudentsMap.set(mapped.id, mapped);
+    });
     const allRegisteredStudents = Array.from(registeredStudentsMap.values());
 
     // =========================================================================
-    // 3. GEMINI AI EXTRACTION WITH ZOD VALIDATION
-    // =========================================================================
-    if (!geminiResult) {
-      geminiResult = await extractGroupsWithGemini(rawText);
-    }
-
-    // =========================================================================
-    // 4. CROSS-REFERENCE WITH DATABASE (Match students without DB changes)
+    // 3. CROSS-REFERENCE WITH DATABASE (Match students without DB changes)
     // =========================================================================
     const extractionResult = matchExtractedGroupsToDatabase(
-      geminiResult,
+      finalGeminiResult,
       allRegisteredStudents,
       sourceType,
       rawText

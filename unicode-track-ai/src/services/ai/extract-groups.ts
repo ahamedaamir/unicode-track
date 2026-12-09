@@ -1,4 +1,4 @@
-import { callLiveGemini, getGeminiApiKey } from "./gemini-client";
+import { callLiveGeminiJson, FAST_GEMINI_MODELS, getGeminiApiKey } from "./gemini-client";
 import { z } from "zod";
 import { extractText } from "unpdf";
 import { Student } from "@/types/admin";
@@ -181,8 +181,41 @@ export function normalizeStr(str: string): string {
   return str.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+const EXTRACT_GROUPS_SYSTEM_INSTRUCTION = `You are an academic project extraction AI for UniCodeTrack AI with high-precision OCR and tabular parsing capabilities.
+Rules:
+1. Extract every group number (positive integer), group name, and member list accurately, preserving exact document order.
+2. Always extract student index numbers / registration numbers (e.g., "TG/2021/042", "IT21045230", "21045230", "CS2023001", "EG/2022/4501") into "student_id".
+3. If only index numbers appear without names, set "full_name" to the index number itself rather than inventing names.
+4. NEVER fabricate, guess, or assume student IDs, names, or email addresses. Use null for missing ID/email and document ambiguities in "warnings".
+5. Return ONLY strict valid JSON matching the requested schema.`;
+
+function normalizeExtractedGroupPayload(rawParsed: any, emptyWarning: string): GeminiGroupExtractionResponse {
+  const normalizedData = {
+    groups: (rawParsed?.groups || []).map((g: any, idx: number) => {
+      const parsedNum = parseInt(String(g?.group_number ?? g?.groupNumber ?? idx + 1).replace(/[^0-9]/g, ""), 10);
+      const groupNum = Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum : idx + 1;
+      return {
+        group_number: groupNum,
+        group_name: g?.group_name ?? g?.groupName ?? `Group ${groupNum}`,
+        members: (g?.members || []).map((m: any) => ({
+          student_id: m?.student_id ?? m?.studentId ?? null,
+          full_name: m?.full_name ?? m?.fullName ?? m?.name ?? "",
+          email: m?.email ?? null,
+        })),
+      };
+    }),
+    warnings: Array.isArray(rawParsed?.warnings) ? rawParsed.warnings : [],
+  };
+
+  if (normalizedData.groups.length === 0) {
+    normalizedData.warnings.push(emptyWarning);
+  }
+
+  return GeminiGroupExtractionResponseSchema.parse(normalizedData);
+}
+
 /**
- * Calls Gemini 2.5 Flash to extract structured groups from document text,
+ * Calls Gemini AI to extract structured groups from document text,
  * then validates the response with Zod.
  */
 export async function extractGroupsWithGemini(
@@ -194,21 +227,7 @@ export async function extractGroupsWithGemini(
     throw new Error("Gemini API key is not configured in environment variables.");
   }
 
-  const prompt = `You are an academic project extraction AI for UniCodeTrack AI.
-Analyze the following student group allocation text or document and extract the student groups and their members into structured JSON.
-
-AI EXTRACTION REQUIREMENTS:
-1. Identify the group number (group_number as integer, e.g. 1, 2, 3).
-2. Identify the group name (group_name, e.g. "Group 1", "Team CyberNova", or null if not specified).
-3. Identify each student member with:
-   - student_id: University Student ID, Registration Number, or Index Number (e.g., "TG/2021/042", "IT21045230", "21045230", "CS2023001", "std-1"). In university group lists, students are frequently identified by their Index Number (such as 'Index No', 'Reg No', 'Reg Number', or a standalone index number preceding or following a name). Always extract this into student_id.
-   - full_name: The student's real full name. If a group list only contains Index Numbers without student names, set full_name to the index number itself (do NOT invent fake names).
-   - email: The student's email address if present, or null.
-4. Preserve the exact original group structure and student order within each group.
-5. STRICT ANTI-HALLUCINATION RULES:
-   - Do NOT invent, assume, or fabricate student IDs, names, or email addresses.
-   - If an ID or email is missing or ambiguous, you MUST return null for that field and add an explanatory message in the "warnings" array.
-   - If a group has unassigned members or unclear groupings, return what is present and add a warning.
+  const prompt = `Analyze the student group allocation text below and extract all groups and their members into structured JSON.
 
 Expected JSON output format strictly:
 {
@@ -229,71 +248,29 @@ Expected JSON output format strictly:
 }
 
 DOCUMENT TEXT:
-${content}
+${content}`;
 
-Return ONLY valid JSON.`;
-
-  const result = await callLiveGemini({
+  const { data } = await callLiveGeminiJson<GeminiGroupExtractionResponse>({
     contents: prompt,
+    systemInstruction: EXTRACT_GROUPS_SYSTEM_INSTRUCTION,
+    models: FAST_GEMINI_MODELS,
     config: {
-      temperature: 0.1,
-      responseMimeType: "application/json",
+      temperature: 0.05,
+      maxOutputTokens: 4096,
     },
-    timeoutMs: 35_000,
+    timeoutMs: 30_000,
+    validate: (raw) =>
+      normalizeExtractedGroupPayload(
+        raw,
+        "No student groups could be extracted from the document. Please verify the content format."
+      ),
   });
 
-  if (!result || !result.text) {
-    throw new Error("Gemini AI returned empty content during group extraction.");
-  }
-
-  let cleanJson = result.text.trim();
-  if (cleanJson.startsWith("```json")) {
-    cleanJson = cleanJson.replace(/^```json/, "").replace(/```$/, "").trim();
-  } else if (cleanJson.startsWith("```")) {
-    cleanJson = cleanJson.replace(/^```/, "").replace(/```$/, "").trim();
-  }
-
-  let rawParsed: any;
-  try {
-    rawParsed = JSON.parse(cleanJson);
-  } catch {
-    // Robust JSON substring extraction in case of leading/trailing commentary
-    const startIdx = cleanJson.indexOf("{");
-    const endIdx = cleanJson.lastIndexOf("}");
-    if (startIdx !== -1 && endIdx > startIdx) {
-      rawParsed = JSON.parse(cleanJson.substring(startIdx, endIdx + 1));
-    } else {
-      throw new Error("Gemini returned invalid or unparseable JSON format.");
-    }
-  }
-
-  // Map any camelCase keys to snake_case if Gemini varied casing
-  const normalizedData = {
-    groups: (rawParsed.groups || []).map((g: any, idx: number) => ({
-      group_number: g.group_number ?? g.groupNumber ?? idx + 1,
-      group_name: g.group_name ?? g.groupName ?? `Group ${g.group_number ?? g.groupNumber ?? idx + 1}`,
-      members: (g.members || []).map((m: any) => ({
-        student_id: m.student_id ?? m.studentId ?? null,
-        full_name: m.full_name ?? m.fullName ?? m.name ?? "",
-        email: m.email ?? null,
-      })),
-    })),
-    warnings: Array.isArray(rawParsed.warnings) ? rawParsed.warnings : [],
-  };
-
-  if (normalizedData.groups.length === 0) {
-    normalizedData.warnings.push(
-      "No student groups could be extracted from the document. Please verify the content format."
-    );
-  }
-
-  // Validate strictly through Zod
-  const validated = GeminiGroupExtractionResponseSchema.parse(normalizedData);
-  return validated;
+  return data;
 }
 
 /**
- * Calls Gemini 2.5 Flash with multimodal Vision (Image or PDF) to scan visual tables,
+ * Calls Gemini AI with multimodal Vision (Image or PDF) to scan visual tables,
  * rosters, photos, screenshots, or documents, extracting structured groups and members.
  */
 export async function extractGroupsFromDocumentVisionWithGemini(
@@ -307,22 +284,7 @@ export async function extractGroupsFromDocumentVisionWithGemini(
   }
 
   const base64Data = Buffer.from(fileBuffer).toString("base64");
-  const prompt = `You are an academic project extraction AI for UniCodeTrack AI with advanced OCR capabilities.
-Analyze the following student group allocation document or image (which may be a table, roster, photo, scan, spreadsheet screenshot, or list) and extract the student groups and their members into structured JSON.
-
-AI EXTRACTION & OCR REQUIREMENTS:
-1. Examine the visual table, list, or columns carefully. Detect all group headings, numbers, and student entries.
-2. Identify the group number (group_number as integer, e.g. 1, 2, 3).
-3. Identify the group name (group_name, e.g. "Group 1", "Team CyberNova", or null if not specified).
-4. Identify each student member with:
-   - student_id: University Student ID, Registration Number, or Index Number (e.g., "TG/2021/042", "IT21045230", "21045230", "CS2023001", "std-1", "EG/2022/4501"). In university group lists, students are frequently identified by their Index Number / Reg Number. Always extract this into student_id.
-   - full_name: The student's real full name. If a group list only contains Index Numbers without student names, set full_name to the index number itself (do NOT invent fake names).
-   - email: The student's email address if present in the document/image, or null.
-5. Preserve the exact original group structure and student order within each group.
-6. STRICT ANTI-HALLUCINATION RULES:
-   - Do NOT invent, assume, or fabricate student IDs, names, or email addresses.
-   - If an ID or email is missing or ambiguous, you MUST return null for that field and add an explanatory message in the "warnings" array.
-   - If a group has unassigned members or unclear groupings, return what is visually identifiable and add a warning.
+  const prompt = `Examine the attached student group allocation table, roster, photo, scan, or document carefully across all rows, columns, and pages, and extract every student group and member into structured JSON.
 
 Expected JSON output format strictly:
 {
@@ -340,9 +302,7 @@ Expected JSON output format strictly:
     }
   ],
   "warnings": []
-}
-
-Return ONLY valid JSON.`;
+}`;
 
   const contents = [
     {
@@ -356,61 +316,23 @@ Return ONLY valid JSON.`;
     },
   ];
 
-  const result = await callLiveGemini({
+  const { data } = await callLiveGeminiJson<GeminiGroupExtractionResponse>({
     contents,
+    systemInstruction: EXTRACT_GROUPS_SYSTEM_INSTRUCTION,
+    models: FAST_GEMINI_MODELS,
     config: {
-      temperature: 0.1,
-      responseMimeType: "application/json",
+      temperature: 0.05,
+      maxOutputTokens: 4096,
     },
-    timeoutMs: 35_000,
+    timeoutMs: 32_000,
+    validate: (raw) =>
+      normalizeExtractedGroupPayload(
+        raw,
+        "No student groups could be identified in the uploaded image. Please ensure the image clearly shows the group table and student IDs."
+      ),
   });
 
-  if (!result || !result.text) {
-    throw new Error("Gemini AI returned empty content during visual group extraction.");
-  }
-
-  let cleanJson = result.text.trim();
-  if (cleanJson.startsWith("```json")) {
-    cleanJson = cleanJson.replace(/^```json/, "").replace(/```$/, "").trim();
-  } else if (cleanJson.startsWith("```")) {
-    cleanJson = cleanJson.replace(/^```/, "").replace(/```$/, "").trim();
-  }
-
-  let rawParsed: any;
-  try {
-    rawParsed = JSON.parse(cleanJson);
-  } catch {
-    const startIdx = cleanJson.indexOf("{");
-    const endIdx = cleanJson.lastIndexOf("}");
-    if (startIdx !== -1 && endIdx > startIdx) {
-      rawParsed = JSON.parse(cleanJson.substring(startIdx, endIdx + 1));
-    } else {
-      throw new Error("Gemini returned invalid or unparseable JSON format from image scan.");
-    }
-  }
-
-  // Map any camelCase keys to snake_case if Gemini varied casing
-  const normalizedData = {
-    groups: (rawParsed.groups || []).map((g: any, idx: number) => ({
-      group_number: g.group_number ?? g.groupNumber ?? idx + 1,
-      group_name: g.group_name ?? g.groupName ?? `Group ${g.group_number ?? g.groupNumber ?? idx + 1}`,
-      members: (g.members || []).map((m: any) => ({
-        student_id: m.student_id ?? m.studentId ?? null,
-        full_name: m.full_name ?? m.fullName ?? m.name ?? "",
-        email: m.email ?? null,
-      })),
-    })),
-    warnings: Array.isArray(rawParsed.warnings) ? rawParsed.warnings : [],
-  };
-
-  if (normalizedData.groups.length === 0) {
-    normalizedData.warnings.push(
-      "No student groups could be identified in the uploaded image. Please ensure the image clearly shows the group table and student IDs."
-    );
-  }
-
-  const validated = GeminiGroupExtractionResponseSchema.parse(normalizedData);
-  return validated;
+  return data;
 }
 
 // =============================================================================

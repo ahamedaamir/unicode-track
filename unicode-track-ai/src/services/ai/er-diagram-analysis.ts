@@ -1,4 +1,9 @@
-import { callLiveGemini, getGeminiApiKey } from "./gemini-client";
+import {
+  BALANCED_GEMINI_MODELS,
+  callLiveGeminiJson,
+  getGeminiApiKey,
+} from "./gemini-client";
+import { parseBase64DataUrl } from "@/lib/supabase/project-specification";
 import {
   ERDiagramSubmission,
   ERDiagramAIAnalysis,
@@ -8,7 +13,6 @@ import {
   erDiagramAnalysisResponseSchema,
   ERDiagramAnalysisResponse,
   ERCriterionEvaluation,
-  ERDiagramIssue,
 } from "@/types/er-diagram";
 import { RepositoryFileNode } from "@/services/github/repositories";
 
@@ -21,33 +25,53 @@ export interface AnalyzeERDiagramInput {
   rubricCriteria?: ERDiagramRubricCriterion[];
   repoFiles?: RepositoryFileNode[];
   commitSha?: string;
+  diagramMedia?: {
+    dataBase64: string;
+    mimeType: string;
+  };
 }
+
+const ER_SYSTEM_INSTRUCTION = `You are an expert University Database Systems Professor and Principal Data Architect evaluating an academic capstone database design and ER diagram.
+Rules:
+1. Inspect the attached ER diagram image/PDF (if provided) AND the retrieved GitHub database schema files carefully.
+2. If the ER diagram image/PDF is NOT attached, do NOT invent diagram elements—mark purely visual diagram checks as "Cannot determine from diagram" and focus on the SQL/ORM schema consistency.
+3. Never invent requirements not specified by the lecturer, and never cite tables or columns that do not appear in the repository schema or diagram.
+4. Do NOT sum or compute totalSuggestedScore; return individual criterion suggestedMarks and the platform will compute totals.
+5. Respond ONLY with strict valid JSON matching the requested schema.`;
 
 /**
  * Scans repository file tree to locate database schema files, DDL statements,
  * migration scripts, and entity/model classes.
  */
 export function extractDatabaseSchemaFiles(nodes: RepositoryFileNode[]): { path: string; content: string }[] {
-  const schemaFiles: { path: string; content: string }[] = [];
+  const schemaFiles: { path: string; content: string; rank: number }[] = [];
 
   function traverse(node: RepositoryFileNode) {
     if (node.type === "file" && node.content) {
       const lowerPath = node.path.toLowerCase();
-      const isSqlOrSchema =
-        lowerPath.endsWith(".sql") ||
+      if (/node_modules\/|\.next\/|dist\/|build\//i.test(lowerPath)) {
+        return;
+      }
+      const isSql = lowerPath.endsWith(".sql");
+      const isPrisma = lowerPath.endsWith(".prisma");
+      const hasDdl =
+        node.content.includes("CREATE TABLE") ||
+        node.content.includes("PRIMARY KEY") ||
+        node.content.includes("FOREIGN KEY");
+      const isModelPath =
         lowerPath.includes("schema") ||
         lowerPath.includes("migration") ||
         lowerPath.includes("model") ||
         lowerPath.includes("entities") ||
-        lowerPath.includes("database") ||
-        node.content.includes("CREATE TABLE") ||
-        node.content.includes("PRIMARY KEY") ||
-        node.content.includes("FOREIGN KEY");
+        lowerPath.includes("entity") ||
+        lowerPath.includes("database");
 
-      if (isSqlOrSchema) {
+      if (isSql || isPrisma || isModelPath || hasDdl) {
+        const rank = isSql ? 100 : isPrisma ? 95 : hasDdl ? 85 : 60;
         schemaFiles.push({
           path: node.path,
-          content: node.content.slice(0, 10000), // Cap each file to prevent token bloat
+          content: node.content.slice(0, 9000),
+          rank,
         });
       }
     }
@@ -63,15 +87,26 @@ export function extractDatabaseSchemaFiles(nodes: RepositoryFileNode[]): { path:
     traverse(node);
   }
 
-  return schemaFiles;
+  schemaFiles.sort((a, b) => b.rank - a.rank);
+
+  const selected: { path: string; content: string }[] = [];
+  let totalChars = 0;
+  for (const f of schemaFiles.slice(0, 16)) {
+    if (totalChars >= 65_000) break;
+    const content = f.content.slice(0, 65_000 - totalChars);
+    selected.push({ path: f.path, content });
+    totalChars += content.length;
+  }
+  return selected;
 }
 
 /**
- * Builds the academic evaluation prompt for Gemini 2.5 Flash
+ * Builds the academic evaluation prompt for Gemini ER Diagram Analysis.
  */
 function buildERAnalysisPrompt(
   input: AnalyzeERDiagramInput,
-  schemaFiles: { path: string; content: string }[]
+  schemaFiles: { path: string; content: string }[],
+  hasVisualDiagram: boolean
 ): string {
   const { submission, requirementsText, databaseConfig, rubricCriteria } = input;
   const criteria = rubricCriteria && rubricCriteria.length > 0 ? rubricCriteria : DEFAULT_ER_DIAGRAM_RUBRIC;
@@ -79,12 +114,12 @@ function buildERAnalysisPrompt(
   const expectedEntitiesList =
     databaseConfig?.expectedEntities && databaseConfig.expectedEntities.length > 0
       ? databaseConfig.expectedEntities.join(", ")
-      : "Attendees, SymposiumEvents, EventRegistrations (associative bridge), Departments, SensorTelemetry";
+      : "Not explicitly enumerated; infer core entities from the Project Specification.";
 
   const expectedRelationshipsList =
     databaseConfig?.expectedRelationships && databaseConfig.expectedRelationships.length > 0
       ? databaseConfig.expectedRelationships.join("\n- ")
-      : "- Departments (1) to (N) Attendees\n- Attendees (M) to (N) SymposiumEvents via EventRegistrations bridge table\n- SensorTelemetry logs for real-time edge telemetry";
+      : "Infer expected 1:1, 1:N, and M:N relationships from the Project Specification.";
 
   const sqlSchemasPayload =
     schemaFiles.length > 0
@@ -100,57 +135,55 @@ function buildERAnalysisPrompt(
     )
     .join("\n");
 
-  return `You are an expert University Database Systems Professor and Principal Data Architect evaluating an academic capstone database design and ER diagram.
+  return `Evaluate the student group's database design and ER diagram submission.
 
 ### 1. PROJECT SPECIFICATION:
-${requirementsText || "University Event Management and Edge Telemetry Processing System."}
+${requirementsText?.trim() || "No explicit project specification text provided; evaluate against standard relational database principles and lecturer expectations below."}
 
 ### 2. LECTURER'S EXPECTED DATABASE DESIGN & CONSTRAINTS:
-- Overview: ${databaseConfig?.expectedDesignDescription || "Relational model capturing student attendees, events, QR check-in status, and real-time edge telemetry."}
+- Overview: ${databaseConfig?.expectedDesignDescription || "Standard normalized relational database design supporting the project specification."}
 - Expected Entities: ${expectedEntitiesList}
 - Expected Key Relationships:
 - ${expectedRelationshipsList}
+${databaseConfig?.expectedConstraints?.length ? `- Expected Constraints: ${databaseConfig.expectedConstraints.join("; ")}` : ""}
 
-### 3. STUDENT SUBMITTED ER DIAGRAM METADATA:
+### 3. STUDENT SUBMITTED ER DIAGRAM:
+- Visual Diagram Attached: ${hasVisualDiagram ? "YES (Inspect the attached ER diagram image/PDF thoroughly)" : "NO (Only submission metadata and GitHub schema files are available)"}
 - File Name: ${submission.fileName}
+- File Type: ${submission.fileType}
 - Version: ${submission.version}
-- Submission Note: ${submission.versionNote || "Initial ER diagram draft submission"}
+- Submission Note: ${submission.versionNote || "None provided"}
 
-### 4. ACTUAL REPOSITORY DATABASE SCHEMA FILES IN GITHUB:
+### 4. ACTUAL REPOSITORY DATABASE SCHEMA FILES IN GITHUB (${schemaFiles.length} file(s)):
 ${sqlSchemasPayload}
 
-### 5. EVALUATION RUBRIC (TOTAL MAX MARKS: 100):
+### 5. EVALUATION RUBRIC (Evaluate EVERY criterion in exact order):
 ${rubricDescription}
 
 ---
 ### EVALUATION INSTRUCTIONS:
 1. Thoroughly evaluate the ER diagram design across:
-   - **Entities**: Detect missing entities from the problem domain, duplicate entities, or atomic attribute issues.
-   - **Keys**: Verify Primary Keys (PKs), Foreign Keys (FKs), surrogate IDs, and referential integrity.
-   - **Relationships & Cardinalities**: Validate 1:1, 1:N, and M:N relationships. Ensure Many-to-Many relationships utilize an associative bridge table (e.g. event_registrations).
-   - **Normalization**: Inspect for 1NF/2NF/3NF compliance, identifying transitive dependencies or repeating attributes.
-   - **ER to Implementation Consistency**: Compare the ER diagram against the actual GitHub database schema DDL provided above. Detect whether tables, columns, constraints, and keys match or diverge.
-   - If no SQL schema was found in the repository, note: "Database implementation could not be verified because relevant schema files were not found." and adjust implementation consistency marks accordingly.
+   - Entities: missing entities, duplicate entities, atomic attributes.
+   - Keys: Primary Keys (PKs), Foreign Keys (FKs), surrogate/composite keys, referential integrity.
+   - Relationships & Cardinalities: 1:1, 1:N, M:N (requiring associative bridge tables).
+   - Normalization: 1NF/2NF/3NF compliance, transitive dependencies, repeating groups.
+   - ER to Implementation Consistency: Compare the ER diagram against the GitHub schema files above. If NO_DATABASE_SCHEMA_FOUND, set "sqlSchemaVerified": false, note "Database implementation could not be verified because relevant schema files were not found.", and score implementation consistency accordingly.
 2. For each detected issue:
-   - Provide issue title, severity ("Critical", "Major", "Minor", "Suggestion"), and category ("entities", "keys", "relationships", "normalization", "sql_implementation").
-   - Clearly classify the issue status as: "Definitely incorrect", "Potentially incorrect", "Missing or incomplete", or "Cannot determine from diagram".
-   - Include explanation, expected correction, related element, relevant code file and line range if available, and confidence level ("High", "Medium", "Low").
-3. DO NOT invent arbitrary requirements that the lecturer did not specify.
-4. For each rubric criterion: suggest marks (0 to maxMarks), explanation, supporting evidence, and problems. DO NOT calculate the final total score; the software platform will sum and validate the total.
+   - Provide title, severity ("Critical" | "Major" | "Minor" | "Suggestion"), category ("entities" | "keys" | "relationships" | "normalization" | "sql_implementation"), status ("Definitely incorrect" | "Potentially incorrect" | "Missing or incomplete" | "Cannot determine from diagram"), explanation, expectedCorrection, relatedElement, relevantCodeFile, codeLineRange, and confidenceLevel ("High" | "Medium" | "Low").
+3. Return one entry in "criterionEvaluations" for EVERY rubric criterion above with exact "criterionId", "criterionName", numeric "suggestedMarks" (0 to maxMarks), "explanation", "supportingEvidence", and "identifiedProblems".
 
 ### OUTPUT JSON SCHEMA:
-Respond ONLY with a valid JSON object matching:
 {
   "summary": "Executive pedagogical summary of ER diagram and database implementation...",
   "overallCorrectnessScore": 82,
   "completenessScore": 85,
   "implementationConsistencyScore": 78,
-  "missingEntities": ["List of missing entities if any"],
-  "missingAttributes": ["List of missing attributes if any"],
-  "incorrectKeys": ["List of incorrect keys if any"],
-  "cardinalityProblems": ["List of cardinality problems if any"],
-  "normalizationConcerns": ["Normalization issues if any"],
-  "sqlImplementationDiscrepancies": ["SQL schema vs ER diagram mismatches"],
+  "missingEntities": ["..."],
+  "missingAttributes": ["..."],
+  "incorrectKeys": ["..."],
+  "cardinalityProblems": ["..."],
+  "normalizationConcerns": ["..."],
+  "sqlImplementationDiscrepancies": ["..."],
   "issues": [
     {
       "title": "Issue title",
@@ -175,13 +208,27 @@ Respond ONLY with a valid JSON object matching:
       "identifiedProblems": ["Problem 1"]
     }
   ],
-  "recommendations": [
-    "Actionable recommendation 1",
-    "Actionable recommendation 2"
-  ],
+  "recommendations": ["Actionable recommendation 1"],
   "sqlSchemaVerified": true,
-  "sqlVerificationNote": "Verified against database/schema.sql with 5 CREATE TABLE statements."
+  "sqlVerificationNote": "Verified against database/schema.sql..."
 }`;
+}
+
+function resolveDiagramMedia(input: AnalyzeERDiagramInput): { dataBase64: string; mimeType: string } | null {
+  if (input.diagramMedia?.dataBase64 && input.diagramMedia?.mimeType) {
+    return input.diagramMedia;
+  }
+  const url = input.submission.fileUrl || "";
+  if (url.startsWith("data:")) {
+    const parsed = parseBase64DataUrl(url);
+    if (parsed && parsed.buffer.length > 0 && parsed.buffer.length <= 15 * 1024 * 1024) {
+      return {
+        dataBase64: parsed.buffer.toString("base64"),
+        mimeType: parsed.mimeType,
+      };
+    }
+  }
+  return null;
 }
 
 /**
@@ -190,10 +237,9 @@ Respond ONLY with a valid JSON object matching:
 export async function analyzeERDiagramWithGemini(
   input: AnalyzeERDiagramInput
 ): Promise<ERDiagramAIAnalysis> {
-  const { projectId, groupId, submission, rubricCriteria } = input;
+  const { submission, rubricCriteria } = input;
   const criteria = rubricCriteria && rubricCriteria.length > 0 ? rubricCriteria : DEFAULT_ER_DIAGRAM_RUBRIC;
 
-  // 1. Scan repository files for database schema
   const repoFiles = input.repoFiles || [];
   const schemaFiles = extractDatabaseSchemaFiles(repoFiles);
 
@@ -202,41 +248,57 @@ export async function analyzeERDiagramWithGemini(
     throw new Error("Gemini API key is not configured in environment variables.");
   }
 
-  let parsedResponse: ERDiagramAnalysisResponse;
-  let activeModelUsed = "gemini-3.5-flash-lite";
+  const diagramMedia = resolveDiagramMedia(input);
+  const prompt = buildERAnalysisPrompt(input, schemaFiles, Boolean(diagramMedia));
 
-  const prompt = buildERAnalysisPrompt(input, schemaFiles);
+  const contents = diagramMedia
+    ? [
+        {
+          inlineData: {
+            data: diagramMedia.dataBase64,
+            mimeType: diagramMedia.mimeType,
+          },
+        },
+        { text: prompt },
+      ]
+    : prompt;
 
-  const result = await callLiveGemini({
-    contents: prompt,
+  const { data: parsedResponse, model: activeModelUsed } = await callLiveGeminiJson<ERDiagramAnalysisResponse>({
+    contents,
+    systemInstruction: ER_SYSTEM_INSTRUCTION,
+    models: BALANCED_GEMINI_MODELS,
     config: {
-      temperature: 0.2, // Consistent academic analysis
-      responseMimeType: "application/json",
+      temperature: 0.15,
+      maxOutputTokens: 3200,
     },
+    timeoutMs: 28_000,
+    validate: (raw) => erDiagramAnalysisResponseSchema.parse(raw),
   });
 
-  activeModelUsed = result.model || "gemini-3.5-flash-lite";
-  const text = result.text?.trim() || "";
-  const jsonStart = text.indexOf("{");
-  const jsonEnd = text.lastIndexOf("}");
+  // Validate criterion evaluations and compute application-side marks
+  const validatedCriteria: ERCriterionEvaluation[] = criteria.map((criterion, idx) => {
+    const normName = criterion.name.trim().toLowerCase();
+    const found =
+      parsedResponse.criterionEvaluations?.find(
+        (c) =>
+          c.criterionId === criterion.id ||
+          c.criterionName?.trim().toLowerCase() === normName
+      ) ||
+      parsedResponse.criterionEvaluations?.find((c) => {
+        const cn = c.criterionName?.trim().toLowerCase() || "";
+        return cn && (cn.includes(normName) || normName.includes(cn));
+      }) ||
+      (parsedResponse.criterionEvaluations?.length === criteria.length
+        ? parsedResponse.criterionEvaluations[idx]
+        : undefined);
 
-  if (jsonStart !== -1 && jsonEnd !== -1) {
-    const rawJson = JSON.parse(text.substring(jsonStart, jsonEnd + 1));
-    // Strict Zod validation
-    parsedResponse = erDiagramAnalysisResponseSchema.parse(rawJson);
-  } else {
-    throw new Error("Invalid or unparseable JSON structure returned by Gemini AI during ER diagram analysis.");
-  }
+    if (!found || typeof found.suggestedMarks !== "number" || !Number.isFinite(found.suggestedMarks)) {
+      throw new Error(
+        `Gemini did not return valid marks for ER rubric criterion: ${criterion.name}.`
+      );
+    }
 
-  // 2. Validate criterion evaluations and application-side marks calculation
-  const validatedCriteria: ERCriterionEvaluation[] = criteria.map((criterion) => {
-    const found = parsedResponse.criterionEvaluations?.find(
-      (c) => c.criterionId === criterion.id || c.criterionName?.toLowerCase() === criterion.name.toLowerCase()
-    );
-
-    let rawScore = found && typeof found.suggestedMarks === "number" ? found.suggestedMarks : criterion.maxMarks * 0.8;
-    // Strictly bounded between 0 and maxMarks
-    rawScore = Math.max(0, Math.min(criterion.maxMarks, Math.round(rawScore * 10) / 10));
+    const rawScore = Math.max(0, Math.min(criterion.maxMarks, Math.round(found.suggestedMarks * 10) / 10));
 
     return {
       criterionId: criterion.id,
@@ -244,18 +306,17 @@ export async function analyzeERDiagramWithGemini(
       maxMarks: criterion.maxMarks,
       suggestedMarks: rawScore,
       finalMarks: rawScore,
-      explanation:
-        found?.explanation ||
-        `Evaluated against university academic standards for ${criterion.name}. Structure satisfies core capstone deliverables.`,
-      supportingEvidence: found?.supportingEvidence || "Derived from ER diagram notation and schema inspection.",
-      identifiedProblems: Array.isArray(found?.identifiedProblems) ? found.identifiedProblems : [],
+      explanation: found.explanation,
+      supportingEvidence:
+        found.supportingEvidence || "Derived from ER diagram and repository schema inspection.",
+      identifiedProblems: Array.isArray(found.identifiedProblems) ? found.identifiedProblems : [],
     };
   });
 
-  // Calculate total score on the application side (NEVER let Gemini compute independent total)
   const totalSuggestedScore =
     Math.round(validatedCriteria.reduce((sum, c) => sum + c.finalMarks, 0) * 10) / 10;
   const maxMarks = criteria.reduce((sum, c) => sum + c.maxMarks, 0) || 100;
+  const computedPct = maxMarks > 0 ? Math.round((totalSuggestedScore / maxMarks) * 100) : 0;
 
   const analysisId = `er-analysis-${submission.id}-${Date.now()}`;
   const now = new Date().toISOString();
@@ -266,9 +327,10 @@ export async function analyzeERDiagramWithGemini(
     version: submission.version,
     analyzedAt: now,
     aiModel: activeModelUsed,
-    overallCorrectnessScore: parsedResponse.overallCorrectnessScore || 82,
-    completenessScore: parsedResponse.completenessScore || 85,
-    implementationConsistencyScore: parsedResponse.implementationConsistencyScore || (schemaFiles.length > 0 ? 88 : 25),
+    overallCorrectnessScore: parsedResponse.overallCorrectnessScore ?? computedPct,
+    completenessScore: parsedResponse.completenessScore ?? computedPct,
+    implementationConsistencyScore:
+      parsedResponse.implementationConsistencyScore ?? (schemaFiles.length > 0 ? computedPct : 0),
     totalSuggestedScore,
     maxMarks,
     summary: parsedResponse.summary,
@@ -284,9 +346,8 @@ export async function analyzeERDiagramWithGemini(
     })),
     criterionEvaluations: validatedCriteria,
     recommendations: parsedResponse.recommendations || [],
-    repositoryCommitSha: input.commitSha || "7b4c89a",
+    repositoryCommitSha: input.commitSha || "HEAD",
     sqlSchemaVerified: parsedResponse.sqlSchemaVerified,
     sqlVerificationNote: parsedResponse.sqlVerificationNote,
   };
 }
-

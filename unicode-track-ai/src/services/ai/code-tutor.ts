@@ -1,4 +1,8 @@
-import { callLiveGemini, getGeminiApiKey } from "./gemini-client";
+import {
+  callLiveGeminiJson,
+  FAST_GEMINI_MODELS,
+  getGeminiApiKey,
+} from "./gemini-client";
 import { z } from "zod";
 
 export interface DiagnoseCodeErrorInput {
@@ -41,6 +45,34 @@ const CodeDiagnosisSchema = z.object({
   correctedCode: z.string(),
   keyTakeaway: z.string(),
 });
+
+const CODE_TUTOR_SYSTEM_INSTRUCTION = `You are an expert Academic Computer Science Tutor for UniCodeTrack AI.
+Objectives:
+1. Teach the underlying CS concept clearly and concisely in pedagogical academic terms.
+2. Pinpoint exact 1-based line numbers using the numbered source lines provided.
+3. Provide complete, directly compilable/runnable correctedCode (no markdown code fences inside the JSON string) preserving the student's naming, comments, and structure wherever possible.
+4. Respond ONLY with strict valid JSON matching the requested schema.`;
+
+function formatWithLineNumbers(code: string, maxChars = 16_000): string {
+  const truncated = code.length > maxChars ? code.slice(0, maxChars) + "\n... [TRUNCATED]" : code;
+  const lines = truncated.split(/\r?\n/);
+  const width = String(lines.length).length;
+  return lines.map((line, i) => `${String(i + 1).padStart(width, " ")} | ${line}`).join("\n");
+}
+
+function stripCodeFences(code: string): string {
+  return code
+    .trim()
+    .replace(/^```[a-zA-Z0-9_+-]*\r?\n/, "")
+    .replace(/\r?\n```$/, "")
+    .trim();
+}
+
+function trimErrorTrace(errorOutput: string): string {
+  const trimmed = errorOutput.trim();
+  if (trimmed.length <= 7500) return trimmed;
+  return `${trimmed.slice(0, 5500)}\n... [MIDDLE TRUNCATED] ...\n${trimmed.slice(-1800)}`;
+}
 
 /**
  * Intelligent regex fallback that parses line numbers and compiler errors
@@ -119,11 +151,13 @@ function buildFallbackDiagnosis(input: DiagnoseCodeErrorInput): CodeDiagnosisRes
   }
 
   return {
-    errorSummary: `A execution error occurred while compiling or running ${filename}.`,
-    teachingExplanation: `The compiler or runtime encountered an issue parsing the code instructions. Review the flagged lines to understand where the syntax or runtime state diverged from language rules.`,
+    errorSummary: `An execution error occurred while compiling or running ${filename}.`,
+    teachingExplanation:
+      "The compiler or runtime encountered an issue parsing the code instructions. Review the flagged lines to understand where the syntax or runtime state diverged from language rules.",
     bugs,
     correctedCode: sourceCode,
-    keyTakeaway: `Always read compiler diagnostics from top to bottom; the first error often triggers subsequent false alarms.`,
+    keyTakeaway:
+      "Always read compiler diagnostics from top to bottom; the first error often triggers subsequent false alarms.",
   };
 }
 
@@ -138,17 +172,22 @@ export async function diagnoseCodeErrorWithGemini(
     return buildFallbackDiagnosis(input);
   }
 
+  const additionalFiles = (input.files || [])
+    .filter((f) => f.name !== input.filename && f.content?.trim())
+    .slice(0, 5);
+
   const multiFilesText =
-    input.files && input.files.length > 1
+    additionalFiles.length > 0
       ? `\nADDITIONAL PROJECT FILES IN WORKSPACE:\n` +
-        input.files
-          .filter((f) => f.name !== input.filename)
-          .map((f) => `--- File: ${f.name} ---\n${f.content}\n`)
+        additionalFiles
+          .map((f) => `--- File: ${f.name} ---\n${formatWithLineNumbers(f.content, 4000)}\n`)
           .join("\n")
       : "";
 
-  const prompt = `You are an expert Academic Computer Science Tutor for UniCodeTrack AI.
-A student ran their ${input.language} code in the university code runner and encountered an error.
+  const numberedSource = formatWithLineNumbers(input.sourceCode, 18_000);
+  const cleanError = trimErrorTrace(input.errorOutput);
+
+  const prompt = `A student ran their ${input.language} code in the university code runner and encountered an error.
 
 STUDENT DETAILS:
 - Language: ${input.language}
@@ -156,29 +195,20 @@ STUDENT DETAILS:
 - Exit Code: ${input.exitCode ?? 1}
 - Compiler Output / Error Trace / Stderr:
 \`\`\`
-${input.errorOutput}
+${cleanError}
 \`\`\`
 
-SOURCE CODE (${input.filename}):
+NUMBERED SOURCE CODE (${input.filename} — use these exact line numbers in "bugs"):
 \`\`\`${input.language.toLowerCase()}
-${input.sourceCode}
+${numberedSource}
 \`\`\`
 ${multiFilesText}
 
 YOUR TUTORING OBJECTIVES:
-1. TEACH THE CONCEPT: Do not just spit out a fix. Explain to the student in friendly, encouraging, academic CS terms:
-   - What the compiler or runtime was trying to do.
-   - Why this specific error or bug occurred.
-   - The fundamental CS principle behind it (e.g. memory management, type safety, missing return value, uninitialized variable, off-by-one boundary, syntax rule).
-2. LOCATE BUGGED LINES:
-   - Identify the exact line number(s) in "${input.filename}" where the bug is located.
-   - Extract the problematic code snippet from that line.
-   - Explain what is wrong with that line and how to correct it.
-3. PROVIDE THE CORRECTED CODE:
-   - Provide the complete, working, corrected code for "${input.filename}" that compiles and runs with exit status 0.
-   - Preserve the student's structure, naming, comments, and logic as much as possible, only repairing the errors/bugs.
-4. KEY TAKEAWAY:
-   - Give 1 memorable rule of thumb or tip that helps them in university exams and professional coding.
+1. TEACH THE CONCEPT: Explain in friendly, encouraging, academic CS terms what the compiler/runtime was trying to do, why this error occurred, and the underlying CS principle (memory safety, types, control flow, scope, off-by-one, syntax).
+2. LOCATE BUGGED LINES: Identify every distinct root-cause bug with its exact 1-based line number in "${input.filename}" (or related workspace file), exact snippet, problemDescription, and fixExplanation.
+3. PROVIDE THE CORRECTED CODE: Return the complete, working, compilable code for "${input.filename}" (without line numbers and without markdown fences) that resolves all reported errors and preserves the student's style and intent.
+4. KEY TAKEAWAY: Give 1 memorable rule of thumb for exams and production coding.
 
 STRICT JSON OUTPUT FORMAT:
 {
@@ -195,43 +225,23 @@ STRICT JSON OUTPUT FORMAT:
   ],
   "correctedCode": "FULL working code for ${input.filename} with errors fixed",
   "keyTakeaway": "A memorable rule of thumb or best practice tip."
-}
-
-Return ONLY valid JSON.`;
+}`;
 
   try {
-    const result = await callLiveGemini({
+    const { data: validated } = await callLiveGeminiJson({
       contents: prompt,
+      systemInstruction: CODE_TUTOR_SYSTEM_INSTRUCTION,
+      models: FAST_GEMINI_MODELS,
       config: {
-        responseMimeType: "application/json",
+        temperature: 0.15,
+        maxOutputTokens: 2800,
       },
+      timeoutMs: 20_000,
+      validate: (raw) => CodeDiagnosisSchema.parse(raw),
     });
 
-    if (!result || !result.text) {
-      return buildFallbackDiagnosis(input);
-    }
+    const cleanedCode = validated.correctedCode ? stripCodeFences(validated.correctedCode) : "";
 
-    let cleanJson = result.text.trim();
-    if (cleanJson.startsWith("```json")) {
-      cleanJson = cleanJson.replace(/^```json/, "").replace(/```$/, "").trim();
-    } else if (cleanJson.startsWith("```")) {
-      cleanJson = cleanJson.replace(/^```/, "").replace(/```$/, "").trim();
-    }
-
-    let rawParsed: any;
-    try {
-      rawParsed = JSON.parse(cleanJson);
-    } catch {
-      const startIdx = cleanJson.indexOf("{");
-      const endIdx = cleanJson.lastIndexOf("}");
-      if (startIdx !== -1 && endIdx > startIdx) {
-        rawParsed = JSON.parse(cleanJson.substring(startIdx, endIdx + 1));
-      } else {
-        return buildFallbackDiagnosis(input);
-      }
-    }
-
-    const validated = CodeDiagnosisSchema.parse(rawParsed);
     return {
       errorSummary: validated.errorSummary,
       teachingExplanation: validated.teachingExplanation,
@@ -242,7 +252,7 @@ Return ONLY valid JSON.`;
         problemDescription: b.problemDescription,
         fixExplanation: b.fixExplanation,
       })),
-      correctedCode: validated.correctedCode || input.sourceCode,
+      correctedCode: cleanedCode || input.sourceCode,
       keyTakeaway: validated.keyTakeaway,
     };
   } catch (err) {

@@ -1,8 +1,11 @@
-import { callLiveGemini, getGeminiApiKey } from "./gemini-client";
-import { 
-  buildProjectRequirementsPrompt, 
-  GenerateRequirementsParams 
+import { callLiveGemini, FAST_GEMINI_MODELS, getGeminiApiKey } from "./gemini-client";
+import {
+  buildProjectRequirementsPrompt,
+  GenerateRequirementsParams,
 } from "./prompts";
+
+const REQUIREMENTS_SYSTEM_INSTRUCTION =
+  "You are a senior university computer science professor and academic curriculum architect. Produce clear, rigorous, industry-aligned academic project specifications in clean GitHub-flavored markdown with zero conversational filler.";
 
 /**
  * Server-side Gemini service for generating structured academic requirements.
@@ -22,13 +25,20 @@ export async function generateProjectRequirements(
 
   const result = await callLiveGemini({
     contents: prompt,
+    systemInstruction: REQUIREMENTS_SYSTEM_INSTRUCTION,
+    models: FAST_GEMINI_MODELS,
+    config: {
+      temperature: 0.25,
+      maxOutputTokens: 3200,
+    },
+    timeoutMs: 25_000,
   });
 
   if (!result?.text) {
     throw new Error("AI engine returned empty content for project requirements.");
   }
 
-  return { text: result.text, source: "gemini" };
+  return { text: result.text.trim(), source: "gemini" };
 }
 
 // Re-export Gemini group extraction utilities

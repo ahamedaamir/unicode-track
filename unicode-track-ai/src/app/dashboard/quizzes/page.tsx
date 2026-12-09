@@ -1093,46 +1093,61 @@ function QuizzesContent() {
       console.warn("Gemini evaluation error:", err);
     }
 
-    // Ensure loading screen lasts ~8 seconds for Gemini AI evaluation
-    const elapsedSoFar = Date.now() - startTime;
-    const remainingWaitMs = Math.max(0, 7700 - elapsedSoFar);
-    await new Promise((resolve) => setTimeout(resolve, remainingWaitMs));
-
     clearInterval(progressInterval);
     setEvalProgressPercent(100);
-    setEvalProgressStepText("Evaluation complete! Preparing your results...");
+    setEvalProgressStepText(
+      evaluatedData
+        ? "Evaluation complete! Preparing your results..."
+        : "Submission recorded! Awaiting lecturer evaluation..."
+    );
 
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 250));
 
-    // Construct final evaluated submission
-    const qEvals: QuestionEvaluation[] = activeQuiz.questions.map((q, idx) => {
-      const apiQ = evaluatedData?.questionEvaluations?.find((qe: any) => qe.questionNumber === q.questionNumber) || evaluatedData?.questionEvaluations?.[idx];
-      const awardedMarks = apiQ?.awardedMarks ?? Math.round(q.maxMarks * 0.8);
-      return {
-        questionNumber: q.questionNumber,
-        awardedMarks,
-        maxMarks: q.maxMarks,
-        remarks: apiQ?.remarks || "Evaluated code logic against lecturer requirements.",
-        errorsOrWrongAnswers: apiQ?.errorsOrWrongAnswers || (awardedMarks === q.maxMarks ? "None - code logic is sound." : "Logic boundary edge case or syntax partially incomplete."),
-        modelAnswer: apiQ?.modelAnswer || `// Reference solution for Q${q.questionNumber}\nint main() { return 0; }`,
-      };
-    });
+    // Construct final submission without fabricating hardcoded marks if AI was unavailable
+    let finalEvaluation: StudentSubmission["evaluation"] = undefined;
+    if (evaluatedData && Array.isArray(evaluatedData.questionEvaluations)) {
+      const qEvals: QuestionEvaluation[] = activeQuiz.questions.map((q, idx) => {
+        const apiQ =
+          evaluatedData.questionEvaluations.find(
+            (qe: any) => qe.questionNumber === q.questionNumber
+          ) || evaluatedData.questionEvaluations[idx];
+        const rawMarks = Number(apiQ?.awardedMarks ?? 0);
+        const awardedMarks = Number.isFinite(rawMarks)
+          ? Math.max(0, Math.min(q.maxMarks, rawMarks))
+          : 0;
+        return {
+          questionNumber: q.questionNumber,
+          awardedMarks,
+          maxMarks: q.maxMarks,
+          remarks: apiQ?.remarks || "Evaluated against lecturer requirements.",
+          errorsOrWrongAnswers: apiQ?.errorsOrWrongAnswers || "None",
+          modelAnswer: apiQ?.modelAnswer || "",
+        };
+      });
+      const marksArray = qEvals.map((qe) => qe.awardedMarks);
+      const totalScore =
+        evaluatedData.totalScore ??
+        Math.round(marksArray.reduce((a, b) => a + b, 0) * 10) / 10;
+      const maxScore =
+        evaluatedData.maxScore ??
+        activeQuiz.questions.reduce((a, q) => a + q.maxMarks, 0);
 
-    const marksArray = qEvals.map((qe) => qe.awardedMarks);
-    const totalScore = evaluatedData?.totalScore ?? marksArray.reduce((a, b) => a + b, 0);
-    const maxScore = evaluatedData?.maxScore ?? activeQuiz.questions.reduce((a, q) => a + q.maxMarks, 0);
-
-    const finalSubmission: StudentSubmission = {
-      ...newSubmission,
-      evaluation: {
+      finalEvaluation = {
         marks: marksArray,
         totalScore,
         maxScore,
-        generalFeedback: evaluatedData?.generalFeedback || "Your code solutions have been evaluated according to the lecturer's guidelines.",
+        generalFeedback:
+          evaluatedData.generalFeedback ||
+          "Your code solutions have been evaluated according to the lecturer's guidelines.",
         questionEvaluations: qEvals,
         evaluatedAt: new Date().toLocaleTimeString(),
-        source: evaluatedData ? "ai" : "fallback",
-      },
+        source: "ai",
+      };
+    }
+
+    const finalSubmission: StudentSubmission = {
+      ...newSubmission,
+      ...(finalEvaluation ? { evaluation: finalEvaluation } : {}),
     };
 
     // Update submission inside quiz in storage

@@ -1,6 +1,10 @@
 import fs from "fs";
 import path from "path";
-import { callLiveGemini, getGeminiApiKey } from "@/services/ai/gemini-client";
+import {
+  callLiveGeminiJson,
+  FAST_GEMINI_MODELS,
+  getGeminiApiKey,
+} from "@/services/ai/gemini-client";
 
 export interface DetectedRunPlan {
   language: "java" | "c" | "cpp" | "python" | "node" | "web" | "unknown";
@@ -320,11 +324,17 @@ export async function detectProjectRunPlan(
     const b = path.posix.basename(c.path.toLowerCase());
     return b === "main.py" || b === "app.py" || b === "server.py" || b === "run.py";
   });
+  const pkgJsonCount = filePaths.filter(
+    (p) => !p.includes("node_modules/") && path.posix.basename(p).toLowerCase() === "package.json"
+  ).length;
+  const htmlCount = filePaths.filter(
+    (p) => !p.includes("node_modules/") && path.posix.basename(p).toLowerCase() === "index.html"
+  ).length;
 
   // Fast-path unambiguous projects (<1ms) to keep Docker startup well under 30s
   const isUnambiguous =
-    fastHeuristicPlan.language === "web" ||
-    fastHeuristicPlan.language === "node" ||
+    ((fastHeuristicPlan.language === "web" || fastHeuristicPlan.language === "node") &&
+      (pkgJsonCount === 1 || (pkgJsonCount === 0 && htmlCount === 1))) ||
     (fastHeuristicPlan.language === "java" && javaMains.length === 1) ||
     ((fastHeuristicPlan.language === "c" || fastHeuristicPlan.language === "cpp") && cMains.length === 1) ||
     (fastHeuristicPlan.language === "python" &&
@@ -335,13 +345,12 @@ export async function detectProjectRunPlan(
   }
 
   try {
-    const prompt = `You are an expert build & runtime analyzer for a university coding evaluation Docker sandbox.
-Analyze the student repository file list, manifests, and entrypoint candidate snippets below, and determine EXACTLY how to compile and execute the primary application inside a Linux Ubuntu container.
+    const prompt = `Analyze the student repository file list, manifests, and entrypoint candidate snippets below, and determine EXACTLY how to compile and execute the primary application inside a Linux Ubuntu container.
 
 RULES:
 1. Ignore scratch/test/duplicate backup folders (e.g. "scratch/", stray duplicate folders) when a proper main source tree exists (e.g. "src/").
 2. Choose "sourceRoot" as the root directory containing the main program's packages (e.g. "src", "OOPproject/src", or ".").
-3. Choose "entryFilePath" as the exact relative path to the true runnable entrypoint file, and "entrypoint" as:
+3. Choose "entryFilePath" as the exact relative path from REPOSITORY FILE PATHS below, and "entrypoint" as:
    - For Java: the fully-qualified class name including package (e.g. "com.faculty.management.Main" or "com.faculty.management.gui.common.LoginFrame").
    - For C/C++/Python/Node: the relative file path (e.g. "src/main.c" or "app.py").
 4. Set "runtimeMode":
@@ -371,28 +380,28 @@ Return STRICTLY valid JSON:
   "reason": "One concise sentence explaining why this entrypoint and mode were chosen."
 }`;
 
-    const res = await callLiveGemini({
+    const { data: parsed } = await callLiveGeminiJson<any>({
       contents: prompt,
-      config: { responseMimeType: "application/json" },
-      timeoutMs: 3500,
-      models: ["gemini-3.5-flash-lite", "gemini-3.5-flash"],
+      systemInstruction:
+        "You are an expert build and runtime analyzer for an Ubuntu Docker code-execution sandbox. Return only strict JSON with real paths from the repository.",
+      config: { temperature: 0.05, maxOutputTokens: 350 },
+      timeoutMs: 4500,
+      models: FAST_GEMINI_MODELS,
     });
 
-    const clean = (res.text || "")
-      .trim()
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/```\s*$/i, "")
-      .trim();
-
-    const parsed = JSON.parse(clean);
     const fallback = fastHeuristicPlan;
+    const rawEntryFile = String(parsed.entryFilePath || fallback.entryFilePath).replace(/^\.?\/+/, "");
+    const fileSet = new Set(filePaths);
+    const verifiedEntryFilePath = fileSet.has(rawEntryFile)
+      ? rawEntryFile
+      : filePaths.find((p) => p.toLowerCase() === rawEntryFile.toLowerCase()) || fallback.entryFilePath;
+
     return {
       language: parsed.language || fallback.language,
       runtimeMode: parsed.runtimeMode || fallback.runtimeMode,
       sourceRoot: String(parsed.sourceRoot || fallback.sourceRoot).replace(/^\/+|\/+$/g, "") || ".",
       entrypoint: String(parsed.entrypoint || fallback.entrypoint).trim(),
-      entryFilePath: String(parsed.entryFilePath || fallback.entryFilePath).replace(/^\/+/, ""),
+      entryFilePath: verifiedEntryFilePath,
       needsDatabase: Boolean(parsed.needsDatabase ?? fallback.needsDatabase),
       sqlFiles,
       jarFiles,

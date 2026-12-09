@@ -1,14 +1,74 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
 import zlib from "zlib";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
-import { callLiveGemini, getGeminiApiKey } from "@/services/ai/gemini-client";
+import {
+  callLiveGemini,
+  FAST_GEMINI_MODELS,
+  getGeminiApiKey,
+} from "@/services/ai/gemini-client";
 import { extractTextFromPdfBuffer } from "@/services/ai/extract-groups";
 import {
   guessMimeType,
   loadProjectSpecificationFile,
   parseBase64DataUrl,
 } from "@/lib/supabase/project-specification";
+
+const translationCache: Map<string, string> =
+  (globalThis as any).__unicodeTrackTranslationCache ||
+  ((globalThis as any).__unicodeTrackTranslationCache = new Map<string, string>());
+
+function setCachedTranslation(key: string, value: string) {
+  if (translationCache.size >= 30) {
+    const oldest = translationCache.keys().next().value;
+    if (oldest) translationCache.delete(oldest);
+  }
+  translationCache.set(key, value);
+}
+
+/**
+ * Splits long document text cleanly along paragraph/line boundaries so multi-page
+ * specifications translate in parallel without output token truncation.
+ */
+function splitIntoParagraphChunks(text: string, maxChunkChars = 6500): string[] {
+  if (text.length <= maxChunkChars) return [text];
+
+  const paragraphs = text.split(/\n{2,}/);
+  const chunks: string[] = [];
+  let current = "";
+
+  for (const para of paragraphs) {
+    if (para.length > maxChunkChars) {
+      if (current.trim()) {
+        chunks.push(current.trim());
+        current = "";
+      }
+      const lines = para.split("\n");
+      let lineBuf = "";
+      for (const line of lines) {
+        if (lineBuf.length + line.length + 1 > maxChunkChars && lineBuf.trim()) {
+          chunks.push(lineBuf.trim());
+          lineBuf = line;
+        } else {
+          lineBuf += (lineBuf ? "\n" : "") + line;
+        }
+      }
+      if (lineBuf.trim()) chunks.push(lineBuf.trim());
+      continue;
+    }
+
+    if (current.length + para.length + 2 > maxChunkChars && current.trim()) {
+      chunks.push(current.trim());
+      current = para;
+    } else {
+      current += (current ? "\n\n" : "") + para;
+    }
+  }
+
+  if (current.trim()) chunks.push(current.trim());
+  return chunks;
+}
 
 /**
  * Extracts readable paragraph text from a .docx ZIP archive using built-in zlib.
@@ -33,8 +93,7 @@ function extractTextFromDocxBuffer(buf: Buffer): string {
 
       if (entryName === "word/document.xml" && dataEnd <= buf.length && compressedSize > 0) {
         const raw = buf.subarray(dataStart, dataEnd);
-        const xmlBuf =
-          compressionMethod === 8 ? zlib.inflateRawSync(raw) : raw;
+        const xmlBuf = compressionMethod === 8 ? zlib.inflateRawSync(raw) : raw;
         const xml = xmlBuf.toString("utf8");
         return xml
           .replace(/<\/w:p>/g, "\n")
@@ -126,16 +185,30 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Content-hash cache check for instantaneous repeat loads
+    const contentHash = crypto.createHash("sha256").update(fileBuffer).digest("hex");
+    const cacheKey = `${contentHash}:${language}`;
+    const cached = translationCache.get(cacheKey);
+    if (cached) {
+      return NextResponse.json({
+        success: true,
+        translatedText: cached,
+        language,
+        fileName: resolvedFileName,
+        mimeType: resolvedMimeType,
+      });
+    }
+
     const targetLanguageLabel =
       language === "si" ? "Sinhala (සිංහල)" : "Tamil (தமிழ்)";
 
-    const systemPrompt = `You are a professional bilingual university academic translator.
-Translate the ENTIRE contents of the provided project specification document accurately into natural, clear, formal ${targetLanguageLabel}.
+    const systemInstruction = `You are a professional bilingual university academic translator specializing in computer science and software engineering.
+Translate the ENTIRE contents of the provided project specification accurately into natural, clear, formal ${targetLanguageLabel}.
 
 Rules:
-- Translate EVERY section, heading, paragraph, requirement, deliverable, list item, note, and schedule in full (do NOT summarize or skip sections).
+- Translate EVERY section, heading, paragraph, requirement, deliverable, list item, note, and schedule in full (do NOT summarize, omit, or add commentary).
 - Preserve section structure, headings, numbering, and bullet points clearly using plain text formatting.
-- Keep technical programming terms, library names, filenames, URLs, course codes, and identifiers in English or brackets alongside the ${targetLanguageLabel} translation where appropriate for clarity (e.g., API, GitHub, ER Diagram, C, SQL).
+- Keep technical programming terms, library names, filenames, URLs, course codes, and identifiers in English or in parentheses alongside the ${targetLanguageLabel} translation where helpful (e.g., API, GitHub, ER Diagram, C, SQL).
 - Output ONLY the translated document content cleanly in ${targetLanguageLabel}.`;
 
     const lowerName = resolvedFileName.toLowerCase();
@@ -168,38 +241,58 @@ Rules:
     let translatedText = "";
 
     if (extractedText && extractedText.length >= 25) {
-      const prompt = `${systemPrompt}
+      const chunks = splitIntoParagraphChunks(extractedText, 6500);
 
-DOCUMENT NAME: ${resolvedFileName}
-PROJECT TITLE: ${title}
-
-ORIGINAL DOCUMENT TEXT:
-${extractedText}`;
-
-      const result = await callLiveGemini({
-        contents: prompt,
-        timeoutMs: 45_000,
-      });
-      translatedText = result.text?.trim() || "";
+      if (chunks.length === 1) {
+        const prompt = `DOCUMENT NAME: ${resolvedFileName}\nPROJECT TITLE: ${title}\n\nORIGINAL DOCUMENT TEXT:\n${chunks[0]}`;
+        const result = await callLiveGemini({
+          contents: prompt,
+          systemInstruction,
+          models: FAST_GEMINI_MODELS,
+          config: { temperature: 0.1, maxOutputTokens: 4096 },
+          timeoutMs: 35_000,
+        });
+        translatedText = result.text?.trim() || "";
+      } else {
+        // Parallel chunk translation with bounded concurrency of 3
+        const results: string[] = new Array(chunks.length);
+        let nextIdx = 0;
+        await Promise.all(
+          Array.from({ length: Math.min(3, chunks.length) }, async () => {
+            while (true) {
+              const idx = nextIdx++;
+              if (idx >= chunks.length) break;
+              const prompt = `DOCUMENT NAME: ${resolvedFileName} (Part ${idx + 1} of ${chunks.length})\nPROJECT TITLE: ${title}\n\nTRANSLATE THIS SECTION IN FULL:\n${chunks[idx]}`;
+              const res = await callLiveGemini({
+                contents: prompt,
+                systemInstruction,
+                models: FAST_GEMINI_MODELS,
+                config: { temperature: 0.1, maxOutputTokens: 4096 },
+                timeoutMs: 35_000,
+              });
+              results[idx] = res.text?.trim() || "";
+            }
+          })
+        );
+        translatedText = results.filter(Boolean).join("\n\n");
+      }
     } else if (isPdf || isImage) {
       // Scanned/image-only PDF or image document -> pass exact binary directly to Gemini Vision
       const result = await callLiveGemini({
         contents: [
           {
-            role: "user",
-            parts: [
-              {
-                text: `${systemPrompt}\n\nDOCUMENT NAME: ${resolvedFileName}\nPROJECT TITLE: ${title}`,
-              },
-              {
-                inlineData: {
-                  mimeType: resolvedMimeType,
-                  data: fileBuffer.toString("base64"),
-                },
-              },
-            ],
+            inlineData: {
+              mimeType: resolvedMimeType,
+              data: fileBuffer.toString("base64"),
+            },
+          },
+          {
+            text: `DOCUMENT NAME: ${resolvedFileName}\nPROJECT TITLE: ${title}\n\nTranslate every visible section and item of this document into ${targetLanguageLabel} in full.`,
           },
         ],
+        systemInstruction,
+        models: FAST_GEMINI_MODELS,
+        config: { temperature: 0.1, maxOutputTokens: 4096 },
         timeoutMs: 45_000,
       });
       translatedText = result.text?.trim() || "";
@@ -220,6 +313,8 @@ ${extractedText}`;
         { status: 502 }
       );
     }
+
+    setCachedTranslation(cacheKey, translatedText);
 
     return NextResponse.json({
       success: true,
