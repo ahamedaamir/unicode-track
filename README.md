@@ -63,18 +63,38 @@ It connects university administrators, lecturers, and students through faculty-s
 
 University lecturers spend valuable time managing software projects, tracking contributions, and assessing student work. Manual processes create repetitive workloads and leave less time for teaching and mentoring.
 
-Our development and testing experience highlighted these challenges and how UniCodeTrack AI helps address them:
+Our experience revealed these challenges:
 
-- **Group organization:** Creating groups for 80 students can take 15+ minutes. UniCodeTrack AI extracts PDF group lists and organizes students in about 2 minutes.
-- **GitHub monitoring:** Checking branches and commits can take about 50 seconds per group. The platform brings branches and contributions into one view in about 3 seconds.
-- **Project execution:** Cloning and setting up a project can take 8+ minutes. AI identifies the programming language and entry point, helping lecturers run supported projects locally through Docker in about 5 minutes.
-- **Project evaluation:** Reviewing one group's requirements, including four OOP concepts, can take 10+ minutes. AI checks the project against the lecturer's rubric and suggests marks and feedback in about 2 minutes.
-- **Batch evaluation:** Evaluating 20 groups can take 1.5+ hours. One action can evaluate all groups and generate a marks PDF in about 5 minutes.
-- **Practical quizzes:** Preparing questions from PDFs can take 10+ minutes; AI extracts them in about 2 minutes. The platform also assesses practical code from 80+ students, suggests marks, and explains mistakes.
+### Problems
 
-**UniCodeTrack AI reduces repetitive work, supports more consistent assessment, and gives lecturers more time to support students.**
+- **Group organization:** Creating groups for 80 students takes 15+ minutes.
+- **GitHub monitoring:** Checking branches and commits takes 50 seconds per group.
+- **Project execution:** Cloning and setup take 8+ minutes.
+- **Project evaluation:** Reviewing one group's requirements, including four OOP concepts, takes 10+ minutes.
+- **Batch evaluation:** Evaluating 20 groups takes 1.5+ hours.
+- **Quizzes:** PDF question preparation takes 10+ minutes.
 
-> **Timing note:** These are approximate observations from development and testing, not guaranteed performance benchmarks. Actual results vary with network conditions, project complexity, PDF structure, and Gemini API response times.
+### How UniCodeTrack AI solves them
+
+- **Group organization:** UniCodeTrack AI extracts PDF group lists and organizes students.
+- **GitHub monitoring:** Our platform displays all branches and contributions.
+- **Project execution:** AI identifies the programming language and entry point, helping run supported projects through local Docker.
+- **Project evaluation:** AI checks the project against the lecturer's rubric and suggests marks and feedback.
+- **Batch evaluation:** One click evaluates all groups and generates a marks PDF.
+- **Quizzes:** AI extracts questions from PDFs. It also assesses practical code from 80+ students, suggests marks, and explains mistakes.
+
+**UniCodeTrack AI reduces repetitive work, improves assessment, and gives lecturers more time to support students.**
+
+### Approximate timings observed during development and testing
+
+- **Group organization:** About 2 minutes.
+- **GitHub monitoring:** About 3 seconds.
+- **Project execution:** About 5 minutes.
+- **Project evaluation:** About 2 minutes.
+- **Batch evaluation:** About 5 minutes.
+- **PDF question extraction:** About 2 minutes.
+
+> **Testing note:** These are approximate timings observed during development and testing, not guaranteed performance benchmarks. Actual results vary with network, project complexity, PDF structure, and Gemini API response times.
 
 ## How the platform works
 
