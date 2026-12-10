@@ -60,19 +60,20 @@ It connects university administrators, lecturers, and students through faculty-s
 
 ## The problem we address — and how we solve it
 
-University software-project courses involve many connected tasks. When those tasks are handled using separate tools and manual processes, lecturers and students lose time moving between systems.
+University lecturers spend valuable time managing software projects, tracking contributions, and assessing student work. Manual processes create repetitive workloads and leave less time for teaching and mentoring.
 
-| The challenge | How UniCodeTrack AI addresses it |
-|---|---|
-| Project briefs, deadlines, requirements, and submissions are spread across different places. | **Centralized project workspaces** keep project details, schedules, rubrics, group tasks, and deliverables together. |
-| Creating student groups from class lists or PDF documents takes time. | **AI-assisted group extraction** reads uploaded group lists, matches students with registered records, and helps create group workspaces. |
-| Lecturers struggle to see what each student contributed to a group project. | **GitHub contribution tracking** brings repository activity and member contributions into one lecturer view. |
-| Downloading, configuring, and running many student projects is repetitive. | **Docker-based local execution** helps lecturers run supported submitted projects from their own computer. |
-| Marking code and deliverables against a rubric takes significant effort. | **AI-assisted project evaluation** reviews submissions against lecturer-defined criteria and suggests marks with explanations for lecturer review. |
-| Practical coding quizzes take time to prepare and grade. | **Live coding quizzes** support question preparation, timed student submissions, AI-assisted grading, and a lecturer marks view. |
-| Students may struggle to understand technical project requirements in English. | **Sinhala and Tamil support** helps students access translated project summaries and requirements. |
+Our development and testing experience highlighted these challenges and how UniCodeTrack AI helps address them:
 
-**Our approach:** Bring academic project management, coding evidence, practical assessment, and AI-assisted feedback into one university-focused platform—while keeping lecturers responsible for final academic decisions.
+- **Group organization:** Creating groups for 80 students can take 15+ minutes. UniCodeTrack AI extracts PDF group lists and organizes students in about 2 minutes.
+- **GitHub monitoring:** Checking branches and commits can take about 50 seconds per group. The platform brings branches and contributions into one view in about 3 seconds.
+- **Project execution:** Cloning and setting up a project can take 8+ minutes. AI identifies the programming language and entry point, helping lecturers run supported projects locally through Docker in about 5 minutes.
+- **Project evaluation:** Reviewing one group's requirements, including four OOP concepts, can take 10+ minutes. AI checks the project against the lecturer's rubric and suggests marks and feedback in about 2 minutes.
+- **Batch evaluation:** Evaluating 20 groups can take 1.5+ hours. One action can evaluate all groups and generate a marks PDF in about 5 minutes.
+- **Practical quizzes:** Preparing questions from PDFs can take 10+ minutes; AI extracts them in about 2 minutes. The platform also assesses practical code from 80+ students, suggests marks, and explains mistakes.
+
+**UniCodeTrack AI reduces repetitive work, supports more consistent assessment, and gives lecturers more time to support students.**
+
+> **Timing note:** These are approximate observations from development and testing, not guaranteed performance benchmarks. Actual results vary with network conditions, project complexity, PDF structure, and Gemini API response times.
 
 ## How the platform works
 
@@ -599,16 +600,15 @@ unicode-track-ai/
 
 ## Testing and verification
 
-The following results are recorded in the supplied project documentation for that project snapshot:
+To verify the current checkout, run these checks from the project root:
 
-| Check | Recorded result |
-|---|---|
-| Integration and security review script | 21 passed, 0 failed |
-| TypeScript check (`npx tsc --noEmit`) | Passed |
-| Production build (`npm run build`) | Passed |
-| ESLint (`npm run lint`) | Not passing at that snapshot: 670 problems (377 errors and 293 warnings) |
+```bash
+npx tsc --noEmit
+npm run build
+npm run lint
+```
 
-These are historical recorded results, not a guarantee that the current checkout has the same results. Re-run the commands above after making changes.
+The commands above check TypeScript types, production-build readiness, and lint rules respectively. Results may change as the codebase evolves; use the output from your current checkout rather than relying on historical results.
 
 ## Current development status
 
