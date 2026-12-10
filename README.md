@@ -19,24 +19,23 @@
 
 ## Platform preview
 
-The screenshots below use the supplied numbered filenames and follow the platform workflow: overview, lecturer project setup, student project work, document support, Docker execution, and assessment.
-
-### Application and lecturer workspace
+A first look at the UniCodeTrack AI landing page.
 
 <p align="center">
   <img src="docs/assets/01-platform-overview-workspace.png" alt="UniCodeTrack AI landing page" width="900" />
 </p>
-
 
 ---
 
 ## Contents
 
 - [About UniCodeTrack AI](#about-unicodetrack-ai)
-- [The problem we address](#the-problem-we-address)
+- [Problems and our solutions](#the-problem-we-address--and-how-we-solve-it)
 - [How the platform works](#how-the-platform-works)
+- [Practical quiz workflow](#3-lecturer-runs-practical-coding-quizzes)
 - [Main features](#main-features)
 - [AI capabilities](#ai-capabilities)
+- [Tested results](#tested-results)
 - [Technology stack](#technology-stack)
 - [Architecture](#architecture-at-a-glance)
 - [Supported coding workflows](#supported-coding-workflows)
@@ -51,23 +50,29 @@ The screenshots below use the supplied numbered filenames and follow the platfor
 
 ## About UniCodeTrack AI
 
-Universities often manage project briefs, student groups, submissions, GitHub repositories, practical assessments, and marks using separate tools and manual processes. This can make it difficult for lecturers to follow student progress and assess each group's actual contribution.
+Universities often manage project briefs, student groups, submissions, GitHub repositories, practical assessments, and marks across separate tools. This creates extra administrative work and makes it harder for lecturers to follow progress and understand each student's contribution.
 
-**UniCodeTrack AI brings these workflows into one university-focused platform.**
+**UniCodeTrack AI brings these connected academic workflows into one university-focused platform.**
 
 It connects university administrators, lecturers, and students through faculty-scoped workspaces. Lecturers can create individual or group coding projects, collect deliverables, inspect GitHub activity, run submitted projects in an isolated Docker environment, and use Google Gemini to assist with rubric-based assessment. The platform also includes live practical coding quizzes and student code-learning support.
 
 > **Our goal:** Make academic software projects easier to organize, easier to monitor, and fairer to evaluate.
 
-## The problem we address
+## The problem we address — and how we solve it
 
-- Project information and submission requirements can be scattered across documents and messaging platforms.
-- Creating student groups from class lists or PDFs can take time.
-- Lecturers may need to manually download repositories, configure environments, and inspect code.
-- GitHub activity can be difficult to review across many groups.
-- Practical coding assessments and feedback require significant lecturer time.
+University software-project courses involve many connected tasks. When those tasks are handled using separate tools and manual processes, lecturers and students lose time moving between systems.
 
-UniCodeTrack AI aims to reduce this workload while keeping lecturers in control of academic decisions.
+| The challenge | How UniCodeTrack AI addresses it |
+|---|---|
+| Project briefs, deadlines, requirements, and submissions are spread across different places. | **Centralized project workspaces** keep project details, schedules, rubrics, group tasks, and deliverables together. |
+| Creating student groups from class lists or PDF documents takes time. | **AI-assisted group extraction** reads uploaded group lists, matches students with registered records, and helps create group workspaces. |
+| Lecturers struggle to see what each student contributed to a group project. | **GitHub contribution tracking** brings repository activity and member contributions into one lecturer view. |
+| Downloading, configuring, and running many student projects is repetitive. | **Docker-based local execution** helps lecturers run supported submitted projects from their own computer. |
+| Marking code and deliverables against a rubric takes significant effort. | **AI-assisted project evaluation** reviews submissions against lecturer-defined criteria and suggests marks with explanations for lecturer review. |
+| Practical coding quizzes take time to prepare and grade. | **Live coding quizzes** support question preparation, timed student submissions, AI-assisted grading, and a lecturer marks view. |
+| Students may struggle to understand technical project requirements in English. | **Sinhala and Tamil support** helps students access translated project summaries and requirements. |
+
+**Our approach:** Bring academic project management, coding evidence, practical assessment, and AI-assisted feedback into one university-focused platform—while keeping lecturers responsible for final academic decisions.
 
 ## How the platform works
 
@@ -223,9 +228,81 @@ Evaluating groups in one action can reduce repetitive marking work, help apply t
 
 ### 3. Lecturer runs practical coding quizzes
 
-Lecturers can create a practical quiz by uploading a question paper, choosing supported quiz settings, and opening a live quiz session. The system generates a four-digit join code for eligible students.
+UniCodeTrack AI supports a complete practical-quiz workflow. The process moves from quiz setup to question preparation, student submissions, AI-assisted evaluation, and the lecturer's marks view.
 
-Gemini can extract coding questions from the uploaded PDF. Students join the session, complete the questions within the time limit, and submit their answers. Gemini-assisted evaluation provides question-level marks and explanations of errors. Lecturers can review results and export marks.
+#### Quiz workflow at a glance
+
+```mermaid
+flowchart TD
+    A[Lecturer creates a quiz] --> B[Questions are added or extracted]
+    B --> C[Students join and answer]
+    C --> D[Students submit answers]
+    D --> E[AI evaluates each answer]
+    E --> F[Marks and feedback are generated]
+    F --> G[Lecturer reviews student marks]
+```
+
+#### Step 1 — Lecturer creates the quiz
+
+The lecturer starts by uploading a question paper and configuring the quiz settings. The platform prepares a quiz session and generates a four-digit join code that eligible students can use to participate.
+
+<p align="center">
+  <img src="docs/assets/quiz-workflow/quiz-creation-upload.png" alt="Lecturer uploads a quiz question paper and starts quiz creation" width="900" />
+</p>
+
+#### Step 2 — Questions are prepared
+
+Gemini AI can extract coding questions from the uploaded PDF and prepare them for the quiz. The lecturer can review the questions before making the quiz available to students.
+
+<p align="center">
+  <img src="docs/assets/quiz-workflow/quiz-questions-prepared.png" alt="Questions prepared from the uploaded quiz paper" width="900" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/quiz-workflow/quiz-question-list.png" alt="Prepared coding questions displayed in the quiz" width="900" />
+</p>
+
+#### Step 3 — Students answer the questions
+
+Students join the live quiz using the four-digit code, read the coding questions, and write their answers in the quiz workspace. They complete and submit their answers within the configured time limit.
+
+<p align="center">
+  <img src="docs/assets/quiz-workflow/student-answer-workspace-1.png" alt="Student coding answer workspace" width="900" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/quiz-workflow/student-answer-workspace-2.png" alt="Student continues answering coding questions" width="900" />
+</p>
+
+#### Step 4 — AI evaluates answers and generates feedback
+
+After submission, Gemini AI assists with evaluating the student's answers. The evaluation includes question-level marks, identification of errors, explanations, and feedback to help students understand their answers.
+
+<p align="center">
+  <img src="docs/assets/quiz-workflow/ai-evaluation-progress.png" alt="AI-assisted evaluation of submitted quiz answers" width="900" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/quiz-workflow/ai-feedback-correct-answer.png" alt="AI feedback and correct-answer explanation" width="900" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/quiz-workflow/ai-errors-marks-feedback.png" alt="Question-level errors, marks, and feedback" width="900" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/quiz-workflow/ai-generated-marks-review.png" alt="Submitted quiz result with AI-generated marks and review" width="900" />
+</p>
+
+#### Step 5 — Lecturer views student marks
+
+The lecturer can view the submitted students' marks and AI-assisted review from the lecturer-side results page. This gives the lecturer a consolidated view of student performance and supports review of the generated assessment results.
+
+<p align="center">
+  <img src="docs/assets/quiz-workflow/lecturer-student-marks.png" alt="Lecturer view of student quiz marks and AI review status" width="900" />
+</p>
+
+**Quiz workflow summary:** Quiz creation → Question preparation → Student answers → AI evaluation and feedback → Lecturer views student marks.
 
 ## Main features
 
@@ -264,6 +341,43 @@ Google Gemini is integrated through a server-side AI service layer. The main AI-
 AI-generated marks are **recommendations for lecturer review**, not an automatic replacement for academic judgement.
 
 The application validates structured AI responses, checks criterion scores against their maximum marks, and calculates totals in application code. Lecturers retain the ability to review and adjust marks before finalization. Similarity indicators are intended to support further review, not to make automatic misconduct decisions.
+
+
+## Tested results
+
+The following summary is based on the benchmark and test report in `testResults.md`.
+
+### Test environment
+
+- Local Next.js development server connected to a live Supabase project and the Google Gemini API.
+- Test dataset: 1 university, 1 faculty, 3 departments, 6 courses, 6 lecturers, and 120 students.
+- Project workload: 1 project, 26 groups, 104 group members, and 26 project evaluations.
+- Quiz workload: 1 live quiz with 104 student submissions.
+
+### Results at a glance
+
+| Area tested | Result |
+|---|---|
+| Academic setup | Successfully created the university, faculty, departments, courses, lecturer accounts, and 120 student accounts. |
+| Student groups | AI-assisted extraction and matching processed 26 groups containing 104 students. |
+| Project assessment | All 26 group evaluations completed; 18 used live Gemini, 7 used the evaluation fallback, and 1 received the no-submission policy result. |
+| Practical coding quiz | 104 students submitted answers; all 104 received saved grading results. |
+| Quiz grading | Grading completed in approximately **9.35 minutes** across 13 batches. Gemini handled 8 batches and the adaptive rule-based evaluator handled 5. |
+| Security and validation | **12/12** controlled negative and security tests passed. |
+| Integration checks | **21/21** integration review checks passed. |
+| Multilingual support | English, Sinhala, and Tamil project summaries were generated successfully in the benchmark. |
+
+### What these results demonstrate
+
+- The platform completed a representative academic workflow covering 120 students and 26 project groups.
+- The practical quiz workflow handled 104 student submissions, including batch grading and result saving.
+- Access-control checks rejected unauthenticated requests, unauthorized roles, incorrect quiz codes, cross-batch joins, duplicate submissions, and invalid uploads.
+- AI workflows include fallback paths when Gemini is unavailable, although some fallback paths take longer than live Gemini responses.
+
+> **Testing note:** These are results from the documented local benchmark environment, not a production-scale load test or a guarantee of the same performance under every deployment. The report also records an initial project-requirements generation timeout during a burst run; a clean retry succeeded in 11.06 seconds. The AI evaluation breakdown includes both live Gemini results and fallback evaluation, so it should not be described as 100% live-AI grading.
+
+For detailed endpoint timings, model utilization, fallback behavior, failure analysis, and recommended improvements, see [`testResults.md`](testResults.md).
+
 
 ## Technology stack
 
