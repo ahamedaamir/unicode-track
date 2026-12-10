@@ -1,6 +1,8 @@
 <div align="center">
 
   <img src="docs/assets/unicode-track-logo.webp" alt="UniCodeTrack AI logo" width="760" />
+  <p><strong>Team Alogorythm</strong></p>
+  <p>DevFest Sri Lanka 2026</p>
 
   <h1>UniCodeTrack AI</h1>
   <p><strong>Build · Track · Evaluate</strong></p>
@@ -42,7 +44,6 @@ A first look at the UniCodeTrack AI landing page.
 - [User roles](#user-roles)
 - [Getting started](#getting-started)
 - [Project structure](#project-structure)
-- [Testing and verification](#testing-and-verification)
 - [Current development status](#current-development-status)
 - [Team and development workflow](#team-alogorythm)
 
@@ -189,7 +190,7 @@ After reviewing GitHub contributions, lecturers can also inspect the submitted r
 
 When the lecturer chooses to run a submitted project, Gemini AI helps inspect the project to identify its programming language and required dependencies. The Docker runner then prepares and runs the project in a container on the lecturer's own desktop or laptop.
 
-**Important — local demo, not a hosted execution service:** This is a demonstration project. Student projects are run using the lecturer's local Docker environment; they are not executed on a hosted UniCodeTrack server. The current runner has been developed for Java, Python, C, and Next.js projects. A Java Faculty Management System repository submitted as a student project has been tested running through this workflow. The Docker project runner is still being enhanced, and execution can depend on a repository's structure and dependencies.
+**Important — local demo, not a hosted execution service:** This is a demonstration project. Student projects are run using the lecturer's local Docker environment; they are not executed on a hosted UniCodeTrack server. The current runner has been developed for Java, Python, C, and Next.js projects. A Java Faculty Management System repository submitted as a student project has been tested running through this workflow. The Docker project runner is still being enhanced, and execution can depend on a repository's structure and dependencies. Some projects may also encounter issues connecting from inside the Docker container to an external database, such as MySQL, depending on the database host, network configuration, and connection settings.
 
 This workflow can save lecturers time because they can inspect several groups' repositories and run their projects from one platform, rather than repeatedly downloading code, installing dependencies, and configuring separate environments manually. It also helps lecturers review the submitted code alongside the running application.
 
@@ -461,8 +462,8 @@ An optional GitHub access token can be configured for higher API rate limits and
 Replace the URL below with the repository URL provided by your team:
 
 ```bash
-git clone <YOUR_REPOSITORY_URL>
-cd <YOUR_PROJECT_FOLDER>
+git clone https://github.com/ahamedaamir/unicode-track.git
+cd unicode-track
 ```
 
 ### 2. Install dependencies
@@ -597,18 +598,6 @@ unicode-track-ai/
     │   └── github/
     └── types/
 ```
-
-## Testing and verification
-
-To verify the current checkout, run these checks from the project root:
-
-```bash
-npx tsc --noEmit
-npm run build
-npm run lint
-```
-
-The commands above check TypeScript types, production-build readiness, and lint rules respectively. Results may change as the codebase evolves; use the output from your current checkout rather than relying on historical results.
 
 ## Current development status
 
