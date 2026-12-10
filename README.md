@@ -85,16 +85,21 @@ Our experience revealed these challenges:
 
 **UniCodeTrack AI reduces repetitive work, improves assessment, and gives lecturers more time to support students.**
 
-### Approximate timings observed during development and testing
+### Approximate time comparison from development and testing
 
-- **Group organization:** About 2 minutes.
-- **GitHub monitoring:** About 3 seconds.
-- **Project execution:** About 5 minutes.
-- **Project evaluation:** About 2 minutes.
-- **Batch evaluation:** About 5 minutes.
-- **PDF question extraction:** About 2 minutes.
+The timings in the **With UniCodeTrack AI** column are approximate worst-case observations from our development and testing. We are continuing to improve the processing times. Actual results may vary with network conditions, project complexity, PDF structure, and Gemini API response times.
 
-> **Testing note:** These are approximate timings observed during development and testing, not guaranteed performance benchmarks. Actual results vary with network, project complexity, PDF structure, and Gemini API response times.
+| Activity | Manual Time | With UniCodeTrack AI (Approx. Worst Case) | Approx. Time Saved |
+|---|---:|---:|---:|
+| Group organization (80 students) | 15+ min | 2 min | 13+ min |
+| GitHub monitoring (per group) | 50 sec | 3 sec | 47 sec |
+| Project execution | 8+ min | 5 min | 3+ min |
+| Project evaluation (one group) | 10+ min | 2 min | 8+ min |
+| Batch evaluation (one batch) | 1.5+ hours | 5 min | 1 hour 25+ min |
+| Batch evaluation (four batches, typical university) | 6+ hours | 20 min | 5 hours 40+ min |
+| PDF question preparation | 10+ min | 2 min | 8+ min |
+
+> **Testing note:** These are approximate timings observed during development and testing, not guaranteed performance benchmarks. Actual results vary with network, project complexity, PDF structure, and Gemini API response times. We are still improving these timings.
 
 ## How the platform works
 
