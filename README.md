@@ -463,7 +463,7 @@ Replace the URL below with the repository URL provided by your team:
 
 ```bash
 git clone https://github.com/ahamedaamir/unicode-track.git
-cd unicode-track
+cd  unicode-track\unicode-track-ai
 ```
 
 ### 2. Install dependencies
@@ -519,26 +519,6 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-### 7. Verify the application
-
-The project includes an integration and security review script. Run:
-
-```bash
-npx tsx scripts/test-integration-review.ts
-npx tsc --noEmit
-npm run build
-```
-
-Run the lint command as part of your quality checks:
-
-```bash
-npm run lint
-```
-
-See the current test and verification section below for the recorded results from the documented project snapshot.
-
----
 
 ## Project structure
 
