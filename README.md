@@ -67,12 +67,12 @@ Our experience revealed these challenges:
 
 ### Problems
 
-- **Group organization:** Creating groups for 80 students takes 15+ minutes.
-- **GitHub monitoring:** Checking branches and commits takes 50 seconds per group.
-- **Project execution:** Cloning and setup take 8+ minutes.
-- **Project evaluation:** Reviewing one group's requirements, including four OOP concepts, takes 10+ minutes.
-- **Batch evaluation:** Evaluating 20 groups takes 1.5+ hours.
-- **Quizzes:** PDF question preparation takes 10+ minutes.
+- **Group organization:** Manually creating groups and organizing student members from PDF lists is difficult and time-consuming.
+- **GitHub monitoring:** Checking branches and commits across multiple groups is repetitive and time-consuming.
+- **Project execution:** Cloning projects and setting up their required environments can be difficult and time-consuming.
+- **Project evaluation:** Reviewing each group's project against requirements, including four OOP concepts, requires significant manual effort.
+- **Batch evaluation:** Evaluating every group individually creates a heavy workload for lecturers.
+- **Quizzes:** Preparing questions from PDFs and assessing practical code submissions from students can be difficult and time-consuming.
 
 ### How UniCodeTrack AI solves them
 
